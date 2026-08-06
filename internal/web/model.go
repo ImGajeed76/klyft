@@ -44,6 +44,14 @@ type Page struct {
 	// letting the client correct it is what produces a flash.
 	Theme string
 
+	// ThemeCSS overrides the stylesheet's built-in tokens, empty when the
+	// config asks for the default.
+	//
+	// Inline rather than a second stylesheet: it is a couple of hundred bytes,
+	// a separate file would be a second request before first paint, and every
+	// asset klyft serves is embedded anyway.
+	ThemeCSS template.CSS
+
 	Sidebar []NavEntry
 
 	// Refresh is a human-readable interval shown in the top bar, empty when the

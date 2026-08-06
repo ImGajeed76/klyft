@@ -37,6 +37,7 @@ func funcs() template.FuncMap {
 	return template.FuncMap{
 		"asset": AssetURL,
 		"icon":  Icon,
+		"mark":  Mark,
 		"add":   func(a, b int) int { return a + b },
 		"sub":   func(a, b int) int { return a - b },
 	}

@@ -7,12 +7,14 @@
 package server
 
 import (
+	"html/template"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/theme"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
@@ -81,6 +83,7 @@ func New(opts Options) (*Server, error) {
 func (s *Server) routes() {
 	s.router.Handle("GET "+web.AssetPrefix, web.AssetHandler())
 
+	s.router.HandleFunc("GET /favicon.svg", s.handleFavicon)
 	s.router.HandleFunc("GET /{$}", s.handleIndex)
 	s.router.HandleFunc("GET /views/{id}", s.handleView)
 	s.router.HandleFunc("GET /klyfts/{id}", s.handleKlyft)
@@ -159,8 +162,55 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 		SiteTitle: s.conf().Global.TitleOrDefault(),
 		Title:     title,
 		Theme:     themeFromCookie(r),
+		ThemeCSS:  s.themeCSS(),
 		Sidebar:   s.sidebarFor(current),
 	}
+}
+
+// themeCSS renders the configured theme's token overrides.
+//
+// Rendered per page rather than cached: it is a map lookup and a string build
+// over about thirty values, and a cache would have to be invalidated on reload,
+// which is more machinery than the work it saves.
+//
+// A theme klyft cannot resolve produces nothing rather than an error. Loading
+// already reported it, and a page that refuses to render because someone
+// misspelled a colour would be a worse answer than one that renders in the
+// default.
+func (s *Server) themeCSS() template.CSS {
+	c := s.conf().Global.Theme
+
+	t, _, err := theme.Resolve(c.Preset, c.BaseColor, c.Accent, c.Radius)
+	if err != nil {
+		return ""
+	}
+	//nolint:gosec // G203: every byte comes from the embedded token tables,
+	// selected by name. A config chooses which palette, never what is in it.
+	return template.CSS(t.CSS())
+}
+
+// handleFavicon draws the mark for the browser tab.
+//
+// Generated rather than a file on disk, because its colour follows the
+// configured theme and a static asset could not. Served unauthenticated: it is
+// six rectangles and a colour, and a tab icon that only appears after unlocking
+// would look like a broken instance.
+func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
+	c := s.conf().Global.Theme
+	t, _, err := theme.Resolve(c.Preset, c.BaseColor, c.Accent, c.Radius)
+
+	primary, plate := "", ""
+	if err == nil {
+		primary, plate = t.PrimaryDark(), t.BackgroundDark()
+	}
+
+	w.Header().Set("Content-Type", "image/svg+xml")
+	// A tab icon changes only when the config does, and a reload restarts the
+	// process, so a short cache costs nothing and saves a request per page.
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	//nolint:errcheck,gosec // a half-written favicon has nowhere to report to:
+	// the status line is already sent and the tab simply keeps its old icon.
+	w.Write([]byte(web.FaviconSVG(primary, plate)))
 }
 
 // themeFromCookie reads a stored preference.

@@ -17,41 +17,150 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ---------------------------------------------------------------------------
-   Layer 1: the ramp.
+   Tokens.
 
-   Named steps in OKLCH, which is perceptually uniform: two hues at the same
-   lightness actually look equally bright. In HSL they do not, which is the bug
-   that makes a row of status badges look like it was assembled by accident.
+   Names and values are shadcn's, verbatim, so a theme built in their picker
+   renders identically here and a component of theirs can be rebuilt against the
+   same variables. Composed from the "zinc" base and the "blue" accent, which is
+   preset b3Z38FSGjA.
 
-   Nothing outside this block should use these directly. They exist so that
-   adding a semantic token later is one line with a correct dark counterpart,
-   rather than two hand-picked hex values and a guess.
+   A base theme carries the whole set; an accent theme overrides only primary,
+   secondary, the sidebar primary and the chart ramp. That layering is theirs
+   too, and it is what makes the two pickers independent.
+
+   Nothing outside this file should name a colour. Everything below is defined
+   in terms of these.
    --------------------------------------------------------------------------- */
-@theme {
-  --ramp-neutral-50: oklch(0.985 0.001 265);
-  --ramp-neutral-100: oklch(0.967 0.002 265);
-  --ramp-neutral-200: oklch(0.925 0.004 265);
-  --ramp-neutral-300: oklch(0.868 0.006 265);
-  --ramp-neutral-400: oklch(0.704 0.01 265);
-  --ramp-neutral-500: oklch(0.554 0.012 265);
-  --ramp-neutral-600: oklch(0.446 0.012 265);
-  --ramp-neutral-700: oklch(0.371 0.012 265);
-  --ramp-neutral-800: oklch(0.269 0.011 265);
-  --ramp-neutral-850: oklch(0.221 0.011 265);
-  --ramp-neutral-900: oklch(0.181 0.011 265);
-  --ramp-neutral-950: oklch(0.136 0.011 265);
+:root {
+  /* The preset asks for the "small" radius, which overrides the base theme. */
+  --radius: 0.45rem;
 
-  --ramp-accent-400: oklch(0.72 0.13 233);
-  --ramp-accent-500: oklch(0.63 0.145 233);
-  --ramp-accent-600: oklch(0.54 0.14 233);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.488 0.243 264.376);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.705 0.015 286.067);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.141 0.005 285.823);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0.967 0.001 286.375);
+  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+  --sidebar-border: oklch(0.92 0.004 286.32);
+  --sidebar-ring: oklch(0.705 0.015 286.067);
+}
 
-  /* Status hues share a lightness so none shouts louder than the others. */
-  --ramp-good-400: oklch(0.74 0.15 152);
-  --ramp-good-600: oklch(0.55 0.13 152);
-  --ramp-warn-400: oklch(0.74 0.15 78);
-  --ramp-warn-600: oklch(0.55 0.13 78);
-  --ramp-bad-400: oklch(0.74 0.15 25);
-  --ramp-bad-600: oklch(0.55 0.16 25);
+.dark {
+  --background: oklch(0.141 0.005 285.823);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.21 0.006 285.885);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.21 0.006 285.885);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.424 0.199 265.638);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.274 0.006 286.033);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.552 0.016 285.938);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.21 0.006 285.885);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.623 0.214 259.815);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0.274 0.006 286.033);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.552 0.016 285.938);
+}
+
+/* Status colours are klyft's own: shadcn has no vocabulary for "this guest is
+   running". Kept in the same OKLCH shape so they sit beside the rest rather
+   than looking bolted on, and sharing a lightness so none shouts louder. */
+:root {
+  --good: oklch(0.55 0.13 152);
+  --warn: oklch(0.55 0.13 78);
+  --bad: oklch(0.55 0.16 25);
+}
+
+.dark {
+  --good: oklch(0.74 0.15 152);
+  --warn: oklch(0.74 0.15 78);
+  --bad: oklch(0.74 0.15 25);
+}
+
+/* @theme inline is what turns the variables above into Tailwind utilities, so
+   bg-card and text-muted-foreground resolve. inline, not a plain @theme,
+   because the values must stay as var() references: that is what lets .dark
+   swap them at runtime rather than baking one mode into the stylesheet. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -59,64 +168,9 @@
      character: VMIDs, UPIDs, node names, status strings. Prose does not. */
   --font-mono:
     ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
-
-  --radius-token: 0.5rem;
-  --radius-control: 0.375rem;
-}
-
-/* ---------------------------------------------------------------------------
-   Layer 2: semantic tokens.
-
-   These are the only colour names the rest of the app may use. Each is defined
-   in terms of the ramp, so a theme change happens here and nowhere else.
-   --------------------------------------------------------------------------- */
-@theme {
-  --color-background: var(--ramp-neutral-50);
-  --color-foreground: var(--ramp-neutral-900);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: var(--ramp-neutral-900);
-  --color-muted: var(--ramp-neutral-100);
-  --color-muted-foreground: var(--ramp-neutral-600);
-  --color-accent: var(--ramp-neutral-100);
-  --color-accent-foreground: var(--ramp-neutral-900);
-  --color-primary: var(--ramp-accent-600);
-  --color-primary-foreground: oklch(1 0 0);
-  --color-destructive: var(--ramp-bad-600);
-  --color-destructive-foreground: oklch(1 0 0);
-  --color-border: var(--ramp-neutral-200);
-  --color-input: var(--ramp-neutral-300);
-  --color-ring: var(--ramp-accent-500);
-
-  --color-good: var(--ramp-good-600);
-  --color-warn: var(--ramp-warn-600);
-  --color-bad: var(--ramp-bad-600);
 }
 
 @layer base {
-  .dark {
-    --color-background: var(--ramp-neutral-950);
-    --color-foreground: var(--ramp-neutral-100);
-    --color-card: var(--ramp-neutral-900);
-    --color-card-foreground: var(--ramp-neutral-100);
-    --color-muted: var(--ramp-neutral-850);
-    /* Deliberately 400 and not 500: muted text still has to clear 4.5:1, and
-       "subtle" that drops below it is just illegible. */
-    --color-muted-foreground: var(--ramp-neutral-400);
-    --color-accent: var(--ramp-neutral-800);
-    --color-accent-foreground: var(--ramp-neutral-100);
-    --color-primary: var(--ramp-accent-500);
-    --color-primary-foreground: var(--ramp-neutral-950);
-    --color-destructive: var(--ramp-bad-400);
-    --color-destructive-foreground: var(--ramp-neutral-950);
-    --color-border: var(--ramp-neutral-800);
-    --color-input: var(--ramp-neutral-700);
-    --color-ring: var(--ramp-accent-400);
-
-    --color-good: var(--ramp-good-400);
-    --color-warn: var(--ramp-warn-400);
-    --color-bad: var(--ramp-bad-400);
-  }
-
   /* color-scheme is what the browser draws its own chrome from: select arrows,
      checkbox and radio marks, the dropdown popup a select opens, autofill
      backgrounds, and the default scrollbar. Declaring "light dark" on html
@@ -140,9 +194,13 @@
 
   /* Every interactive element gets the same ring, and only on keyboard focus,
      so a mouse click does not flash it. Never removed: AGENTS.md 11.2. */
+  /* shadcn's focus treatment: a 3px translucent ring that sits inside the
+     element's own shape, plus the border taking the ring colour. An outline
+     draws a hard rectangle around a rounded control and ignores its radius. */
   :focus-visible {
-    outline: 2px solid var(--color-ring);
-    outline-offset: 2px;
+    outline: none;
+    border-color: var(--color-ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ring) 50%, transparent);
   }
 
   /* Scrollbars, in both the standard properties and the WebKit ones, because
@@ -203,16 +261,19 @@
    --------------------------------------------------------------------------- */
 @layer components {
   /* Surfaces --------------------------------------------------------------- */
+  /* A ring rather than a border. It sits outside the box rather than inside it,
+     so a card keeps its declared size and rounded corners stay clean where a
+     1px border would show a seam. shadcn draws every surface this way. */
   .k-card {
-    border-radius: var(--radius-token);
-    border: 1px solid var(--color-border);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-foreground) 10%, transparent);
     background-color: var(--color-card);
     color: var(--color-card-foreground);
   }
 
   /* Only things that float get a shadow. Cards get borders. AGENTS.md 6.5. */
   .k-overlay {
-    border-radius: var(--radius-token);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--color-border);
     background-color: var(--color-card);
     box-shadow:
@@ -254,22 +315,30 @@
   }
 
   /* Buttons ---------------------------------------------------------------- */
+  /* Metrics are shadcn's: h-8, px-2.5, gap-1.5, rounded-lg. Ours were 40px
+     tall with 14px padding, which is what made the interface read as a
+     different library wearing the same colours. */
   .k-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    height: 2.5rem;
-    padding-inline: 0.875rem;
-    border-radius: var(--radius-control);
+    gap: 0.375rem;
+    height: 2rem;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-lg);
     border: 1px solid transparent;
+    background-clip: padding-box;
     font-size: 0.875rem;
     font-weight: 500;
     cursor: pointer;
-    transition:
-      background-color 150ms ease,
-      border-color 150ms ease,
-      color 150ms ease;
+    transition: all 150ms ease;
+  }
+
+  /* The button physically presses. One pixel, and it is the whole difference
+     between a control that feels connected to the click and one that does not.
+     Excluded on menu triggers, which stay put while their menu is open. */
+  .k-btn:active:not([aria-haspopup]) {
+    translate: 0 1px;
   }
 
   .k-btn:disabled {
@@ -282,13 +351,26 @@
     color: var(--color-primary-foreground);
   }
   .k-btn-primary:hover:not(:disabled) {
-    background-color: var(--ramp-accent-500);
+    background-color: var(--color-primary);
   }
 
   .k-btn-quiet {
-    background-color: transparent;
+    background-color: var(--color-background);
     border-color: var(--color-border);
     color: var(--color-foreground);
+  }
+
+  .k-btn-quiet:hover {
+    background-color: var(--color-muted);
+  }
+
+  .dark .k-btn-quiet {
+    border-color: var(--color-input);
+    background-color: color-mix(in oklab, var(--color-input) 30%, transparent);
+  }
+
+  .dark .k-btn-quiet:hover {
+    background-color: color-mix(in oklab, var(--color-input) 50%, transparent);
   }
   .k-btn-quiet:hover:not(:disabled) {
     background-color: var(--color-accent);
@@ -296,29 +378,53 @@
 
   /* Visibly heavier than anything safe, because identical styling is how the
      wrong guest gets deleted during an incident. */
+  /* A tint rather than a solid fill. shadcn draws destructive actions quietly
+     and lets the word carry the weight; a red slab in every table row turns the
+     whole page into a warning and stops meaning anything. */
   .k-btn-destructive {
-    background-color: var(--color-destructive);
-    color: var(--color-destructive-foreground);
-    font-weight: 600;
+    background-color: color-mix(in oklab, var(--color-destructive) 10%, transparent);
+    color: var(--color-destructive);
   }
 
+  .k-btn-destructive:hover {
+    background-color: color-mix(in oklab, var(--color-destructive) 20%, transparent);
+  }
+
+  .dark .k-btn-destructive {
+    background-color: color-mix(in oklab, var(--color-destructive) 20%, transparent);
+  }
+
+  .dark .k-btn-destructive:hover {
+    background-color: color-mix(in oklab, var(--color-destructive) 30%, transparent);
+  }
+
+  /* shadcn's sm: h-7, px-2.5, and a hair under text-sm. */
   .k-btn-sm {
-    height: 2rem;
+    height: 1.75rem;
     padding-inline: 0.625rem;
-    font-size: 0.8125rem;
+    font-size: 0.8rem;
+    gap: 0.25rem;
   }
 
   /* Controls --------------------------------------------------------------- */
   .k-control {
     display: block;
     width: 100%;
-    height: 2.5rem;
-    padding-inline: 0.75rem;
-    border-radius: var(--radius-control);
+    height: 2rem;
+    padding-inline: 0.625rem;
+    padding-block: 0.25rem;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--color-input);
-    background-color: var(--color-card);
+    background-color: transparent;
     color: var(--color-foreground);
     font-size: 0.875rem;
+    transition: color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+  }
+
+  /* Dark fields are a tinted well rather than transparent, which is what makes
+     them readable as inputs against a dark card. */
+  .dark .k-control {
+    background-color: color-mix(in oklab, var(--color-input) 30%, transparent);
   }
 
   .k-control::placeholder {
@@ -376,7 +482,8 @@
   .k-badge {
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.25rem;
+    height: 1.25rem;
     padding: 0.125rem 0.5rem;
     border-radius: 999px;
     border: 1px solid var(--color-border);
@@ -484,7 +591,7 @@
     align-items: center;
     gap: 0.625rem;
     padding: 0.5rem 0.75rem;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-md);
     font-size: 0.875rem;
     color: var(--color-muted-foreground);
     transition:
@@ -546,30 +653,42 @@
   /* The browser's own marks do not follow the theme and vary by platform, so
      they are replaced. The input keeps its real type, so keyboard behaviour,
      form submission and screen readers are all unchanged. */
+  /* shadcn's metrics: size-4 with a fixed 4px radius rather than the theme's,
+     because a 16px box at a large --radius would round into a circle and stop
+     reading as a checkbox. */
   .k-check {
     appearance: none;
     flex: none;
-    width: 1.125rem;
-    height: 1.125rem;
+    width: 1rem;
+    height: 1rem;
     border: 1px solid var(--color-input);
-    border-radius: var(--radius-control);
-    background-color: var(--color-card);
+    border-radius: 4px;
+    background-color: transparent;
     cursor: pointer;
     display: inline-grid;
     place-content: center;
     transition:
       background-color 150ms ease,
-      border-color 150ms ease;
+      border-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  /* Dark boxes are a tinted well rather than transparent, or an unchecked box
+     disappears into the card behind it. */
+  .dark .k-check {
+    background-color: color-mix(in oklab, var(--color-input) 30%, transparent);
   }
 
   .k-check[type="radio"] {
     border-radius: 999px;
   }
 
+  /* The tick is size-3.5 in a size-4 box, which is what makes it read as a mark
+     inside the box rather than as a filled square. */
   .k-check::before {
     content: "";
-    width: 0.625rem;
-    height: 0.625rem;
+    width: 0.875rem;
+    height: 0.875rem;
     transform: scale(0);
     transition: transform 120ms ease;
     background-color: var(--color-primary-foreground);
@@ -606,33 +725,42 @@
     border-style: dashed;
   }
 
-  /* Toggle ------------------------------------------------------------------ */
+  /* Switch ------------------------------------------------------------------ */
   /* A switch reads as a state you are setting, where a checkbox reads as an
-     item you are ticking. "Start after creation" is a state. */
+     item you are ticking. "Start after creation" is a state.
+
+     shadcn's exact geometry: a 32 by 18.4px track with a 16px thumb, so the
+     thumb very nearly fills the track and the whole control stays smaller than
+     it looks like it should be. The odd height is theirs, not a rounding
+     mistake. */
   .k-switch {
     appearance: none;
     flex: none;
     position: relative;
-    width: 2.25rem;
-    height: 1.25rem;
+    width: 32px;
+    height: 18.4px;
     border-radius: 999px;
-    border: 1px solid var(--color-input);
-    background-color: var(--color-muted);
+    border: 1px solid transparent;
+    background-color: var(--color-input);
     cursor: pointer;
     transition:
       background-color 150ms ease,
-      border-color 150ms ease;
+      box-shadow 150ms ease;
+  }
+
+  .dark .k-switch {
+    background-color: color-mix(in oklab, var(--color-input) 80%, transparent);
   }
 
   .k-switch::before {
     content: "";
     position: absolute;
     top: 50%;
-    left: 0.1875rem;
-    width: 0.875rem;
-    height: 0.875rem;
+    left: 0;
+    width: 16px;
+    height: 16px;
     border-radius: 999px;
-    background-color: var(--color-muted-foreground);
+    background-color: var(--color-background);
     transform: translateY(-50%);
     /* Overshoot on the spatial move: the knob settles rather than stopping
        dead, which is what makes it feel physical. */
@@ -641,13 +769,19 @@
       background-color 150ms ease;
   }
 
-  .k-switch:checked {
-    background-color: var(--color-primary);
-    border-color: var(--color-primary);
+  .dark .k-switch::before {
+    background-color: var(--color-foreground);
   }
 
+  .k-switch:checked {
+    background-color: var(--color-primary);
+  }
+
+  /* calc(100% - 2px) of the thumb's own width, which is shadcn's rule: it lands
+     the thumb against the far edge whatever the track size, rather than a pixel
+     offset that only works at one size. */
   .k-switch:checked::before {
-    transform: translateY(-50%) translateX(1rem);
+    transform: translateY(-50%) translateX(calc(100% - 2px));
     background-color: var(--color-primary-foreground);
   }
 

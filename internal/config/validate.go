@@ -7,6 +7,8 @@ import (
 
 	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/icons"
+
+	"github.com/ImGajeed76/klyft/internal/theme"
 )
 
 // Validate checks a loaded config and reports every problem it can find.
@@ -109,6 +111,8 @@ func (v *validator) suggestName(want string, scope *Scope, builtins map[string]b
 func (v *validator) checkGlobal() {
 	g := &v.cfg.Global
 	file := GlobalFile
+
+	v.checkTheme(file, g.Theme)
 
 	credentials := make(map[string]bool, len(g.Credential))
 	for i := range g.Credential {
@@ -247,4 +251,43 @@ func sortedMapKeys[T any](m map[string]T) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// checkTheme rejects a theme klyft cannot render.
+//
+// At load rather than at render, because the failure mode otherwise is a page
+// that quietly comes back in the default colours and leaves someone hunting for
+// a typo in a colour name.
+//
+// A preset naming something klyft has no answer for is a warning, not an error.
+// The parts it can honour still work, and refusing to start because a design
+// asked for a font would be a worse trade than saying so and carrying on.
+func (v *validator) checkTheme(file string, t ThemeConfig) {
+	resolved, ignored, err := theme.Resolve(t.Preset, t.BaseColor, t.Accent, t.Radius)
+	if err != nil {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  err.Error(),
+			Detail:   "A preset code is the string shadcn's theme picker produces, such as b3Z38FSGjA.",
+			Hint:     "Drop the preset and name base_color, accent and radius instead.",
+		})
+		return
+	}
+
+	for _, e := range resolved.Validate() {
+		summary, detail, _ := strings.Cut(e.Error(), ", want one of: ")
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  "theme " + summary,
+			Detail:   "Known values: " + detail,
+		})
+	}
+
+	if len(ignored) > 0 {
+		v.diags.Warnf(file, 0,
+			"the preset asks for %s, which klyft does not have; the rest of it applies",
+			strings.Join(ignored, ", "))
+	}
 }

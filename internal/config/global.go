@@ -97,6 +97,28 @@ type Global struct {
 
 	// Title names the instance in the browser tab and the sidebar header.
 	Title string `toml:"title"`
+
+	Theme ThemeConfig `toml:"theme"`
+}
+
+// ThemeConfig is how a config restyles klyft.
+//
+// The names are shadcn's, and so are the palettes behind them, so a design put
+// together in their picker transfers by copying the words. Anything left unset
+// keeps klyft's default.
+type ThemeConfig struct {
+	// BaseColor supplies the neutrals: backgrounds, borders, muted text.
+	BaseColor string `toml:"base_color"`
+	// Accent overrides the primary colour on top of the base.
+	Accent string `toml:"accent"`
+	// Radius names a corner size: none, small, default, medium, large.
+	Radius string `toml:"radius"`
+
+	// Preset is a shadcn preset code such as "b3Z38FSGjA", which carries every
+	// choice in the string itself. Whatever it names is overridden by any field
+	// set explicitly above, so a code is a starting point rather than a
+	// replacement for saying what you mean.
+	Preset string `toml:"preset"`
 }
 
 // PortOrDefault returns the configured port, or DefaultPort.

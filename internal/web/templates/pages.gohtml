@@ -27,28 +27,7 @@
      goes, because a bare password box with no context is the fastest way to
      make someone close the tab.
      --------------------------------------------------------------------- */}}
-{{define "unlock"}}<!doctype html>
-<html lang="en"{{if .Theme}} class="{{.Theme}}" data-theme-known="1"{{end}}>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Unlock · {{.SiteTitle}}</title>
-<link rel="stylesheet" href="{{asset "app.css"}}">
-<script>
-(function () {
-  var el = document.documentElement;
-  if (el.dataset.themeKnown === "1") return;
-  try {
-    var saved = localStorage.getItem("klyft-theme");
-    var dark = saved ? saved === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    el.classList.toggle("dark", dark);
-  } catch (e) {
-    el.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
-  }
-})();
-</script>
-</head>
+{{define "unlock"}}{{template "head" .}}
 <body class="min-h-screen">
 
 <main class="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-6 px-6 py-12">

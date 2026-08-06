@@ -7,6 +7,10 @@
    nothing. */
 @source "../templates";
 
+/* app.js builds run-panel rows with DOM calls, so the classes it applies appear
+   nowhere in the templates and would otherwise be absent from the output. */
+@source "./app.js";
+
 /* Dark mode is a class, not just a media query, so a person moving between a
    dark room and a bright one can override their system. The media query still
    supplies the default. */

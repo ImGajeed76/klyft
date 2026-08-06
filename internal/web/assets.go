@@ -17,7 +17,7 @@ import (
 	"sync"
 )
 
-//go:embed assets/app.css assets/htmx.min.js
+//go:embed assets/app.css assets/app.js assets/htmx.min.js
 var assetFS embed.FS
 
 //go:embed templates/*.gohtml

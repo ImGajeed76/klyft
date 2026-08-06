@@ -1,4 +1,7 @@
-{{define "layout"}}<!doctype html>
+{{/* The <html> open tag and <head>, shared by every page.
+     Defined once so a page cannot end up without the scripts, which is exactly
+     what happened to the unlock page when it carried its own copy. */}}
+{{define "head"}}<!doctype html>
 {{/* The server sets a theme class only when it actually knows, from a cookie.
      Otherwise it says nothing and the script below decides. Two things both
      claiming authority is how you get a server-rendered dark page that flips
@@ -10,6 +13,7 @@
 <title>{{.Title}}{{if .Title}} · {{end}}{{.SiteTitle}}</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <script src="{{asset "htmx.min.js"}}" defer></script>
+<script src="{{asset "app.js"}}" defer></script>
 {{/* Runs before first paint so a dark-mode user never sees a white flash.
      Inline because an external file would arrive too late. */}}
 <script>
@@ -27,7 +31,10 @@
   }
 })();
 </script>
-</head>
+</head>{{end}}
+
+
+{{define "layout"}}{{template "head" .}}
 {{/* h-screen with overflow-hidden, not min-h-screen: the shell is exactly the
      viewport and the regions inside it scroll. Letting the shell grow instead
      pushes the run panel below the fold and stops the sidebar resolving its

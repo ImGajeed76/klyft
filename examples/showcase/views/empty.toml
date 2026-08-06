@@ -1,0 +1,29 @@
+# The states that are easy to leave unstyled because they only appear when
+# something is missing.
+title = "Empty states"
+
+[[request]]
+use = "list-empty"
+
+[[widget]]
+type = "table"
+label = "A table with no rows"
+source = "{{ nothing }}"
+empty = "No items yet. This message is authored, not invented."
+
+[[widget]]
+type = "stat"
+span = 4
+label = "A stat with no value"
+
+[[widget]]
+type = "badge"
+span = 4
+label = "A badge with an unknown word"
+value = "who-knows"
+
+[[widget]]
+type = "text"
+span = 4
+label = "Text with nothing in it"
+value = "{{ '' }}"

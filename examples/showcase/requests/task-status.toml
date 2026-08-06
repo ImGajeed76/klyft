@@ -1,0 +1,11 @@
+[input]
+node = { required = true }
+upid = { required = true }
+
+[send]
+method = "GET"
+path = "/nodes/{{ node }}/tasks/{{ upid }}/status"
+
+[output]
+status = "{{ response.data.status }}"
+exitstatus = "{{ response.data.exitstatus }}"

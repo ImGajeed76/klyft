@@ -114,6 +114,13 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/cluster/resources":
 		f.listGuests(w)
 
+	// Deliberately awkward data for the showcase config: every badge word, a
+	// name long enough to truncate, an empty string, and a number wide enough
+	// to test a stat. A styling review is only worth anything against the
+	// values that actually break a layout.
+	case strings.HasPrefix(path, "/showcase/"):
+		f.showcase(w, path)
+
 	case path == "/cluster/nextid":
 		f.mu.Lock()
 		id := f.nextID
@@ -142,6 +149,21 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		f.write(w, map[string]any{"message": "no such endpoint: " + path})
 	}
+}
+
+// showcase serves the fixtures the showcase config renders.
+func (f *fake) showcase(w http.ResponseWriter, path string) {
+	if strings.HasSuffix(path, "/empty") {
+		f.data(w, []any{})
+		return
+	}
+	f.data(w, []any{
+		map[string]any{"name": "web-01", "status": "running", "node": "panther", "size": 42, "owner": "ops"},
+		map[string]any{"name": "db-primary-replica-eu-central-1a", "status": "stopped", "node": "badger", "size": 1048576, "owner": "platform"},
+		map[string]any{"name": "ci", "status": "paused", "node": "panther", "size": 0, "owner": ""},
+		map[string]any{"name": "backup", "status": "error", "node": "badger", "size": 7, "owner": "ops"},
+		map[string]any{"name": "staging", "status": "unknown", "node": "panther", "size": 128, "owner": "team-with-a-very-long-name"},
+	})
 }
 
 func (f *fake) listGuests(w http.ResponseWriter) {

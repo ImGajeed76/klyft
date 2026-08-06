@@ -1,0 +1,139 @@
+# Every widget type, at several spans, against data chosen to be awkward: a name
+# long enough to truncate, an empty string, a zero, a seven-digit number, and
+# every status word the badge mapping knows.
+title = "Widgets"
+refresh = "30s"
+
+[[request]]
+use = "list-items"
+
+# Four stats across, then three, then two, so the type scaling can be judged at
+# more than one width.
+[[widget]]
+type = "stat"
+span = 3
+label = "Items"
+value = "{{ len(items) }}"
+
+[[widget]]
+type = "stat"
+span = 3
+label = "Running"
+value = "{{ len(filter(items, .status == 'running')) }}"
+
+[[widget]]
+type = "stat"
+span = 3
+label = "Largest"
+value = "{{ 1048576 }}"
+
+[[widget]]
+type = "stat"
+span = 3
+label = "Zero"
+value = "{{ 0 }}"
+
+[[widget]]
+type = "stat"
+span = 6
+label = "A label long enough to need truncating in a stat"
+value = "{{ len(items) }}"
+
+[[widget]]
+type = "stat"
+span = 6
+label = "No value at all"
+
+[[widget]]
+type = "text"
+span = 8
+label = "Text widget"
+value = "Prose, not an identifier. This wraps when it runs past its span, which is what the reading measure is for."
+
+[[widget]]
+type = "badge"
+span = 4
+label = "Badge"
+value = "running"
+
+[[widget]]
+type = "button"
+span = 4
+label = "Primary button"
+icon = "play"
+klyft = "controls"
+
+[[widget]]
+type = "button"
+span = 4
+label = "Destructive button"
+icon = "trash-2"
+request = "touch"
+style = "destructive"
+confirm = "This is what a destructive confirmation looks like."
+
+  [widget.input]
+  node = "panther"
+  vmid = "142"
+
+[[widget]]
+type = "button"
+span = 4
+label = "Disabled button"
+klyft = "controls"
+disabled = "{{ true }}"
+
+# The table carries every cell kind: plain, monospace, badge, and a row button.
+[[widget]]
+type = "table"
+label = "Table with every cell kind"
+max_height = "22rem"
+source = "{{ items }}"
+empty = "Nothing here."
+
+  [[widget.column]]
+  label = "Name"
+  value = "{{ name }}"
+  mono = true
+
+  [[widget.column]]
+  label = "Owner"
+  value = "{{ owner }}"
+
+  [[widget.column]]
+  label = "Node"
+  value = "{{ node }}"
+  mono = true
+
+  [[widget.column]]
+  label = "Size"
+  value = "{{ size }}"
+
+  [[widget.column]]
+  label = "Status"
+  type = "badge"
+  value = "{{ status }}"
+
+  [[widget.column]]
+  type = "button"
+  label = "Reboot"
+  icon = "rotate-cw"
+  style = "outline"
+  request = "touch"
+  confirm = "Reboot {{ name }}?"
+
+    [widget.column.input]
+    node = "{{ node }}"
+    vmid = "142"
+
+  [[widget.column]]
+  type = "button"
+  label = "Delete"
+  icon = "trash-2"
+  request = "touch"
+  style = "destructive"
+  confirm = "Delete {{ name }}? This cannot be undone."
+
+    [widget.column.input]
+    node = "{{ node }}"
+    vmid = "142"

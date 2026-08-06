@@ -1,0 +1,6 @@
+[send]
+method = "GET"
+path = "/showcase/items"
+
+[output]
+items = "{{ response.data }}"

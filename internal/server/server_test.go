@@ -361,6 +361,69 @@ target = "{{ target }}"
 	}
 }
 
+// With env-sourced credentials nothing is asked of a visitor, so every request
+// looks unlocked and SameSite=Strict protects nothing. Any page the operator
+// browses could otherwise post here and spend the process token.
+func TestACrossSiteActionIsRefused(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = `
+title = "Test"
+
+[api]
+base_url = "UPSTREAM_URL"
+
+[[credential]]
+name = "token"
+env = "KLYFT_TEST_TOKEN"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.token }}"
+
+[[sidebar]]
+name = "Dash"
+view = "dash"
+`
+	s := newServer(t, up, files)
+
+	for _, tc := range []struct {
+		name       string
+		header     string
+		value      string
+		wantStatus int
+	}{
+		{"cross-site is refused", "Sec-Fetch-Site", "cross-site", http.StatusForbidden},
+		{"a sibling subdomain is refused", "Sec-Fetch-Site", "same-site", http.StatusForbidden},
+		{"a mismatched origin is refused", "Origin", "https://evil.example", http.StatusForbidden},
+		{"the page's own post is allowed", "Sec-Fetch-Site", "same-origin", http.StatusAccepted},
+		{"a typed address is allowed", "Sec-Fetch-Site", "none", http.StatusAccepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, "/actions/read", nil)
+			r.Header.Set(tc.header, tc.value)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("got %d, want %d", w.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+// A command-line client sends neither header, and refusing it would break
+// anything scripted against a klyft instance.
+func TestARequestWithNoBrowserHeadersIsAllowed(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	if w := post(t, s, "/actions/read", nil, unlocked()); w.Code != http.StatusAccepted {
+		t.Errorf("got %d, want %d", w.Code, http.StatusAccepted)
+	}
+}
+
 // An id that names no run is a 404, never an empty run.
 func TestUnknownRunIsNotFound(t *testing.T) {
 	up := newUpstream(t)

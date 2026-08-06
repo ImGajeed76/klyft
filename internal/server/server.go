@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -87,15 +88,44 @@ func (s *Server) routes() {
 	s.router.HandleFunc("GET /{$}", s.handleIndex)
 	s.router.HandleFunc("GET /views/{id}", s.handleView)
 	s.router.HandleFunc("GET /klyfts/{id}", s.handleKlyft)
-	s.router.HandleFunc("POST /klyfts/{id}", s.handleKlyft)
-	s.router.HandleFunc("POST /klyfts/{id}/submit", s.handleKlyftSubmit)
+	s.router.HandleFunc("POST /klyfts/{id}", sameSiteOnly(s.handleKlyft))
+	s.router.HandleFunc("POST /klyfts/{id}/submit", sameSiteOnly(s.handleKlyftSubmit))
 	s.router.HandleFunc("GET /klyfts/{id}/run/{run}", s.handleKlyftRun)
 	s.router.HandleFunc("GET /unlock", s.handleUnlockForm)
-	s.router.HandleFunc("POST /unlock", s.handleUnlockSubmit)
-	s.router.HandleFunc("POST /forget", s.handleForget)
-	s.router.HandleFunc("POST /theme", s.handleTheme)
+	s.router.HandleFunc("POST /unlock", sameSiteOnly(s.handleUnlockSubmit))
+	s.router.HandleFunc("POST /forget", sameSiteOnly(s.handleForget))
+	s.router.HandleFunc("POST /theme", sameSiteOnly(s.handleTheme))
 	s.router.HandleFunc("GET /runs/{id}", s.handleRun)
-	s.router.HandleFunc("POST /actions/{request}", s.handleAction)
+	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
+}
+
+// sameSiteOnly refuses a post that another site caused the browser to make.
+//
+// klyft has no session to hang a CSRF token on, so this reads what the browser
+// already tells it. SameSite=Strict on the credential cookie was the only
+// defence before, and it is no defence at all when the credentials come from
+// `env`: nothing is asked of the visitor, so every request looks unlocked.
+func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+			// same-site, not just cross-site: the cookie is shared across a
+			// registrable domain, so a neighbouring subdomain counts as another
+			// site here even though the browser does not call it one.
+			if site != "same-origin" && site != "none" {
+				http.Error(w, "refused a cross-site request", http.StatusForbidden)
+				return
+			}
+		} else if origin := r.Header.Get("Origin"); origin != "" {
+			// Older browsers send no Sec-Fetch-Site. Origin is absent on a
+			// same-origin form post from some of them, so only a mismatch is a
+			// refusal; a missing one leaves a command-line client working.
+			if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
+				http.Error(w, "refused a cross-site request", http.StatusForbidden)
+				return
+			}
+		}
+		h(w, r)
+	}
 }
 
 // ServeHTTP implements http.Handler.

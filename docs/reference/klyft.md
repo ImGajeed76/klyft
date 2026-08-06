@@ -90,7 +90,10 @@ A step contributes to state whatever its form declared in `[output]`.
 
 ## `[[request]]`
 
-Requests may be interleaved with steps to fetch data the steps need, and they follow the same top-to-bottom rule as everywhere else: a request placed above a step can feed it, and one placed below cannot.
+Requests may be interleaved with steps to fetch data the steps need, and they follow the same top-to-bottom rule as everywhere else: a request placed above a step can feed it, and one placed below cannot. A block below the step on screen does not run until the reader reaches the step it feeds.
+
+!!! danger "Only reads go here"
+    A step is drawn again as someone types, so a write between steps would fire on every keystroke. klyft refuses one at load rather than skipping it quietly and leaving whatever it declared unset. Writes belong in `[[submit]]`.
 
 ```toml
 [[request]]

@@ -243,12 +243,14 @@
     {{template "control" .}}
   {{end}}
 
-  {{/* One slot, whatever it holds, so a message replacing a hint changes no
-       heights. */}}
+  {{/* Always emitted, so a field turning invalid on a keystroke does not push
+       everything below it down a line. */}}
   {{if .Message}}
     <p class="k-note text-destructive" id="m-{{.Name}}">{{.Message}}</p>
   {{else if .Help}}
     <p class="k-note k-help" id="h-{{.Name}}">{{.Help}}</p>
+  {{else}}
+    <p class="k-note" aria-hidden="true"></p>
   {{end}}
 </div>
 {{end}}

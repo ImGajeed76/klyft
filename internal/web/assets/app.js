@@ -52,16 +52,41 @@
     var scrim = document.querySelector("[data-drawer-scrim]");
     if (!drawer) return;
 
-    function open() {
-      drawer.classList.remove("-translate-x-full");
-      if (scrim) scrim.classList.remove("hidden");
-    }
-    function close() {
-      drawer.classList.add("-translate-x-full");
-      if (scrim) scrim.classList.add("hidden");
+    var triggers = document.querySelectorAll("[data-drawer-open]");
+
+    // A closed drawer is off screen by a transform, so it keeps its place in
+    // the tab order: without inert, a keyboard user below the breakpoint tabs
+    // through navigation they cannot see. Above it the drawer is the real
+    // sidebar and must stay reachable, which is what the trigger tests.
+    function offCanvas() {
+      return triggers.length > 0 && triggers[0].offsetParent !== null;
     }
 
-    document.querySelectorAll("[data-drawer-open]").forEach(function (btn) {
+    function setOpen(open) {
+      drawer.classList.toggle("-translate-x-full", !open);
+      if (scrim) scrim.classList.toggle("hidden", !open);
+      drawer.inert = offCanvas() && !open;
+      triggers.forEach(function (btn) {
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    }
+
+    function open() {
+      setOpen(true);
+      var first = drawer.querySelector("a, button");
+      if (first) first.focus();
+    }
+
+    function close() {
+      var wasOpen = !drawer.classList.contains("-translate-x-full");
+      setOpen(false);
+      // Back where it came from, or the next Tab starts from the top of the
+      // document instead of where the reader was.
+      if (wasOpen && triggers.length > 0 && offCanvas()) triggers[0].focus();
+    }
+
+    triggers.forEach(function (btn) {
+      btn.setAttribute("aria-controls", drawer.id || "sidebar");
       btn.addEventListener("click", open);
     });
     if (scrim) scrim.addEventListener("click", close);
@@ -69,6 +94,13 @@
     // Escape closes, because every overlay should. AGENTS.md 10.4.
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") close();
+    });
+
+    setOpen(false);
+    // The breakpoint decides whether the drawer is off canvas at all, and it
+    // moves when the window does.
+    window.addEventListener("resize", function () {
+      drawer.inert = offCanvas() && drawer.classList.contains("-translate-x-full");
     });
   }
 

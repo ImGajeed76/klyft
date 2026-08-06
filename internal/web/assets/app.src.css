@@ -320,6 +320,8 @@
   .k-note {
     font-size: 0.875rem;
     line-height: 1.25rem;
+    /* The slot holds its line whether or not it has anything to say. */
+    min-height: 1.25rem;
   }
 
   /* Identifiers: tabular so columns of them line up, monospace so they can be

@@ -105,7 +105,7 @@ var noComplaint = complaint{Step: -1}
 func (s *Server) firstIncompleteStep(
 	r *http.Request, k *config.Klyft, values formValues, limit int,
 ) complaint {
-	return s.walkKlyft(r.Context(), k, values, limit, s.credentials(r)).bad
+	return s.checkKlyft(r.Context(), k, values, limit, s.credentials(r))
 }
 
 // elementComplaint says what is wrong with one control, or nothing.
@@ -278,14 +278,15 @@ type klyftState struct {
 	bad complaint
 }
 
-// walkKlyft runs a klyft's blocks in document order, up to and including the
-// step at limit.
+// walkBlocks runs a klyft's blocks in document order, up to and including the
+// step at limit, calling onStep for each step it reaches.
 //
 // Only reads happen here. Writes live in submit.
-func (s *Server) walkKlyft(
-	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
-) klyftState {
-	state := klyftState{scope: eval.Scope{}, bad: noComplaint}
+func (s *Server) walkBlocks(
+	ctx context.Context, k *config.Klyft, limit int, creds map[string]string,
+	onStep func(st klyftStep, index int, scope eval.Scope),
+) eval.Scope {
+	scope := eval.Scope{}
 	steps := s.klyftSteps(k)
 	exec := s.executorFor(creds)
 
@@ -298,57 +299,147 @@ func (s *Server) walkKlyft(
 			}
 			call := &k.Request[ref.Index]
 			target, ok := s.conf().Request[call.Use]
-			if !ok || !target.IsSafe() || s.callDisabled(call, state.scope) {
+			if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
 				continue
 			}
-			res := exec.Do(ctx, target, call.Input, state.scope)
+			res := exec.Do(ctx, target, call.Input, scope)
 			for name, v := range res.Outputs {
-				state.scope[name] = v
+				scope[name] = v
 			}
 
 		case config.BlockStep:
 			if seen > limit || seen >= len(steps) {
-				return state
+				return scope
 			}
-			s.walkStep(steps[seen], seen, limit, values, creds, &state)
+			onStep(steps[seen], seen, scope)
 			// Stop at the step, not after it. A request block below it is
 			// declared for the steps that follow, and running it here would
 			// fetch on a value nobody has chosen yet.
 			if seen == limit {
-				return state
+				return scope
 			}
 			seen++
 		}
 	}
+	return scope
+}
+
+// walkKlyft collects what the step at limit needs to be drawn.
+//
+// A step already behind the reader is not drawn: its controls are answered, so
+// what it handed back is read from what the browser posted. Drawing it would
+// re-run its form's requests on every keystroke.
+func (s *Server) walkKlyft(
+	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
+) klyftState {
+	state := klyftState{bad: noComplaint}
+
+	state.scope = s.walkBlocks(ctx, k, limit, creds,
+		func(st klyftStep, index int, scope eval.Scope) {
+			wired := s.stepScope(st, scope)
+
+			if index < limit && !s.outputsNeedRequests(st.form) {
+				mergeScope(scope, s.formOutputs(st.form, s.answeredScope(st.form, values, wired)))
+				return
+			}
+
+			elements, local := s.buildElements(st.form, values, wired, creds)
+			if index == limit {
+				state.elements = elements
+				return
+			}
+			mergeScope(scope, s.formOutputs(st.form, local))
+		})
 	return state
 }
 
-// walkStep builds one step's controls and folds what its form hands back into
-// the klyft's state.
-func (s *Server) walkStep(
-	st klyftStep, index, limit int, values formValues, creds map[string]string, state *klyftState,
-) {
-	elements, local := s.buildElements(st.form, values, s.stepScope(st, state.scope), creds)
+// checkKlyft finds the earliest step up to limit that is not ready to be left.
+//
+// Every step is drawn, because a complaint is what drawing one produces. That
+// is the cost of holding no server state, and it is paid on Next and submit
+// rather than on every keystroke.
+func (s *Server) checkKlyft(
+	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
+) complaint {
+	bad := noComplaint
 
-	if index == limit {
-		state.elements = elements
+	s.walkBlocks(ctx, k, limit, creds, func(st klyftStep, index int, scope eval.Scope) {
+		elements, local := s.buildElements(st.form, values, s.stepScope(st, scope), creds)
+
+		if bad.Step < 0 {
+			for i := range elements {
+				if why := elementComplaint(&elements[i]); why != "" {
+					bad = complaint{Step: index, Field: elements[i].Name, Why: why}
+					break
+				}
+			}
+		}
+		// Not the step at limit: it is still being filled in, so it has not
+		// handed anything back yet.
+		if index < limit {
+			mergeScope(scope, s.formOutputs(st.form, local))
+		}
+	})
+	return bad
+}
+
+func mergeScope(into, from eval.Scope) {
+	for name, v := range from {
+		into[name] = v
 	}
-	if state.bad.Step < 0 {
-		for i := range elements {
-			if why := elementComplaint(&elements[i]); why != "" {
-				state.bad = complaint{Step: index, Field: elements[i].Name, Why: why}
-				break
+}
+
+// outputsNeedRequests reports whether a form's [output] reads a name one of its
+// own request blocks produces, which is the only reason to draw a step whose
+// controls are already answered.
+func (s *Server) outputsNeedRequests(form *config.Form) bool {
+	if form == nil || len(form.Output) == 0 || len(form.Request) == 0 {
+		return false
+	}
+
+	produced := make(map[string]bool)
+	for i := range form.Request {
+		if target, ok := s.conf().Request[form.Request[i].Use]; ok {
+			for name := range target.Output {
+				produced[name] = true
 			}
 		}
 	}
 
-	// Not the step at limit: it is still being filled in, so it has not handed
-	// anything back yet.
-	if index < limit {
-		for name, v := range s.formOutputs(st.form, local) {
-			state.scope[name] = v
+	for _, expr := range form.Output {
+		t, err := s.exprCache().Get(string(expr))
+		if err != nil {
+			// Unreadable here means unreadable everywhere, and guessing cheap
+			// would drop a value silently.
+			return true
+		}
+		for _, dep := range t.Deps() {
+			if produced[dep] {
+				return true
+			}
 		}
 	}
+	return false
+}
+
+// answeredScope reads a form's values back from what the browser posted,
+// without drawing the form.
+func (s *Server) answeredScope(form *config.Form, values formValues, wired eval.Scope) eval.Scope {
+	local := make(eval.Scope, len(wired)+len(form.Element))
+	mergeScope(local, wired)
+
+	for i := range form.Element {
+		e := &form.Element[i]
+		if !e.Type.CollectsValue() || e.Name == "" {
+			continue
+		}
+		one := values.One(e.Name)
+		if !values.Has(e.Name) && !e.Default.IsZero() {
+			one = s.text(e.Default, local)
+		}
+		local[e.Name] = elementValue(e.Type, values.All(e.Name), one)
+	}
+	return local
 }
 
 // formOutputs evaluates what a form hands back to its klyft.

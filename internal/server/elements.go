@@ -190,6 +190,13 @@ func (s *Server) buildElement(
 	return view, true
 }
 
+// emptyIsAnAnswer reports whether a control posting nothing has still been
+// answered. A toggle posts nothing when it is off, and a multiselect when
+// nothing is chosen.
+func emptyIsAnAnswer(t config.ElementType) bool {
+	return t == config.ElementToggle || t == config.ElementMultiselect
+}
+
 // withOwnValue copies a scope with the element's own value added.
 //
 // A copy: an element above this one must not see the value, and one below
@@ -268,7 +275,11 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 			}
 		}
 
-		if view.Value == "" {
+		// An empty box is a field nobody has reached yet, and complaining about
+		// it before they get there is noise; `required` is what says it must be
+		// filled. A toggle and a multiselect are different: off and none are
+		// answers, so a check on them has to run.
+		if view.Value == "" && !emptyIsAnAnswer(e.Type) {
 			continue
 		}
 

@@ -777,3 +777,60 @@ target = "{{ target }}"
 		t.Errorf("submit should run it: got %v", up2.calls())
 	}
 }
+
+// Off and none are answers, so a check on a toggle or a multiselect has to run
+// even though the control posts nothing. Skipping on an empty value is right
+// for a text box nobody has reached, and wrong for these two.
+func TestACheckRunsOnAnOffToggle(t *testing.T) {
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+
+  [[element.validate]]
+  required = true
+
+[[element]]
+name = "accepted"
+type = "toggle"
+label = "I accept"
+
+  [[element.validate]]
+  check = "{{ accepted }}"
+  message = "You have to accept."
+
+[output]
+target = "{{ target }}"
+`
+
+	for _, tc := range []struct {
+		name     string
+		accepted []string
+		calls    int
+	}{
+		{"off is refused", nil, 0},
+		{"on passes", []string{ToggleOn}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t)
+			s := newServer(t, up, files)
+
+			form := url.Values{"target": {"web-01"}}
+			if tc.accepted != nil {
+				form["accepted"] = tc.accepted
+			}
+			w := post(t, s, "/klyfts/flow/submit", form, unlocked())
+			if w.Code != http.StatusOK {
+				t.Fatalf("submit: got %d", w.Code)
+			}
+			if tc.calls > 0 {
+				awaitSubmit(t, s, w.Body.String())
+			}
+			if got := len(up.calls()); got != tc.calls {
+				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
+			}
+		})
+	}
+}

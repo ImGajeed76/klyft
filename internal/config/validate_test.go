@@ -833,3 +833,23 @@ request = "r"
 	})
 	wantError(t, ds, "has no label")
 }
+
+// A klyft only runs reads between its steps, so a write there is not risky, it
+// is dead: skipped every render, with its outputs left unset below it.
+func TestAWriteBetweenKlyftStepsIsRefused(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/w.toml": "[send]\nmethod = \"POST\"\npath = \"/x\"\n",
+		"forms/f.toml":    "[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n\n[output]\na = \"{{ a }}\"\n",
+		"klyfts/k.toml": `
+title = "K"
+
+[[request]]
+use = "w"
+
+[[step]]
+form = "f"
+`,
+	})
+	wantError(t, ds, "which a klyft never runs between its steps")
+}

@@ -410,7 +410,7 @@ func (v *validator) checkKlyft(k *Klyft) {
 		switch ref.Kind {
 		case BlockRequest:
 			if ref.Index < len(k.Request) {
-				v.checkUseRef(file, "request", &k.Request[ref.Index], scope)
+				v.checkKlyftRequest(k, &k.Request[ref.Index], scope)
 			}
 		case BlockStep:
 			if ref.Index < len(k.Step) {
@@ -427,6 +427,30 @@ func (v *validator) checkKlyft(k *Klyft) {
 	for i := range k.Submit {
 		v.checkUseRef(file, fmt.Sprintf("submit %d", i+1), &k.Submit[i], scope)
 	}
+}
+
+// checkKlyftRequest validates a request block between a klyft's steps.
+//
+// The block runs while a step is drawn, and a step is drawn again on every
+// keystroke, so klyft only runs a read there. A write is therefore not a risky
+// thing that happens, it is a thing that never happens, and its outputs stay
+// unset for everything below.
+func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
+	v.checkUseRef(k.File, "request", ref, scope)
+
+	target, ok := v.cfg.Request[ref.Use]
+	if !ok || target.IsSafe() {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     k.File,
+		Summary: fmt.Sprintf("request %q is a %s, which a klyft never runs between its steps",
+			ref.Use, target.MethodOrDefault()),
+		Detail: "Steps redraw as someone types, so only reads happen there.\n" +
+			"This block would be skipped every time, and anything it declares\nwould stay unset.",
+		Hint: "Move it to [[submit]], which is where a klyft writes.",
+	})
 }
 
 // checkStep validates one step and declares what its form exports.

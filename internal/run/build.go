@@ -84,11 +84,26 @@ func (b *Built) HTTPRequest() (*http.Request, error) {
 
 // Build renders a request definition against a set of values.
 //
-// scope is what the caller has in hand. The request's declared inputs decide
-// what it actually reads, so a caller passing extra values changes nothing:
-// that is what keeps a request reusable across callers with different naming.
+// scope is what the caller has in hand, and wiring is what it chose to hand
+// over. A caller passing extra values changes nothing, which is what keeps a
+// request reusable across callers that name things differently.
 func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope eval.Scope) (*Built, error) {
-	local, err := b.resolveInputs(r, wiring, scope)
+	return b.build(r, wiring, scope, nil)
+}
+
+// BuildSupplied renders a request whose inputs are already values.
+//
+// A row button's wiring is rendered into its query string when the row draws,
+// so by the time a click arrives there is nothing left to evaluate. Separate
+// from Build so that is said rather than left implied by names in a scope.
+func (b *Builder) BuildSupplied(r *config.Request, inputs eval.Scope) (*Built, error) {
+	return b.build(r, nil, inputs, inputs)
+}
+
+func (b *Builder) build(
+	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
+) (*Built, error) {
+	local, err := b.resolveInputs(r, wiring, scope, supplied)
 	if err != nil {
 		return nil, err
 	}
@@ -136,13 +151,11 @@ func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope 
 	return built, nil
 }
 
-// resolveInputs works out the values a request runs with.
-//
-// Order matters: a fixed value always wins, then whatever the caller wired,
-// then an environment variable, then a default. A caller cannot override a
-// value the request pinned, which is the point of pinning it.
+// resolveInputs works out the values a request runs with. See resolveInput for
+// the order of authority; a caller cannot override a value the request pinned,
+// which is the point of pinning it.
 func (b *Builder) resolveInputs(
-	r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
+	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
 ) (eval.Scope, error) {
 	local := make(eval.Scope, len(r.Input)+1)
 
@@ -157,7 +170,7 @@ func (b *Builder) resolveInputs(
 	}
 
 	for name, decl := range r.Input {
-		v, err := b.resolveInput(name, decl, wiring[name], scope)
+		v, err := b.resolveInput(name, decl, wiring[name], scope, supplied)
 		if err != nil {
 			return nil, err
 		}
@@ -180,16 +193,13 @@ func (b *Builder) resolveInputs(
 
 // resolveInput finds one declared input's value, in order of authority.
 //
-// A fixed value beats the call site's wiring, which beats the environment,
-// which beats the declared default. Last comes the surrounding scope: state is
-// the merge of what the blocks above produced, so a request declaring an input
-// nobody wired for it takes the value already standing under that name.
-//
-// That last case is what makes a view's row button work at all. The wiring is
-// rendered into the button's query string when the row is drawn, so by the time
-// the click arrives there is nothing left to wire, only names in scope.
+// A fixed value beats the call site's wiring, which beats a value the caller
+// already resolved, which beats the environment, which beats the declared
+// default. Nothing reads the surrounding scope by name: a request is given what
+// it was wired, and an unwired input is undefined rather than picked up from
+// whatever the caller happened to have standing under that name.
 func (b *Builder) resolveInput(
-	name string, decl config.InputDecl, wired config.Expr, scope eval.Scope,
+	name string, decl config.InputDecl, wired config.Expr, scope, supplied eval.Scope,
 ) (any, error) {
 	switch {
 	case !decl.Value.IsZero():
@@ -202,18 +212,29 @@ func (b *Builder) resolveInput(
 		}
 		return v, nil
 
+	case supplied != nil && supplied[name] != nil:
+		return supplied[name], nil
+
+	// Only when the variable is actually set. Selecting on Env alone made the
+	// default below unreachable for any input naming one, so an unset variable
+	// sent an empty value rather than the default the config wrote.
 	case decl.Env != "":
-		v, ok := os.LookupEnv(decl.Env)
-		if !ok && decl.Required {
+		if v, ok := os.LookupEnv(decl.Env); ok {
+			return v, nil
+		}
+		if decl.Required {
 			return nil, fmt.Errorf("input %q needs environment variable %s, which is not set", name, decl.Env)
 		}
-		return v, nil
+		if decl.Default.IsZero() {
+			return "", nil
+		}
+		return b.evalInput(name, decl.Default, scope)
 
 	case !decl.Default.IsZero():
 		return b.evalInput(name, decl.Default, scope)
 
 	default:
-		return scope[name], nil
+		return nil, nil
 	}
 }
 

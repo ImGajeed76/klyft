@@ -161,6 +161,22 @@ func refuseCrossHostRedirect(req *http.Request, via []*http.Request) error {
 func (e *Executor) Do(
 	ctx context.Context, r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
 ) *Result {
+	return e.run(ctx, r, scope, func() (*Built, error) {
+		return e.builder.Build(r, wiring, scope)
+	})
+}
+
+// DoSupplied runs a request whose inputs are already values rather than
+// expressions. See [Builder.BuildSupplied].
+func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eval.Scope) *Result {
+	return e.run(ctx, r, inputs, func() (*Built, error) {
+		return e.builder.BuildSupplied(r, inputs)
+	})
+}
+
+func (e *Executor) run(
+	ctx context.Context, r *config.Request, scope eval.Scope, build func() (*Built, error),
+) *Result {
 	start := e.now()
 	res := &Result{Outputs: map[string]any{}}
 
@@ -175,7 +191,7 @@ func (e *Executor) Do(
 		return res
 	}
 
-	built, err := e.builder.Build(r, wiring, scope)
+	built, err := build()
 	if err != nil {
 		// Not an error: the value simply is not chosen yet. Skipping is what
 		// keeps the chain running end to end and the page rendering.

@@ -29,12 +29,13 @@ func (s *Server) buildElements(
 		return nil
 	}
 
-	local := make(eval.Scope, len(scope)+len(values))
+	// Only what the step wired. Laying every posted value over this put the
+	// other steps' names back into the form's scope and overwrote the step's
+	// own wiring with them, which is the opposite of what a step is for. Each
+	// element adds itself below as it is drawn, so a later block still sees it.
+	local := make(eval.Scope, len(scope)+len(form.Element))
 	for name, v := range scope {
 		local[name] = v
-	}
-	for name := range values {
-		local[name] = values.One(name)
 	}
 
 	// The visitor's credentials, not none: a form's requests go to the same

@@ -287,7 +287,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		exec.Describe = func(title string, details []run.Detail) {
 			s.runs.Describe(id, title, details)
 		}
-		res := exec.Do(ctx, target, nil, scope)
+		res := exec.DoSupplied(ctx, target, scope)
 		s.runs.Finish(id, res)
 
 		s.log.Info("run finished",

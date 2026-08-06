@@ -500,7 +500,58 @@ full = true
 // names in scope and there is no wiring left to pass. Resolving a declared
 // input only from wiring made every such button a no-op: the request was
 // skipped for a missing input that was sitting in scope the whole time.
-func TestInputFallsBackToScope(t *testing.T) {
+// A name standing in the caller's scope is not a value the request was given.
+// Without this an unwired input silently took whatever the caller happened to
+// be holding under that name, which is the opposite of a declared interface.
+func TestAnUnwiredInputIsNotTakenFromScope(t *testing.T) {
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+path = "/nodes/{{ node }}/status"
+`)
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	if _, err := b.Build(req, nil, eval.Scope{"node": "panther"}); !errors.Is(err, ErrMissingRequired) {
+		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
+	}
+}
+
+// An input naming an environment variable chose that branch whether or not the
+// variable existed, so the default below it was unreachable and an unset
+// variable sent an empty value.
+func TestAnUnsetEnvInputFallsToItsDefault(t *testing.T) {
+	req := decodeRequest(t, `
+[input]
+region = { env = "KLYFT_TEST_UNSET_REGION", default = "eu-west" }
+
+[send]
+path = "/at/{{ region }}"
+`)
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	built, err := b.Build(req, nil, nil)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got, want := built.URL, "https://pve.example.test/api2/json/at/eu-west"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+
+	t.Setenv("KLYFT_TEST_UNSET_REGION", "us-east")
+	built, err = b.Build(req, nil, nil)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got, want := built.URL, "https://pve.example.test/api2/json/at/us-east"; got != want {
+		t.Errorf("a set variable still wins: got %s, want %s", got, want)
+	}
+}
+
+// The action endpoint is the one caller holding values rather than
+// expressions, because a row button's wiring was rendered when the row drew.
+func TestSuppliedInputsAreUsed(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
 node = { required = true }
@@ -512,18 +563,18 @@ path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	built, err := b.Build(req, nil, eval.Scope{"node": "panther", "vmid": "142"})
+	built, err := b.BuildSupplied(req, eval.Scope{"node": "panther", "vmid": "142"})
 	if err != nil {
-		t.Fatalf("Build: %v", err)
+		t.Fatalf("BuildSupplied: %v", err)
 	}
 	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/panther/qemu/142/status/reboot"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
 }
 
-// Wiring still wins. A call site that says which value to pass must not have
-// that overruled by a name that happens to match in the surrounding scope.
-func TestWiringBeatsScope(t *testing.T) {
+// A call site's wiring is read against the caller's scope, and the name it
+// resolves to need not match the input's own.
+func TestWiringIsEvaluatedInTheCallersScope(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
 node = { required = true }
@@ -595,9 +646,9 @@ func TestInputCannotEscapeItsPathSegment(t *testing.T) {
 			req := decodeRequest(t, "[input]\nnode = { required = true }\n\n[send]\npath = \""+tc.path+"\"\n")
 			b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-			built, err := b.Build(req, nil, eval.Scope{"node": tc.input})
+			built, err := b.BuildSupplied(req, eval.Scope{"node": tc.input})
 			if err != nil {
-				t.Fatalf("Build: %v", err)
+				t.Fatalf("BuildSupplied: %v", err)
 			}
 			if got := built.URL; got != tc.want {
 				t.Errorf("got  %s\nwant %s", got, tc.want)
@@ -613,7 +664,7 @@ func TestADotSegmentIsRefused(t *testing.T) {
 		req := decodeRequest(t, "[input]\nnode = {}\n\n[send]\npath = \"/nodes/{{ node }}/status\"\n")
 		b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-		built, err := b.Build(req, nil, eval.Scope{"node": v})
+		built, err := b.BuildSupplied(req, eval.Scope{"node": v})
 		if err == nil {
 			t.Errorf("node %q built %s, want a refusal", v, built.URL)
 		}
@@ -625,9 +676,9 @@ func TestAWholePathExpressionIsNotEscaped(t *testing.T) {
 	req := decodeRequest(t, "[input]\nnext = {}\n\n[send]\npath = \"{{ next }}\"\n")
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	built, err := b.Build(req, nil, eval.Scope{"next": "https://pve.example.test/api2/json/nodes?page=2"})
+	built, err := b.BuildSupplied(req, eval.Scope{"next": "https://pve.example.test/api2/json/nodes?page=2"})
 	if err != nil {
-		t.Fatalf("Build: %v", err)
+		t.Fatalf("BuildSupplied: %v", err)
 	}
 	if want := "https://pve.example.test/api2/json/nodes?page=2"; built.URL != want {
 		t.Errorf("got %s, want %s", built.URL, want)

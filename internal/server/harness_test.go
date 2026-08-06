@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 )
@@ -137,6 +138,30 @@ func post(
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	return w
+}
+
+// awaitSubmit blocks until the run a submit started has finished.
+//
+// A submit answers as soon as the run is recorded and does the work in a
+// detached goroutine, so asserting on what reached the upstream straight after
+// the post is a race the test wins only by luck.
+func awaitSubmit(t *testing.T, s *Server, body string) {
+	t.Helper()
+
+	// The running screen polls itself at /klyfts/<id>/run/<runID>.
+	_, rest, found := strings.Cut(body, "/run/")
+	if !found {
+		t.Fatalf("the response is not a running screen, so no run was started")
+	}
+	id, _, _ := strings.Cut(rest, `"`)
+
+	for range 200 {
+		if r, ok := s.runs.Get(strings.TrimSpace(id)); ok && r.Done() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("run %q did not finish", id)
 }
 
 // fixture is the smallest instance that still has something to write: a klyft

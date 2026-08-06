@@ -525,7 +525,7 @@ zebra = "{{ node }}"
 alpha = "{{ response.data }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
@@ -603,7 +603,7 @@ task = "{{ response.data }}"
 
 	done := make(chan *Result, 1)
 	go func() {
-		done <- e.Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+		done <- e.DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
 	}()
 
 	// Blocks until something is described. If meta were only collected after
@@ -647,7 +647,7 @@ title = "Reboot {{ node }}"
 upstream = "{{ response.message }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
 
 	if res.Outcome != OutcomeFailed {
 		t.Fatalf("outcome: got %s", res.Outcome)

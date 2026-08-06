@@ -294,6 +294,7 @@ target = "{{ target }}"
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
+	awaitSubmit(t, s, w.Body.String())
 	if calls := up.calls(); len(calls) != 0 {
 		t.Errorf("a disabled submit still wrote upstream: %v", calls)
 	}
@@ -354,6 +355,7 @@ target = "{{ target }}"
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
+			awaitSubmit(t, s, w.Body.String())
 			if got := len(up.calls()); got != tc.calls {
 				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
 			}
@@ -421,6 +423,84 @@ func TestARequestWithNoBrowserHeadersIsAllowed(t *testing.T) {
 
 	if w := post(t, s, "/actions/read", nil, unlocked()); w.Code != http.StatusAccepted {
 		t.Errorf("got %d, want %d", w.Code, http.StatusAccepted)
+	}
+}
+
+// A step's wiring is the only way a value reaches its form. The browser posts
+// every collected value back on each interaction, and those were laid over the
+// wired scope afterwards, so anything sharing a name silently replaced what the
+// step said. That is the rule klyft is built on, inverted by a map write.
+func TestPostedValuesCannotOverrideAStepsWiring(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "renamed"
+type = "text"
+label = "Renamed"
+
+[[element.validate]]
+required = true
+
+[output]
+renamed = "{{ renamed }}"
+`
+	files["forms/second.toml"] = `
+[input]
+target = {}
+
+[[element]]
+name = "confirm"
+type = "text"
+label = "Confirm"
+help = "wired to {{ target }}"
+
+[output]
+confirm = "{{ confirm }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+title = "Pick"
+form = "pick"
+
+[[step]]
+title = "Second"
+form = "second"
+
+  [step.input]
+  target = "{{ renamed }}"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ renamed }}"
+`
+	s := newServer(t, up, files)
+
+	// target is posted too, as a value some other step collected under that
+	// name. The step wired it from renamed, so that is what must win.
+	w := post(t, s, "/klyfts/flow", url.Values{
+		"_step":   {"1"},
+		"renamed": {"from-the-wiring"},
+		"target":  {"from-the-browser"},
+	}, unlocked())
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "wired to from-the-wiring") {
+		t.Error("the step's wiring did not reach the form")
+	}
+	// The posted value is still carried in a hidden input, which is how a
+	// half-finished klyft survives without a session. What it must not do is
+	// reach the form's scope.
+	if strings.Contains(body, "wired to from-the-browser") {
+		t.Error("a posted value overrode what the step wired")
 	}
 }
 

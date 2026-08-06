@@ -3,6 +3,9 @@
 /dist/
 *.exe
 
+# Pinned dev tools, installed by `make tools`. Version lives in the Makefile.
+/bin/
+
 # Internal notes, specs, and scratch. Never referenced from committed files.
 /tmp/
 

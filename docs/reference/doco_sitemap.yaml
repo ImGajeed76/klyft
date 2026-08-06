@@ -1,0 +1,23 @@
+# Sidebar for the Reference category. The top-level order matches every other
+# category's; only this one is expanded.
+sitemap:
+  - title: Tutorial
+    url: ../tutorial/overview.md
+  - title: Concepts
+    url: ../concepts/overview.md
+  - title: Reference
+    children:
+      - title: Request files
+        url: ./request.md
+      - title: Form files
+        url: ./form.md
+      - title: klyft files
+        url: ./klyft.md
+      - title: View files
+        url: ./view.md
+      - title: klyft.toml
+        url: ./klyft-toml.md
+      - title: The klyft command
+        url: ./cli.md
+  - title: How-to
+    url: ../how-to/poll-a-long-operation.md

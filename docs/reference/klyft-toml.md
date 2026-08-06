@@ -1,0 +1,201 @@
+---
+title: klyft.toml
+description: "The instance file: which API to talk to, which credentials to attach, what the sidebar shows, which port to listen on, and how to restyle the whole thing with a shadcn theme."
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/reference/klyft-toml
+  type: reference
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 9m
+
+  status: stable
+
+  aliases: [klyft.toml, global config, api, base_url, sidebar, theme, port, credential]
+
+  prev: ./view.md
+  next: ./cli.md
+---
+
+# klyft.toml
+
+!!! info "In one line"
+    Everything that is not a request, form, klyft, or view: the upstream, the credentials, the navigation, the port, and the theme.
+
+`klyft.toml` sits at the root of the config directory, beside the four unit directories.
+
+```toml title="klyft.toml"
+title = "Homelab"
+
+[api]
+base_url = "https://pve.example.internal/api2/json"
+tls_verify = false
+timeout = "20s"
+
+[[credential]]
+name = "token"
+input = true
+label = "API token"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.token }}"
+
+[[sidebar]]
+icon = "layout-dashboard"
+name = "Overview"
+view = "dashboard"
+
+[[sidebar]]
+divider = true
+
+[[sidebar]]
+icon = "power"
+name = "Reboot a guest"
+klyft = "reboot-guest"
+
+[theme]
+base_color = "stone"
+accent = "blue"
+radius = "small"
+```
+
+## Top level
+
+| Field | Type | Default | Meaning |
+| ------- | ------ | ------- | ------- |
+| `title` | string | `klyft` | Names the instance in the browser tab and the sidebar header. |
+
+## `[server]`
+
+| Field | Type | Default | Meaning |
+| ------------ | ------- | ------------- | ------- |
+| `port` | integer | `55938` | The port klyft listens on. |
+| `debug_port` | integer | `port + 1` | The port `klyft debug` binds. |
+
+The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` binds its own port so a debug instance can never be mistaken for the real one.
+
+## `[api]`
+
+| Field | Type | Default | Meaning |
+| ------------ | -------- | ------- | ------- |
+| `base_url` | string | none | What relative request paths resolve against. |
+| `tls_verify` | boolean | `true` | Whether upstream certificates are checked. Requests may override it. |
+| `timeout` | duration | `30s` | The default bound on a single HTTP call. Requests may override it. |
+
+`base_url` is optional. A config whose requests all use absolute paths does not need one, though a request with a relative path and no base is a load error.
+
+!!! warning "`tls_verify = false` is for a self-signed upstream on your own network"
+    It disables certificate checking for every request that does not override it. Setting it at the top level because one endpoint has a bad certificate turns it off for all of them; set it on that request instead.
+
+## `[[credential]]`
+
+A secret attached to outgoing requests. Credentials are global.
+
+| Field | Type | Meaning |
+| -------- | ---------- | ------- |
+| `name` | string | How it is named in expressions, as `credential.<name>`. |
+| `input` | boolean | Ask the visitor on first use. |
+| `env` | string | Read from the process environment instead of asking. |
+| `label` | string | The field's label on the unlock screen. |
+| `help` | string | The line under that field. |
+| `attach` | string | `header`, `cookie`, or `query`. |
+| `header` | string | The header name, when `attach = "header"`. |
+| `cookie` | string | The cookie name, when `attach = "cookie"`. |
+| `query` | string | The parameter name, when `attach = "query"`. |
+| `value` | expression | What is actually sent. |
+
+`value` is what lets a bare token be wrapped in whatever scheme the upstream wants:
+
+=== "Bearer token"
+    ```toml
+    attach = "header"
+    header = "Authorization"
+    value = "Bearer {{ credential.token }}"
+    ```
+
+=== "Proxmox ticket"
+    ```toml
+    attach = "header"
+    header = "Authorization"
+    value = "PVEAPIToken={{ credential.token }}"
+    ```
+
+=== "Query parameter"
+    ```toml
+    attach = "query"
+    query = "api_key"
+    value = "{{ credential.key }}"
+    ```
+
+A prompted credential is stored in an `HttpOnly`, `SameSite=Strict` cookie that page JavaScript can never read, `Secure` whenever klyft is served over TLS. Credentials attach only to requests resolving against the base URL. See [Credentials](../concepts/credentials.md).
+
+## `[[sidebar]]`
+
+One row of navigation. An entry is a divider, or it points at exactly one destination.
+
+| Field | Type | Meaning |
+| --------- | -------- | ------- |
+| `name` | string | The row's text. |
+| `icon` | string | A [Lucide](https://lucide.dev/icons) name. |
+| `view` | view id | Open this view. |
+| `klyft` | klyft id | Open this klyft. |
+| `divider` | boolean | Draw a separator instead of a link. |
+
+Order in the file is order in the sidebar.
+
+## `[theme]`
+
+klyft's interface is [shadcn](https://shadcn-svelte.com)'s design system, using their token names and their literal values. A theme put together in their picker therefore transfers by copying the words across.
+
+| Field | Type | Meaning |
+| ------------ | ------ | ------- |
+| `base_color` | string | The neutrals: backgrounds, borders, muted text. |
+| `accent` | string | The primary colour on top of the base. |
+| `radius` | string | The corner size. |
+| `preset` | string | A shadcn preset code carrying every choice at once. |
+
+=== "base_color"
+    `neutral` · `stone` · `zinc` · `mauve` · `olive` · `mist` · `taupe`
+
+=== "accent"
+    `neutral` · `stone` · `zinc` · `amber` · `blue` · `cyan` · `emerald` · `fuchsia` · `green` · `indigo` · `lime` · `orange` · `pink` · `purple` · `red` · `rose` · `sky` · `teal` · `violet` · `yellow` · `mauve` · `olive` · `mist` · `taupe`
+
+=== "radius"
+    `none` · `small` · `default` · `medium` · `large`
+
+### Presets
+
+A shadcn preset code is self-contained: every choice is encoded in the string, so klyft decodes it locally and contacts nothing.
+
+```toml
+[theme]
+preset = "b3Z38FSGjA"
+radius = "none"   # (1)!
+```
+
+1. Anything you set explicitly overrides what the preset chose. A code is a starting point rather than a replacement for saying what you mean.
+
+A preset can name things klyft does not have, such as a web font or a different icon library. klyft applies what it can and says what it ignored:
+
+!!! output "klyft serve"
+    ```text
+    ! klyft.toml
+      the preset asks for style, font, font_heading, chart_color, which klyft
+      does not have; the rest of it applies
+    ```
+
+Anything left unset keeps klyft's default. Light and dark are both built in and follow the visitor's choice.
+
+## See also
+
+- [Credentials](../concepts/credentials.md), for what a credential does once it is declared.
+- [The CLI](./cli.md), for `klyft verify` and the flags that override the port.

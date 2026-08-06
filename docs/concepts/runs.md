@@ -1,0 +1,115 @@
+---
+title: Runs and the run panel
+description: "What happens after you press a button: the five outcomes klyft distinguishes, how it waits for an operation that outlives its response, and why a run is remembered by your browser rather than by the server."
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/concepts/runs
+  type: explanation
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 6m
+
+  status: stable
+
+  aliases: [runs, run panel, outcomes, polling, async, task panel, history]
+
+  prev: ./credentials.md
+  next: ../reference/request.md
+---
+
+# Runs and the run panel
+
+!!! info "In one line"
+    A run is one execution of a request or a klyft's submit, tracked from the moment it starts, with an outcome that says which of five things happened.
+
+Pressing a button in klyft starts a run. The run panel along the bottom of the window lists them, newest first, with a badge for the outcome and a timer for anything still going.
+
+## Five outcomes, not two
+
+"Worked" and "did not work" is not enough to act on. klyft distinguishes five, because the right response to each is different.
+
+| Outcome | What it means | What you do about it |
+| --------- | ------------- | -------------------- |
+| `ok` | The request ran and succeeded. | Nothing. |
+| `failed` | It ran, and the answer was no. | Read the upstream's message. This is the API refusing, not klyft breaking. |
+| `error` | The request could not be made or the response could not be understood. | Check connectivity, the base URL, TLS. Nothing reached the API, or nothing came back that klyft could parse. |
+| `timed out` | klyft stopped waiting. | Check upstream. See the warning below. |
+| `skipped` | It never ran: `disabled` was true, or a required input had no value yet. | Usually correct and nothing to do. |
+
+!!! warning "Timed out never means cancelled"
+    When klyft stops waiting, it stops *waiting*. It does not cancel anything, and it cannot: an HTTP API that accepted a job has the job. The operation is very likely still running upstream, which is why the outcome is worded the way it is and why the panel says so rather than reporting a failure.
+
+The split between `failed` and `error` is the one worth internalising. A 500 from the API is `failed`: klyft asked, and the answer was no. A DNS failure is `error`: klyft never got to ask. Confusing the two sends you debugging the wrong system.
+
+## Waiting for slow operations
+
+Many APIs answer immediately with a task id and do the work afterwards. A request handles that with a [poll block](../reference/request.md#sendpoll), which names another request to check with and the condition that means "finished".
+
+```mermaid
+sequenceDiagram
+    participant K as klyft
+    participant A as upstream API
+    K->>A: POST /reboot
+    A-->>K: 200, task id
+    loop until `until` is true, or timeout
+        K->>A: GET /tasks/{id}
+        A-->>K: status
+    end
+    K->>K: is `success` true?
+```
+
+Two conditions, because they answer different questions:
+
+- **`until`** decides when to stop polling. The operation is over.
+- **`success`** decides whether it worked. A task that finished with a bad exit status is finished *and* failed.
+
+An API with no task concept needs no poll block at all.
+
+## Naming a run
+
+Without help, a run is labelled with the request's id, which says what you called the file rather than what it did. A [`[meta]` block](../reference/request.md#meta) fixes that:
+
+```toml title="requests/reboot-guest.toml"
+[meta]
+title = "Reboot guest {{ vmid }}"
+node = "{{ node }}"
+guest = "{{ vmid }}"
+task = "{{ response.data }}"
+```
+
+`title` labels the row. Every other key shows as a detail when the run is opened. Any key is allowed, because klyft cannot know what is worth recording about your API.
+
+!!! tip "A title appears before the run finishes"
+    Meta is rendered twice: once from the request's inputs before anything is sent, and again with the response in scope. A title built only from inputs is therefore on screen while the operation is still running, not after it. Pairs that read `response` fill in when they can.
+
+Failed runs are described too. The run you most want named is usually the one that went wrong.
+
+## Where a run lives
+
+!!! cards { cols=2 }
+    - **The server remembers briefly**{ type=note icon=server }
+      In memory only, never on disk. A finished run is dropped 15 minutes after it ends, and a restart forgets everything.
+
+    - **Your browser keeps the history**{ type=note icon=history }
+      The panel's list lives in your own browser, so the durable record is yours and klyft still has no database.
+
+The id of a run is 128 random bits, and **the id is the capability**: whoever holds it can fetch that run's result. That is what lets klyft have no accounts, no sessions and no way for one visitor's runs to reach another.
+
+A consequence worth knowing: closing the tab mid-flight loses what the browser had not yet recorded, and a server restart makes an in-flight run unrecoverable. klyft marks such a run as lost rather than leaving it spinning forever.
+
+!!! note "What is not stored"
+    The panel keeps metadata: which request, the outcome, timings, and whatever `[meta]` named. It does not keep inputs or response bodies, because nothing in a config declares which parts of a response are sensitive.
+
+## See also
+
+- [Request files](../reference/request.md), for `[send.poll]` and `[meta]` in full.
+- [Polling a long operation](../how-to/poll-a-long-operation.md), the task version of this page.

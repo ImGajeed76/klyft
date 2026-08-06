@@ -1,0 +1,12 @@
+# The default sidebar for everything under docs/. A category with its own
+# doco_sitemap.yaml overrides this one for its subtree; the top-level order
+# stays identical across all of them so the nav never reorders under a reader.
+sitemap:
+  - title: Tutorial
+    url: ./tutorial/overview.md
+  - title: Concepts
+    url: ./concepts/overview.md
+  - title: Reference
+    url: ./reference/request.md
+  - title: How-to
+    url: ./how-to/poll-a-long-operation.md

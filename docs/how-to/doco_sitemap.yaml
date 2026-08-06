@@ -1,0 +1,13 @@
+# Sidebar for the How-to category. The top-level order matches every other
+# category's; only this one is expanded.
+sitemap:
+  - title: Tutorial
+    url: ../tutorial/overview.md
+  - title: Concepts
+    url: ../concepts/overview.md
+  - title: Reference
+    url: ../reference/request.md
+  - title: How-to
+    children:
+      - title: Poll a long-running operation
+        url: ./poll-a-long-operation.md

@@ -1,0 +1,132 @@
+---
+title: Credentials and authorization
+description: How a secret reaches the upstream without reaching the browser, why a credential never travels to a third-party host, and why klyft enforces no permissions of its own.
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/concepts/credentials
+  type: explanation
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: intermediate
+  time_estimate: 6m
+
+  status: stable
+
+  aliases: [credentials, secrets, tokens, authentication, authorization, permissions, api key]
+
+  prev: ./expressions.md
+  next: ./runs.md
+---
+
+# Credentials and authorization
+
+!!! info "In one line"
+    A credential is prompted or read from the environment, never reaches page JavaScript, and is only ever sent to the host your `base_url` names.
+
+## Declaring one
+
+Credentials are global, in `klyft.toml`. Each says where it comes from and where it goes.
+
+```toml title="klyft.toml"
+[[credential]]
+name = "token"                          # (1)!
+input = true                            # (2)!
+label = "API token"
+help = "Create one under Datacenter, Permissions, API Tokens"
+attach = "header"                       # (3)!
+header = "Authorization"
+value = "Bearer {{ credential.token }}" # (4)!
+```
+
+1. The name it has in expressions, as `credential.token`.
+2. Ask the visitor on first use. The alternative is `env = "KLYFT_TOKEN"`, which reads it from the process environment and never asks.
+3. One of `header`, `cookie`, or `query`, with the matching field name beside it.
+4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects.
+
+## Where the secret lives
+
+=== "input = true"
+    The visitor is asked on first use. The value goes into a cookie that is:
+
+    - **`HttpOnly`**, so page JavaScript can never read it. klyft attaches it server-side.
+    - **`SameSite=Strict`**, so another site cannot cause your browser to use it.
+    - **`Secure`** whenever klyft is served over TLS.
+
+    Nothing is written to disk. klyft has no database, so a credential lives in the visitor's browser and in memory, and a restart forgets it.
+
+=== "env = \"NAME\""
+    The value is read from the process environment at run time and the visitor is never asked. This is the right choice for an instance that acts as one identity, and for anything running unattended.
+
+    A secret in the environment also stays out of the config file, which matters because config files end up in version control.
+
+!!! danger "Never write a secret into a config file"
+    Use `input` or `env`. A token pasted into `klyft.toml` is a token in your repository history, and it will outlive the reason you put it there.
+
+## A credential cannot walk to another host
+
+This is the part with real security consequences, and it is not something you configure. It is the default rule:
+
+**Credentials attach only to requests that resolve against the base URL.**
+
+```toml title="requests/probe.toml"
+[send]
+path = "https://api.example.com/status"  # absolute, different host
+```
+
+That request receives **no credentials at all**. Your upstream token is not sent to `api.example.com`, and there is nothing to remember: writing a request against some public API cannot leak the token you configured for your own service.
+
+An absolute path that happens to name the same host as the base URL is still the base, and still receives credentials. The rule is about where the bytes go, not how the path was spelled.
+
+To change what a single request sends:
+
+```toml
+[send]
+credential = ["token"]  # only this one
+```
+
+```toml
+[send]
+credential = []         # explicitly none
+```
+
+Omit the field and the default rule applies.
+
+## klyft authorizes nothing
+
+klyft has no permission model, no roles, and no notion of who a visitor is. It enforces nothing the API does not already enforce.
+
+!!! warning "Hiding a control is presentation, not protection"
+    Setting `visible` or `disabled` on a button changes what a page draws. It does not stop anything. Anyone who can reach a klyft instance can reach its endpoints, and the only thing standing between them and the upstream is the upstream's own authorization.
+
+That is a deliberate design position rather than a gap:
+
+- **One place decides.** If klyft also had rules, you would have two systems that could disagree about who may reboot a machine, and the interesting failures live in that disagreement.
+- **Errors stay honest.** When the API refuses, klyft shows the refusal in the API's own words rather than paraphrasing it into something friendlier and less true.
+- **Least privilege is available upstream.** If a visitor should not be able to delete things, give the instance a token that cannot delete things. That holds however they reach the API.
+
+The practical shape of this: **a klyft instance is exactly as trusted as the credential you give it.** Put it behind whatever you use to protect any other internal service, and scope its token to what it actually needs.
+
+## Meta and credentials
+
+A request's [`[meta]` block](../reference/request.md#meta) may not read a credential, and klyft refuses at load if it does:
+
+!!! output "klyft verify" { type=danger }
+    ```text
+    requests/reboot.toml:12  meta "title" reads a credential
+      Meta is shown in the run panel, sent in the run JSON and kept in the
+      browser's storage. A credential named here would outlive the run.
+      hint: Describe what the request did, not what it authenticated with.
+    ```
+
+## See also
+
+- [`klyft.toml` reference](../reference/klyft-toml.md#credential), for every field on a credential.
+- [Request files](../reference/request.md#send), for `credential` and `tls_verify` overrides.

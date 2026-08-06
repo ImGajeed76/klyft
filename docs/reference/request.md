@@ -1,0 +1,232 @@
+---
+title: Request files
+description: "Every block and field of a request file: the input interface, what goes over the wire, polling for slow operations, the values it hands back, and the meta block that names a run."
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/reference/request
+  type: reference
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 12m
+
+  status: stable
+
+  aliases: [request, requests, send, poll, output, meta, input, http, async]
+
+  prev: ../concepts/runs.md
+  next: ./form.md
+---
+
+# Request files
+
+!!! info "In one line"
+    One HTTP call with a declared interface: `[input]` in, `[send]` over the wire, `[output]` back out.
+
+A request lives in `requests/<id>.toml`, and the filename is its id. Requests are the only place klyft learns anything about an API, and they are reusable: the same file can serve a form, a view, a klyft's submit, and another request's poll block.
+
+```toml title="requests/reboot-guest.toml"
+[input]
+node = { required = true }
+vmid = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+
+[send.poll]
+use = "task-status"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+
+[send.poll.input]
+node = "{{ node }}"
+upid = "{{ response.data }}"
+
+[output]
+task = "{{ response.data }}"
+
+[meta]
+title = "Reboot guest {{ vmid }}"
+```
+
+## `[input]`
+
+Declares what the request needs. Each entry is a table of options; all four are optional, and a bare `{}` declares a name with no constraints.
+
+| Field | Type | Meaning |
+| ---------- | ---------- | ------- |
+| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error; unset at run time skips the request. |
+| `default` | any | Used when the caller omits one. |
+| `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. |
+| `value` | any | Fixed to a constant. The caller has no say. |
+
+```toml
+[input]
+node = { required = true }
+limit = { default = 50 }
+token = { env = "SERVICE_TOKEN" }
+format = { value = "json" }
+```
+
+Values arrive from the call site, which maps its own names onto these. Nothing is inherited from a surrounding scope; see [Wiring and scope](../concepts/wiring.md).
+
+!!! warning "Precedence when more than one applies"
+    A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`.
+
+## `[send]`
+
+The only part of a request that touches the network.
+
+| Field | Type | Default | Meaning |
+| ------------ | -------- | ------- | ------- |
+| `method` | string | `GET` | The HTTP method. |
+| `path` | expression | required | Absolute when it carries a scheme, otherwise relative to `base_url`. |
+| `timeout` | duration | the global `api.timeout`, else 30s | Bounds this single HTTP call. |
+| `tls_verify` | boolean | the global setting | Overrides certificate checking for this request. |
+| `credential` | list of names | see below | Which credentials attach. |
+| `success` | expression | status below 400 | Whether the response counts as working. |
+
+And three tables of values:
+
+```toml
+[send.header]
+X-Request-Source = "klyft"
+
+[send.query]
+limit = "{{ limit }}"
+
+[send.body]
+full = true              # (1)!
+name = "{{ hostname }}"  # (2)!
+```
+
+1. A plain TOML value keeps its type. This reaches the API as a JSON boolean.
+2. A lone expression keeps whatever type it evaluated to. See [Expressions](../concepts/expressions.md#a-lone-expression-keeps-its-type).
+
+### `success`
+
+Defaults to an HTTP status below 400, which is almost always right and almost never written. It exists for APIs that answer `200` with an error in the body:
+
+```toml
+[send]
+success = "{{ response.ok == true }}"
+```
+
+### `credential`
+
+Omit it and the default rule applies: credentials attach only to requests resolving against the base URL, so an absolute URL to another host receives none. `credential = []` sends none explicitly, and a list of names sends exactly those. See [Credentials](../concepts/credentials.md#a-credential-cannot-walk-to-another-host).
+
+## `[send.poll]`
+
+Present it and the request is asynchronous; absent and it is not. There is no separate flag, so a boolean and a block can never contradict each other.
+
+| Field | Type | Default | Meaning |
+| ---------- | ---------- | ------- | ------- |
+| `use` | request id | required | The request to poll with. |
+| `input` | table | | Wires that request's inputs, with the outer response in scope. |
+| `interval` | duration | 2s | The wait between polls. There is a floor, so `"0s"` cannot hammer the upstream. |
+| `timeout` | duration | 5m | How long klyft keeps waiting. |
+| `until` | expression | required | When polling stops. |
+| `success` | expression | | Whether the finished operation worked. |
+| `error` | expression | | The message shown when `success` is false. |
+
+Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt's result.
+
+??? note "Why one mechanism covers every async API"
+    Asynchronous APIs look different but differ only in *where* you poll and *how* you know it finished:
+
+    - a job id checked at a dedicated endpoint,
+    - a status URL handed back in a header,
+    - re-reading the resource until its own status field says ready.
+
+    All three are the same shape: point `use` at a request and wire its inputs from the first response. That is why there is no `async = true`, no callback registry, and no second kind of request.
+
+!!! warning "`timeout` here is not `send.timeout`"
+    `send.timeout` bounds one HTTP call. `send.poll.timeout` bounds the whole wait. Reaching the poll timeout produces the `timed out` outcome, which does not cancel anything upstream.
+
+## `[output]`
+
+Names the values this request contributes to the caller's state. Everything not named here stays local, including the raw response.
+
+```toml
+[output]
+nodes = "{{ map(response.data, .node) }}"
+count = "{{ len(response.data) }}"
+```
+
+The name `response` holds the parsed body and is available only here, in `[meta]`, in `success`, and in poll wiring.
+
+!!! note "An output that resolves to nothing is not an error"
+    It leaves the name unset. The problem surfaces where the value is used, which is where it means something.
+
+## `[meta]`
+
+Optional. Describes a run in human terms for the [run panel](../concepts/runs.md).
+
+```toml
+[meta]
+title = "Reboot guest {{ vmid }}"  # (1)!
+node = "{{ node }}"
+task = "{{ response.data }}"       # (2)!
+```
+
+1. `title` is the one reserved key. It labels the run's row.
+2. Any other key becomes a detail, shown when the run is opened, in the order you wrote them.
+
+Meta is rendered twice, once from the request's inputs before anything is sent and once with the response in scope, so a title built from inputs alone is on screen while the run is still going. A pair that will not evaluate is dropped rather than failing the run.
+
+!!! danger "Meta may not read a credential"
+    It leaves the server, travels in the run JSON, and is kept in the browser's storage. A credential named here would outlive the run, so klyft refuses at load.
+
+## `disabled`
+
+A top-level expression. When it evaluates true the request is skipped entirely and produces no outputs.
+
+```toml
+disabled = "{{ node == '' }}"
+```
+
+## Full field list
+
+??? info "Every field on a request, in one place"
+    | Path | Type |
+    | ---- | ---- |
+    | `disabled` | expression |
+    | `input.<name>.required` | boolean |
+    | `input.<name>.default` | any |
+    | `input.<name>.env` | string |
+    | `input.<name>.value` | any |
+    | `send.method` | string |
+    | `send.path` | expression |
+    | `send.timeout` | duration |
+    | `send.tls_verify` | boolean |
+    | `send.credential` | list of strings |
+    | `send.success` | expression |
+    | `send.header.<name>` | value |
+    | `send.query.<name>` | value |
+    | `send.body.<name>` | value |
+    | `send.poll.use` | request id |
+    | `send.poll.input.<name>` | expression |
+    | `send.poll.interval` | duration |
+    | `send.poll.timeout` | duration |
+    | `send.poll.until` | expression |
+    | `send.poll.success` | expression |
+    | `send.poll.error` | expression |
+    | `output.<name>` | expression |
+    | `meta.title` | expression |
+    | `meta.<name>` | expression |
+
+## See also
+
+- [Polling a long operation](../how-to/poll-a-long-operation.md), a worked example of `[send.poll]`.
+- [Wiring and scope](../concepts/wiring.md), for how call sites supply `[input]`.
+- [Expressions](../concepts/expressions.md), for what goes between the braces.

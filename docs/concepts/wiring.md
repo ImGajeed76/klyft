@@ -1,0 +1,153 @@
+---
+title: Wiring and scope
+description: A unit receives only what its call site wired into it. Nothing is inherited from the surrounding scope, so an unwired name is undefined rather than quietly picked up from a caller that happened to spell it the same way.
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/concepts/wiring
+  type: explanation
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 6m
+
+  status: stable
+
+  aliases: [wiring, scope, inputs, outputs, explicit wiring, call site, builtins, response, row]
+
+  prev: ./model.md
+  next: ./expressions.md
+---
+
+# Wiring and scope
+
+!!! info "In one line"
+    A unit gets exactly what its call site handed it, by name, and nothing else.
+
+Every unit declares what it needs. Every call site says where those values come from. There is no third route by which a value can arrive.
+
+## Two halves of one interface
+
+A unit declares its inputs:
+
+```toml title="requests/reboot-guest.toml"
+[input]
+node = { required = true }
+vmid = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+```
+
+A call site maps its own names onto those:
+
+```toml title="views/dashboard.toml"
+[[request]]
+use = "reboot-guest"
+
+[request.input]
+node = "{{ chosen_node }}"  # (1)!
+vmid = "{{ row.id }}"       # (2)!
+```
+
+1. The left side is the request's name for it. The right side is an expression in the caller's scope.
+2. The request never learns that this caller had a `row` at all.
+
+That is what makes one request file usable from a form, a view, a klyft's submit and another request's polling loop without editing it.
+
+## Nothing is inherited
+
+This is the part that surprises people, so here it is plainly.
+
+!!! danger "A matching name is not a connection"
+    A form receives only what its step wired in `[step.input]`. It does **not** receive what an earlier step collected, even when the names match exactly. A request receives only its declared inputs. An unwired name is undefined, not inherited.
+
+```toml title="klyfts/provision.toml" hl_lines="8 9"
+[[step]]
+form = "pick-node"          # collects a value called `node`
+
+[[step]]
+form = "size-disk"          # declares an input called `node`
+
+# Without this block, `node` is undefined inside size-disk,
+# even though the step above collected exactly that name.
+[step.input]
+node = "{{ node }}"
+```
+
+Leave it out and klyft refuses to load:
+
+!!! output "klyft verify" { type=danger }
+    ```text
+    klyfts/provision.toml:4  step 2 does not wire input "node"
+      size-disk requires it, and a step passes nothing it does not name.
+      Add:  [step.input]
+            node = "{{ node }}"
+    ```
+
+The reason is portability. A unit's `[input]` block is the complete list of what it needs. You can read one file and know what it requires, move it into another klyft, and it will either wire up or fail at load. If scopes leaked, a form would work in one place and break in another for reasons visible in neither file.
+
+## What a unit hands back
+
+Outputs are the same idea in reverse. A unit names what it produces; everything else stays local.
+
+=== "A request"
+    ```toml title="requests/list-nodes.toml"
+    [output]
+    nodes = "{{ map(response.data, .node) }}"
+    ```
+
+    Only `nodes` enters the caller's state. The raw response does not, and nor does anything else evaluated on the way.
+
+=== "A form"
+    ```toml title="forms/pick-guest.toml"
+    [output]
+    node = "{{ node }}"
+    guest = "{{ guest }}"
+    ```
+
+    A form's controls are local to it. The klyft sees only what `[output]` names, so a scratch field used to filter a dropdown never leaks upward.
+
+## The four ways an input gets a value
+
+Inside an `[input]` declaration:
+
+| Field | Meaning |
+| ---------- | --------------------------------------------------------------------- |
+| `required` | The unit cannot run without a value. |
+| `default`  | Used when the caller omits one. |
+| `env`      | Read from the process environment at run time, so a secret never enters a config file. |
+| `value`    | Fixed to a constant. The caller has no say. |
+
+!!! warning "`required` answers two questions at two times"
+    **At load:** is this name in scope at the call site at all? If not, that is an error and klyft will not start.
+
+    **At run time:** does it have a value yet? If not, the request is *skipped* rather than blocking, because the chain always runs end to end. A dropdown nobody has touched leaves the request below it unrun, and the page still renders.
+
+## Names klyft supplies
+
+A few names come from klyft rather than from your config. Each is available only where it means something, which is why they are not in scope everywhere.
+
+| Name | Available in | What it holds |
+| ------------ | ------------------------------------------------------------ | ------------- |
+| `response`   | A request's `[output]`, `[meta]`, `success`, and poll wiring | The parsed body of the call that just ran. |
+| `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
+| `row`        | A table column's expressions                                 | The current row. |
+| `index`      | A table column's expressions                                 | The current row's position. |
+| `credential` | Anywhere a credential may be attached                        | The configured credentials, by name. |
+
+Using one outside its place is a load-time error, not an empty value.
+
+## See also
+
+- [The evaluation model](./model.md), for why order decides what is in scope at all.
+- [Request files](../reference/request.md), for the full `[input]` and `[output]` reference.
+- [Credentials](./credentials.md), for the one builtin with security consequences.

@@ -1,0 +1,167 @@
+---
+title: The klyft command
+description: "Six commands: serve, verify, apply, install, debug and version. What each does, the flags it takes, and what it prints."
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/reference/cli
+  type: reference
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 8m
+
+  status: stable
+
+  aliases: [cli, command line, serve, verify, apply, install, debug, systemd, reload]
+
+  prev: ./klyft-toml.md
+  next: ../how-to/poll-a-long-operation.md
+---
+
+# The klyft command
+
+!!! info "In one line"
+    `klyft` serves, `klyft verify` checks a config without running it, and `klyft apply` reloads a running instance only if the new config is valid.
+
+```text
+klyft, klyft serve    run the server
+klyft verify          check the config and report problems
+klyft apply           check, then reload the running server
+klyft install         install the systemd service
+klyft debug           run on its own port, refusing writes
+klyft version         print the version
+```
+
+Every command takes `-config <dir>`, defaulting to `/etc/klyft`.
+
+## `klyft serve`
+
+Runs the server. Bare `klyft` does the same thing, because that is what people type.
+
+| Flag | Meaning |
+| --------- | ------- |
+| `-config` | The config directory. Default `/etc/klyft`. |
+| `-port` | Override the configured port. |
+
+```bash
+klyft serve -config ./examples/showcase -port 55939
+```
+
+## `klyft verify`
+
+Loads and validates the config, then exits nonzero if anything is an error. It runs no requests and touches nothing.
+
+```bash
+klyft verify -config /etc/klyft
+```
+
+!!! output
+    ```text
+      klyft verify  /etc/klyft
+
+      klyft.toml                                              ! 1 warning
+      forms/pick-guest.toml                                   ✓ ok
+      klyfts/reboot-guest.toml                                ✓ ok
+      requests/list-guests.toml                               ✓ ok
+      views/dashboard.toml                                    ✓ ok
+
+      ! klyft.toml
+        the preset asks for style, font, which klyft does not have; the rest
+        of it applies
+
+      5 files, 0 errors, 1 warning
+    ```
+
+Because klyft can compute the exact scope at every block without running anything, `verify` catches wiring mistakes rather than only syntax: a name nothing declares, a step that leaves an input unwired, a widget span outside 1 to 12, a destructive action with no confirmation.
+
+!!! tip "Put it in CI"
+    `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.
+
+Errors stop a config loading. Warnings do not, and name things that are legal but usually mistakes, such as a write request wired to run on view load.
+
+## `klyft apply`
+
+Validates, then signals the running process to reload. If validation fails, nothing is signalled and the running config is untouched:
+
+!!! output "A config with an error" { type=danger }
+    ```text
+      klyft apply  /etc/klyft
+
+      ✗ views/dashboard.toml:14
+        widget 2 reads "guests", which nothing above it produces
+
+      5 files, 1 error, 0 warnings
+      Not applying: the running config is untouched.
+    ```
+
+That ordering is the point: a bad edit cannot take down a working instance. Reloading is a SIGHUP, which is also what `systemctl reload klyft` sends, so the two do exactly the same thing.
+
+## `klyft install`
+
+Installs the systemd service. Every step is idempotent, so running it twice is safe and re-running after a partial failure finishes the job rather than compounding it.
+
+!!! steps "What it does"
+    1. Creates a system account for the service to run as, with no login shell and no home. klyft needs an identity to drop privileges to, not a user anyone signs in as.
+
+    2. Creates the config directory if it is absent, with a starter config.
+
+    3. Copies this executable into place, written beside the target and renamed, because a partial copy over a running binary is how a service comes back broken.
+
+    4. Writes a hardened systemd unit with `ExecReload` wired to SIGHUP.
+
+    5. Runs `daemon-reload`, then either starts the service or prints the commands for you to do it.
+
+| Flag | Meaning |
+| ------------ | ------- |
+| `-and-start` | Start the service after installing. |
+| `-dry-run` | Print the plan and stop. |
+
+```bash
+sudo klyft install --dry-run
+```
+
+!!! warning "It needs root"
+    Creating a user and writing into `/etc` and the unit directory require privileges. Without them the install stops before changing anything.
+
+## `klyft debug`
+
+Runs a second instance on its own port, so a debug instance can never be mistaken for the real one.
+
+| Flag | Meaning |
+| --------------- | ------- |
+| `-allow-write` | Permit write requests. |
+| `-port` | Override the debug port. |
+
+**Write requests are refused by default.** Anything that is not a `GET`, `HEAD` or `OPTIONS` is rejected:
+
+!!! output { type=warning }
+    ```text
+    debug mode refuses write requests; restart with --allow-write to permit them
+    ```
+
+That makes it safe to point a debug instance at a real upstream to inspect what a view renders, without a stray click doing something to production.
+
+## `klyft version`
+
+Prints the version and exits.
+
+## Exit codes
+
+| Code | Meaning |
+| ---- | ------- |
+| `0` | Success. For `verify`, no errors. |
+| `1` | The config has errors, or the command failed. |
+| `2` | The command line itself was wrong: an unknown command or a bad flag. |
+
+## See also
+
+- [klyft.toml](./klyft-toml.md), for the port and everything else `serve` reads.
+- [The evaluation model](../concepts/model.md), which is what `verify` is checking.

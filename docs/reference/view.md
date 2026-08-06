@@ -1,0 +1,225 @@
+---
+title: View files
+description: "Dashboards that display what an API returns: five widgets, a twelve-column span layout that wraps in document order, and buttons that fire a request or open a klyft."
+authors:
+  - handle: imgajeed
+  - name: Claude
+    url: https://claude.ai
+
+docolin:
+  schema_version: 1
+  kind: tools/klyft/reference/view
+  type: reference
+
+  applies_to:
+    - klyft
+
+  language: en
+  difficulty: beginner
+  time_estimate: 11m
+
+  status: stable
+
+  aliases: [view, views, widget, widgets, dashboard, table, stat, badge, span, refresh]
+
+  prev: ./klyft.md
+  next: ./klyft-toml.md
+---
+
+# View files
+
+!!! info "In one line"
+    Requests and widgets interleaved, laid out across twelve columns, refreshed only if you ask.
+
+A view lives in `views/<id>.toml`. It displays things and never changes anything on its own. Structurally it is the same as a form: an ordered sequence where each block affects only what comes below.
+
+```toml title="views/dashboard.toml"
+title = "Guests"
+icon = "server"
+refresh = "30s"
+
+[[request]]
+use = "list-guests"
+
+[[widget]]
+type = "stat"
+label = "Running"
+span = 3
+value = "{{ len(filter(guests, .status == 'running')) }}"
+
+[[widget]]
+type = "table"
+label = "Guests"
+source = "{{ guests }}"
+empty = "No guests on this node."
+
+[[widget.column]]
+label = "Name"
+value = "{{ row.name }}"
+mono = true
+
+[[widget.column]]
+label = "Status"
+type = "badge"
+value = "{{ row.status }}"
+```
+
+## Top-level fields
+
+| Field | Type | Default | Meaning |
+| --------- | -------- | ------- | ------- |
+| `title` | string | the id | The page heading and sidebar name. |
+| `icon` | string | none | A [Lucide](https://lucide.dev/icons) name. |
+| `refresh` | duration | off | Re-run the view's chain on a timer. |
+
+!!! warning "`refresh` generates traffic for as long as the tab is open"
+    Leave it off for a reference view nobody watches. When you do set it, remember that klyft re-runs the whole chain, so prefer one request that returns everything over several small ones. Views poll only when their config asks.
+
+## Layout
+
+A view is twelve columns wide. Widgets flow in document order and wrap when a row fills, which is the same rule as everywhere else in klyft: a block affects what comes after it.
+
+| `span` | Result |
+| ------ | ------ |
+| omitted | Full width. |
+| `3` | A quarter. Four fit on a row. |
+| `4` | A third. |
+| `6` | A half. |
+| `12` | Full width, said explicitly. |
+
+A widget that says nothing about its size gets a whole row, because a sliver is not the readable outcome for something you forgot to size. Below the tablet breakpoint every widget is full width regardless: three of twelve is unreadable on a phone.
+
+`max_height` caps any widget as a CSS length. A table scrolls inside the cap; anything else is clipped by it. Omit it and the widget is as tall as its content and the page scrolls, which hides nothing.
+
+## The five widgets
+
+!!! accordion
+    - **`stat`**
+
+      One number or short value, large, with a label above it.
+
+      ```toml
+      [[widget]]
+      type = "stat"
+      label = "Running"
+      span = 3
+      value = "{{ len(running) }}"
+      empty = "0"
+      ```
+
+    - **`text`**
+
+      Prose. Wraps when it runs past its span.
+
+      ```toml
+      [[widget]]
+      type = "text"
+      label = "Note"
+      value = "{{ node }} was last backed up {{ last_backup }}."
+      ```
+
+    - **`badge`**
+
+      A status pill. klyft recognises the words that recur across APIs (`running`, `ok`, `failed`, `stopped` and their relatives) and colours them; anything it does not recognise stays neutral rather than being coloured by a guess.
+
+      ```toml
+      [[widget]]
+      type = "badge"
+      label = "Cluster"
+      value = "{{ cluster.status }}"
+      ```
+
+    - **`table`**
+
+      A list, one row per item, with declared columns. The only widget with children.
+
+      ```toml
+      [[widget]]
+      type = "table"
+      source = "{{ guests }}"
+      max_height = "24rem"
+      empty = "No guests here."
+      ```
+
+      Inside a column's expressions, `row` is the current item and `index` is its position.
+
+    - **`button`**
+
+      Fires one request or opens one klyft. See [Buttons](#buttons).
+
+Every widget takes `label`, `visible`, `disabled`, and `empty`.
+
+!!! tip "`empty` is an authored empty state"
+    Shown in place of the widget when its data is missing or empty. Without it a table with no rows is a blank rectangle, which reads as broken rather than as empty. klyft will not invent the sentence for you, because the right sentence depends on what the list is.
+
+## Table columns
+
+| Field | Type | Meaning |
+| ---------- | ---------- | ------- |
+| `label` | string | The column heading. |
+| `value` | expression | Evaluated per row, with `row` and `index` in scope. |
+| `type` | string | `badge` renders the cell as a status pill. |
+| `mono` | boolean | Set the column in tabular monospace. |
+| `visible` | expression | Show the column only when true. |
+| `disabled` | expression | For a button column, draw it inert. |
+
+A column also takes every [action field](#buttons), which is how a table gets a per-row button.
+
+!!! note "`mono` is declared, never guessed"
+    klyft cannot tell an identifier from a word by looking at it, and a heuristic that sets one column monospace and the next proportional looks like a bug even when both are identifiers. Set it for ids, hostnames and hashes: things people compare character by character.
+
+## Buttons
+
+A button widget, or a button column, is an **action**. It fires exactly one request or opens exactly one klyft. Anything needing several steps is a klyft, which is what stops views turning into a second orchestration engine.
+
+| Field | Type | Meaning |
+| --------- | ---------- | ------- |
+| `request` | request id | Fire this request. |
+| `klyft` | klyft id | Open this klyft. |
+| `input` | table | Wires the target's declared inputs. |
+| `confirm` | value | The question asked before it fires. |
+| `style` | string | How it looks. See below. |
+| `icon` | string | A Lucide name drawn before the label. |
+
+```toml
+[[widget.column]]
+label = ""
+value = "Reboot"
+icon = "rotate-cw"
+style = "destructive"
+confirm = "Reboot {{ row.name }}? It will be interrupted."
+request = "reboot-guest"
+
+[widget.column.input]
+node = "{{ row.node }}"
+vmid = "{{ row.vmid }}"
+```
+
+### Styles
+
+The names are shadcn's, so a design put together against their docs uses the same words here: `default`, `secondary`, `destructive`, `outline`, `ghost`, `link`.
+
+!!! danger "`destructive` is the only thing that tells klyft an action is irreversible"
+    klyft has no idea what a request does. A `DELETE` that clears a finished task is routine; a `POST` that reinstalls a node is not. The style is how you say which this is, and setting it makes a `confirm` compulsory.
+
+!!! note "Icons are declared, never inferred"
+    klyft used to pick a rotate icon for any request button and a trash for a destructive one. That only makes sense if the upstream happens to be the one it was written against, so it went. No icon means no icon.
+
+## A warning you may see
+
+`klyft verify` warns when a request that changes something is wired to run automatically on view load:
+
+!!! output "klyft verify" { type=warning }
+    ```text
+    views/dashboard.toml:8  request "reboot-guest" is not a read
+      A view runs its requests on load, and on every refresh.
+      hint: Move it to a button, or to a klyft's submit.
+    ```
+
+It is legal, and klyft will start. It is also almost always a mistake, since a view with `refresh` set would fire it on a timer forever.
+
+## See also
+
+- [The evaluation model](../concepts/model.md), for why widget order decides what each can read.
+- [klyft files](./klyft.md), for what a button with `klyft` opens.
+- [Request files](./request.md), for what a button with `request` fires.

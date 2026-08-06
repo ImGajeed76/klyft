@@ -147,35 +147,11 @@ func (b *Builder) resolveInputs(
 	}
 
 	for name, decl := range r.Input {
-		switch {
-		case !decl.Value.IsZero():
-			v, err := b.valueOf(decl.Value, scope)
-			if err != nil {
-				return nil, fmt.Errorf("input %q: %w", name, err)
-			}
-			local[name] = v
-
-		case !wiring[name].IsZero():
-			v, err := b.cache.Eval(string(wiring[name]), scope)
-			if err != nil {
-				return nil, fmt.Errorf("input %q: %w", name, err)
-			}
-			local[name] = v
-
-		case decl.Env != "":
-			v, ok := os.LookupEnv(decl.Env)
-			if !ok && decl.Required {
-				return nil, fmt.Errorf("input %q needs environment variable %s, which is not set", name, decl.Env)
-			}
-			local[name] = v
-
-		case !decl.Default.IsZero():
-			v, err := b.valueOf(decl.Default, scope)
-			if err != nil {
-				return nil, fmt.Errorf("input %q: %w", name, err)
-			}
-			local[name] = v
+		v, err := b.resolveInput(name, decl, wiring[name], scope)
+		if err != nil {
+			return nil, err
 		}
+		local[name] = v
 
 		// A required input that resolved to nothing means the value it depends
 		// on has not been chosen yet. The chain always runs end to end, so this
@@ -185,11 +161,58 @@ func (b *Builder) resolveInputs(
 		// Without this a template list would be fetched with an empty node in
 		// its path, and the upstream would answer something plausible for the
 		// wrong question.
-		if decl.Required && isBlank(local[name]) {
+		if decl.Required && isBlank(v) {
 			return nil, fmt.Errorf("%w: %q", ErrMissingRequired, name)
 		}
 	}
 	return local, nil
+}
+
+// resolveInput finds one declared input's value, in order of authority.
+//
+// A fixed value beats the call site's wiring, which beats the environment,
+// which beats the declared default. Last comes the surrounding scope: state is
+// the merge of what the blocks above produced, so a request declaring an input
+// nobody wired for it takes the value already standing under that name.
+//
+// That last case is what makes a view's row button work at all. The wiring is
+// rendered into the button's query string when the row is drawn, so by the time
+// the click arrives there is nothing left to wire, only names in scope.
+func (b *Builder) resolveInput(
+	name string, decl config.InputDecl, wired config.Expr, scope eval.Scope,
+) (any, error) {
+	switch {
+	case !decl.Value.IsZero():
+		return b.evalInput(name, decl.Value, scope)
+
+	case !wired.IsZero():
+		v, err := b.cache.Eval(string(wired), scope)
+		if err != nil {
+			return nil, fmt.Errorf("input %q: %w", name, err)
+		}
+		return v, nil
+
+	case decl.Env != "":
+		v, ok := os.LookupEnv(decl.Env)
+		if !ok && decl.Required {
+			return nil, fmt.Errorf("input %q needs environment variable %s, which is not set", name, decl.Env)
+		}
+		return v, nil
+
+	case !decl.Default.IsZero():
+		return b.evalInput(name, decl.Default, scope)
+
+	default:
+		return scope[name], nil
+	}
+}
+
+func (b *Builder) evalInput(name string, v config.Value, scope eval.Scope) (any, error) {
+	out, err := b.valueOf(v, scope)
+	if err != nil {
+		return nil, fmt.Errorf("input %q: %w", name, err)
+	}
+	return out, nil
 }
 
 // isBlank reports whether a resolved value counts as absent.

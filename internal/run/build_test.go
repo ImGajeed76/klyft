@@ -2,6 +2,7 @@ package run
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -491,5 +492,70 @@ full = true
 	}
 	if decoded["full"] != true {
 		t.Errorf("full: got %#v, want the boolean true", decoded["full"])
+	}
+}
+
+// A view's row button renders its wiring into the button's query string when
+// the row is drawn, so by the time the click arrives the values are ordinary
+// names in scope and there is no wiring left to pass. Resolving a declared
+// input only from wiring made every such button a no-op: the request was
+// skipped for a missing input that was sitting in scope the whole time.
+func TestInputFallsBackToScope(t *testing.T) {
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+vmid = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+`)
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	built, err := b.Build(req, nil, eval.Scope{"node": "panther", "vmid": "142"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/panther/qemu/142/status/reboot"; got != want {
+		t.Errorf("path: got %q, want %q", got, want)
+	}
+}
+
+// Wiring still wins. A call site that says which value to pass must not have
+// that overruled by a name that happens to match in the surrounding scope.
+func TestWiringBeatsScope(t *testing.T) {
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+path = "/nodes/{{ node }}/status"
+`)
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
+	built, err := b.Build(req, wiring, eval.Scope{"node": "ambient", "chosen": "badger"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/badger/status"; got != want {
+		t.Errorf("path: got %q, want %q", got, want)
+	}
+}
+
+// A required input with nothing anywhere is still a skip, not a request sent
+// with a blank in its path.
+func TestRequiredInputAbsentEverywhere(t *testing.T) {
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+path = "/nodes/{{ node }}/status"
+`)
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	if _, err := b.Build(req, nil, eval.Scope{"other": "panther"}); !errors.Is(err, ErrMissingRequired) {
+		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
 	}
 }

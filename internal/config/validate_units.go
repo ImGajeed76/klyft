@@ -34,6 +34,8 @@ func (v *validator) checkRequest(r *Request) {
 		v.diags.Errorf(file, 0, "request has no path")
 	}
 
+	v.checkPathAuthority(r)
+
 	// The wire block sees the inputs and nothing else: it runs before any
 	// response exists.
 	v.checkExprInScope(file, "path", r.Send.Path, scope, BuiltinCredential)
@@ -82,6 +84,63 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 		}
 		v.checkScope(r.File, where, t, scope, BuiltinResponse)
 	}
+}
+
+// checkPathAuthority looks at whether an expression decides which host is
+// called, rather than only which resource.
+//
+// klyft withholds credentials from a host that is not the base URL, but a
+// request naming its credentials explicitly opts out of that. Both together
+// mean a value chosen at run time picks where the token goes.
+func (v *validator) checkPathAuthority(r *Request) {
+	if !authorityIsDynamic(string(r.Send.Path)) {
+		return
+	}
+
+	if r.Send.Credential != nil {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     r.File,
+			Summary:  "path chooses its host with an expression, and the request names credentials",
+			Detail: "Naming credentials sends them whatever host the path resolves to, and\n" +
+				"an expression means that host is decided when the request runs.",
+			Hint: "Write the host into the path, or drop the credential list and let the base URL rule apply.",
+		})
+		return
+	}
+
+	v.diags.Add(Diagnostic{
+		Severity: SeverityWarning,
+		File:     r.File,
+		Summary:  "path chooses its host with an expression",
+		Detail: "Whatever the expression resolves to is what klyft connects to, which\n" +
+			"is worth being sure of when the value comes from a form or a response.",
+		Hint: "If the host is fixed, write it into the path.",
+	})
+}
+
+// authorityIsDynamic reports whether an expression lands in the host part of an
+// absolute path. A relative path has no authority, so nothing to decide.
+func authorityIsDynamic(path string) bool {
+	open := strings.Index(path, exprOpen)
+	if open < 0 {
+		return false
+	}
+
+	scheme := strings.Index(path, "://")
+	if scheme < 0 || scheme > open {
+		// Either relative, or the expression is the scheme too, in which case
+		// it certainly reaches the authority.
+		return strings.HasPrefix(strings.TrimSpace(path), exprOpen)
+	}
+
+	// The authority runs from after :// to the next /, ? or #.
+	rest := path[scheme+len("://"):]
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	return strings.Contains(rest[:end], exprOpen)
 }
 
 // checkPoll validates the block that makes a request async.

@@ -698,3 +698,108 @@ title = "{{ nothing_declares_this }}"
 	})
 	wantError(t, ds, "not in scope")
 }
+
+// A query on the base URL never reached the upstream, so an api_key put there
+// sent nothing and said nothing.
+func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
+	for _, base := range []string{
+		"https://pve.example.test/api2/json?api_key=SECRET",
+		"https://pve.example.test/api2/json#frag",
+	} {
+		ds := loadAndValidate(t, map[string]string{
+			"klyft.toml":      "[api]\nbase_url = \"" + base + "\"\n",
+			"requests/r.toml": "[send]\npath = \"/x\"\n",
+		})
+		wantError(t, ds, "which no request would send")
+	}
+}
+
+// klyft withholds credentials from a host that is not the base URL, and naming
+// them explicitly opts out of that. An expression in the authority means the
+// host is decided when the request runs, so together they send a token
+// somewhere nobody wrote down.
+func TestADynamicHostWithNamedCredentialsIsRefused(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "tok"
+input = true
+attach = "header"
+header = "Authorization"
+value = "{{ credential.tok }}"
+`,
+		"requests/r.toml": `
+[input]
+host = {}
+
+[send]
+path = "https://{{ host }}/api/thing"
+credential = ["tok"]
+`,
+	})
+	wantError(t, ds, "chooses its host with an expression")
+}
+
+// Without the credential list it is a warning, not an error: a config may well
+// have a good reason to call a host it computed, and klyft still withholds the
+// token from it.
+func TestADynamicHostAloneIsOnlyAWarning(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[input]
+host = {}
+
+[send]
+path = "https://{{ host }}/api/thing"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("should be a warning:\n%s", ds.Error())
+	}
+	if _, warns := ds.Counts(); warns == 0 {
+		t.Error("no warning about the host being chosen at run time")
+	}
+}
+
+// An expression in the path but not in the authority is the ordinary case and
+// must stay silent.
+func TestAnOrdinaryInterpolatedPathIsFine(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[input]
+node = { required = true }
+
+[send]
+path = "/nodes/{{ node }}/status"
+`,
+	})
+	for _, d := range ds {
+		if strings.Contains(d.Summary, "host") {
+			t.Errorf("an ordinary interpolated path was flagged: %s", d.Summary)
+		}
+	}
+}
+
+// The boundary is "does the expression land before the first / after the
+// host", which port and userinfo both sit inside.
+func TestAuthorityIsDynamic(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		want bool
+	}{
+		{"/nodes/{{ node }}/status", false},
+		{"/plain", false},
+		{"https://pve.example/{{ node }}", false},
+		{"https://pve.example/a?q={{ v }}", false},
+		{"https://{{ host }}/api", true},
+		{"https://pve.example:{{ port }}/x", true},
+		{"https://user@{{ host }}/x", true},
+		{"{{ whole }}", true},
+	} {
+		if got := authorityIsDynamic(c.path); got != c.want {
+			t.Errorf("%q: got %v, want %v", c.path, got, c.want)
+		}
+	}
+}

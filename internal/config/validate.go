@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -108,11 +109,45 @@ func (v *validator) suggestName(want string, scope *Scope, builtins map[string]b
 }
 
 // checkGlobal validates klyft.toml.
+// checkBaseURL refuses a base carrying parts a request would silently discard.
+//
+// Only the scheme, host and path are joined onto a request's own path, so a
+// query on the base never reached the upstream and an author who put an api_key
+// there sent none. A fragment is not sent at all, but it did reach the run
+// panel and the logs.
+func (v *validator) checkBaseURL(file, raw string) {
+	if raw == "" {
+		return
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		v.diags.Errorf(file, 0, "base_url is not a valid URL: %v", err)
+		return
+	}
+
+	for _, part := range []struct{ name, value, hint string }{
+		{"a query", parsed.RawQuery, "For an API key, use a credential with attach = \"query\"."},
+		{"a fragment", parsed.Fragment, "Drop it; it is never sent."},
+	} {
+		if part.value == "" {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  "base_url carries " + part.name + ", which no request would send",
+			Detail:   "Requests join their own path onto the scheme, host and path only.",
+			Hint:     part.hint,
+		})
+	}
+}
+
 func (v *validator) checkGlobal() {
 	g := &v.cfg.Global
 	file := GlobalFile
 
 	v.checkTheme(file, g.Theme)
+	v.checkBaseURL(file, g.API.BaseURL)
 
 	credentials := make(map[string]bool, len(g.Credential))
 	for i := range g.Credential {

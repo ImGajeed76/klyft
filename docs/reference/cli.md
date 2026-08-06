@@ -74,8 +74,8 @@ klyft verify -config /etc/klyft
       views/dashboard.toml                                    ✓ ok
 
       ! klyft.toml
-        the preset asks for font, chart_color, which klyft does not have; the
-        rest of it applies
+        the preset asks for style, font, font_heading, chart_color, which klyft
+        does not have; the rest of it applies
 
       5 files, 0 errors, 1 warning
     ```

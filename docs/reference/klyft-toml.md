@@ -93,6 +93,9 @@ The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` bind
 
 `base_url` is optional. A config whose requests all use absolute paths does not need one, though a request with a relative path and no base is a load error.
 
+!!! warning "It carries a scheme, a host and a path, and nothing else"
+    A request joins its own path onto those three. A query or a fragment on the base is refused at load, because neither would ever be sent and an API key put in one would quietly go nowhere. For a key in the query string, use a credential with `attach = "query"`.
+
 !!! warning "`tls_verify = false` is for a self-signed upstream on your own network"
     It disables certificate checking for every request that does not override it. Setting it at the top level because one endpoint has a bad certificate turns it off for all of them; set it on that request instead.
 

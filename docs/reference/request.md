@@ -125,6 +125,11 @@ success = "{{ response.ok == true }}"
 
 Omit it and the default rule applies: credentials attach only to requests resolving against the base URL, so an absolute URL to another host receives none. `credential = []` sends none explicitly, and a list of names sends exactly those. See [Credentials](../concepts/credentials.md#a-credential-cannot-walk-to-another-host).
 
+!!! danger "Naming credentials opts out of the base URL rule"
+    A named credential is sent wherever the path resolves to. That is the point, and it is fine when you wrote the host down. It is refused at load when the path picks its host with an expression, because then a value decided at run time chooses where the token goes.
+
+    Without a credential list the same path is only a warning: klyft still withholds the token, so what is at stake is which host it fetches from rather than what it hands over.
+
 ## `[send.poll]`
 
 Present it and the request is asynchronous; absent and it is not. There is no separate flag, so a boolean and a block can never contradict each other.

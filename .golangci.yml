@@ -104,6 +104,13 @@ linters:
       # Table-driven test tables are long by nature.
       - path: _test\.go
         text: "line is"
+      # klyft-fakeapi is a development stand-in, not shipped behaviour. Its
+      # invented data repeats node names and JSON keys by nature, and it logs
+      # request paths on purpose so you can watch what klyft asks for.
+      - path: cmd/klyft-fakeapi/
+        linters:
+          - goconst
+          - gosec
 
 formatters:
   enable:

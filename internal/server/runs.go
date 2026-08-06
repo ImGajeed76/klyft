@@ -1,0 +1,229 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/run"
+)
+
+// runTTL is how long a finished run stays fetchable after nobody collects it.
+const runTTL = 15 * time.Minute
+
+// Run is one execution, identified by an unguessable id.
+//
+// The id is the capability: whoever holds it may fetch the result. At 122 bits
+// there is nothing to guess, so klyft needs no notion of who a visitor is and
+// cannot leak one visitor's runs to another.
+type Run struct {
+	ID       string
+	Request  string
+	Started  time.Time
+	Finished time.Time
+	Outcome  string
+	Message  string
+	Status   int
+	Polls    int
+}
+
+// Done reports whether the run has finished.
+func (r *Run) Done() bool { return !r.Finished.IsZero() }
+
+// RunStore keeps runs in memory only.
+//
+// Running and not-yet-collected runs live here; finished ones are dropped once
+// collected or after a TTL. Nothing is written to disk, so klyft keeps its
+// promise of having no database, and the browser holds the durable history.
+type RunStore struct {
+	mu   sync.Mutex
+	runs map[string]*Run
+}
+
+// NewRunStore builds an empty store.
+func NewRunStore() *RunStore {
+	return &RunStore{runs: make(map[string]*Run)}
+}
+
+// Start records a run beginning and returns it.
+func (s *RunStore) Start(id, request string) *Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.sweepLocked()
+
+	r := &Run{ID: id, Request: request, Started: time.Now(), Outcome: "running"}
+	s.runs[id] = r
+	return r
+}
+
+// Finish records how a run ended.
+func (s *RunStore) Finish(id string, res *run.Result) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	r.Finished = time.Now()
+	r.Outcome = string(res.Outcome)
+	r.Message = res.Message
+	r.Status = res.Status
+	r.Polls = res.Polls
+}
+
+// Get returns a run by id.
+func (s *RunStore) Get(id string) (*Run, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	return r, ok
+}
+
+// Collect returns a finished run and forgets it, which is the acknowledgement
+// that lets the server drop what the browser has now stored.
+func (s *RunStore) Collect(id string) (*Run, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok || !r.Done() {
+		return r, ok
+	}
+	delete(s.runs, id)
+	return r, true
+}
+
+// sweepLocked drops finished runs nobody came back for.
+//
+// A visitor who closes the tab never acknowledges anything, so without this the
+// map would grow for the lifetime of the process. Running entries are never
+// swept: their own timeout bounds them.
+func (s *RunStore) sweepLocked() {
+	cutoff := time.Now().Add(-runTTL)
+	for id, r := range s.runs {
+		if r.Done() && r.Finished.Before(cutoff) {
+			delete(s.runs, id)
+		}
+	}
+}
+
+// handleAction fires one request and returns its run id immediately.
+//
+// The id is returned before execution finishes so the browser can store it and
+// still find the run after a reload. A tab closed mid-flight loses nothing the
+// browser had not already recorded.
+func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("request")
+
+	target, ok := s.cfg.Request[name]
+	if !ok {
+		http.Error(w, "no such request", http.StatusNotFound)
+		return
+	}
+	if !s.hasCredentials(r) {
+		http.Error(w, "not unlocked", http.StatusUnauthorized)
+		return
+	}
+	if s.opts.Debug && !s.opts.AllowWrite && !target.IsSafe() {
+		http.Error(w,
+			"debug mode refuses write requests; restart with --allow-write to permit them",
+			http.StatusForbidden)
+		return
+	}
+
+	id, err := newRunID()
+	if err != nil {
+		http.Error(w, "could not start a run", http.StatusInternalServerError)
+		return
+	}
+
+	scope := scopeFromQuery(r.URL.Query())
+	creds := s.credentials(r)
+	s.runs.Start(id, name)
+
+	// Detached from the request context on purpose: the run outlives the HTTP
+	// call that started it, and cancelling because the browser moved on would
+	// abandon an operation already under way upstream.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
+		defer cancel()
+
+		exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+		res := exec.Do(ctx, target, nil, scope)
+		s.runs.Finish(id, res)
+
+		s.log.Info("run finished",
+			"run", id, "request", name,
+			"outcome", string(res.Outcome), "status", res.Status)
+	}()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("HX-Trigger", `{"klyft:run-started":{"id":"`+id+`","request":"`+name+`"}}`)
+	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, map[string]any{"id": id, "request": name})
+}
+
+// handleRun reports on a run by its id.
+func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	run, ok := s.runs.Get(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	body := map[string]any{
+		"id":      run.ID,
+		"request": run.Request,
+		"outcome": run.Outcome,
+		"done":    run.Done(),
+		"started": run.Started.UTC().Format(time.RFC3339),
+	}
+	if run.Message != "" {
+		body["message"] = run.Message
+	}
+	if run.Status != 0 {
+		body["status"] = run.Status
+	}
+	if run.Polls > 0 {
+		body["polls"] = run.Polls
+	}
+	if run.Done() {
+		body["elapsed"] = run.Finished.Sub(run.Started).Round(time.Millisecond).String()
+		// The browser has it now, so the server can forget it.
+		s.runs.Collect(id)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	writeJSON(w, body)
+}
+
+// scopeFromQuery turns a button's wired inputs into a scope.
+//
+// Values arrive already rendered by the page that drew the button, so a row's
+// vmid reaches the request without the server having to re-derive which row was
+// clicked.
+func scopeFromQuery(q url.Values) eval.Scope {
+	scope := make(eval.Scope, len(q))
+	for k := range q {
+		scope[k] = q.Get(k)
+	}
+	return scope
+}
+
+// encodeInputs renders a call site's wiring into query parameters.
+func encodeInputs(inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
+	q := make(url.Values, len(inputs))
+	for name, expr := range inputs {
+		q.Set(name, s.render(string(expr), scope))
+	}
+	return q.Encode()
+}

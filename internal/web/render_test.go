@@ -1,0 +1,340 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+// samplePage is a realistic view: two stats, a table with a badge column and a
+// row button, on a 12-column grid. Used both to assert on the markup and, when
+// KLYFT_WRITE_PREVIEW is set, to write a file that can be opened in a browser.
+func samplePage() Page {
+	return Page{
+		SiteTitle: "Homelab",
+		Title:     "Guests",
+		Refresh:   "10s",
+		Sidebar: []NavEntry{
+			{Name: "Guests", Icon: "server", Href: "/views/guests", Active: true},
+			{Divider: true},
+			{Name: "Create VM", Icon: "plus", Href: "/klyfts/create-vm"},
+		},
+		Grid: Grid{Scale: 12},
+		Widgets: []WidgetView{
+			{
+				Type: "stat", Label: "Guests", Value: "7",
+				Col: 1, ColSpan: 3, Row: 1, RowSpan: 2,
+			},
+			{
+				Type: "stat", Label: "Running", Value: "5",
+				Col: 4, ColSpan: 3, Row: 1, RowSpan: 2,
+			},
+			{
+				Type: "table", Label: "All guests",
+				Col: 1, ColSpan: 12, Row: 3, RowSpan: 10,
+				Columns: []ColumnView{
+					{Label: "Name"},
+					{Label: "VMID"},
+					{Label: "Node"},
+					{Label: "Status"},
+					{Label: ""},
+				},
+				Rows: []RowView{
+					guestRow("docs-01", "130", "panther", "running"),
+					guestRow("newt-panther", "110", "panther", "running"),
+					guestRow("ci-runner", "145", "panther", "stopped"),
+					guestRow("web-01", "142", "panther", "running"),
+					guestRow("backup-target", "210", "badger", "paused"),
+				},
+			},
+		},
+	}
+}
+
+func guestRow(name, vmid, node, status string) RowView {
+	return RowView{Cells: []CellView{
+		{Kind: "text", Text: name},
+		{Kind: "text", Text: vmid, Mono: true},
+		{Kind: "text", Text: node, Mono: true},
+		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(status)},
+		{
+			Kind: "button", Text: "Reboot", Icon: "rotate-cw",
+			RowName: name, Post: "/actions/reboot-guest",
+			Confirm: "Reboot " + name + "?",
+		},
+	}}
+}
+
+func renderSample(t *testing.T, page Page) string {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	if err := NewTemplates().Render(rec, http.StatusOK, "view", page); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d", rec.Code)
+	}
+	return rec.Body.String()
+}
+
+func TestTemplatesParse(t *testing.T) {
+	if err := NewTemplates().Check(); err != nil {
+		t.Fatalf("templates must parse at startup, not on first request: %v", err)
+	}
+}
+
+// TestThemeAuthority pins the rule that a server-rendered theme is not
+// overridden by the client. Getting this wrong renders a dark page and flips it
+// to light a millisecond later, which is worse than either alone.
+func TestThemeAuthority(t *testing.T) {
+	t.Run("server knows", func(t *testing.T) {
+		page := samplePage()
+		page.Theme = ThemeDark
+
+		html := renderSample(t, page)
+		if !strings.Contains(html, `class="dark"`) {
+			t.Error("a known theme must reach the html element")
+		}
+		if !strings.Contains(html, `data-theme-known="1"`) {
+			t.Error("the client needs to be told the server already decided")
+		}
+	})
+
+	t.Run("server does not know", func(t *testing.T) {
+		html := renderSample(t, samplePage())
+		if strings.Contains(html, "data-theme-known") {
+			t.Error("an unknown theme must not claim to be known")
+		}
+		if strings.Contains(html, `<html lang="en" class=`) {
+			t.Error("an unknown theme must not render a guess the client will fight")
+		}
+	})
+}
+
+// TestRenderView asserts on the markup that carries meaning, rather than on
+// styling. These are the things that would break silently.
+func TestRenderView(t *testing.T) {
+	html := renderSample(t, samplePage())
+
+	mustContain := map[string]string{
+		"the site title":              "Homelab",
+		"the page title":              "Guests",
+		"a stat value":                "k-stat-value",
+		"the table":                   "k-table",
+		"a monospace identifier cell": "k-ident",
+		"the refresh indicator":       "10s",
+		"a sidebar divider":           "k-nav-divider",
+		"the run panel":               `id="runs"`,
+		"the vendored stylesheet":     "app.css",
+		"vendored htmx":               "htmx.min.js",
+	}
+	for what, want := range mustContain {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %s (%q)", what, want)
+		}
+	}
+
+	mustNotContain := map[string]string{
+		"a CDN reference":   "https://unpkg.com",
+		"an external font":  "fonts.googleapis",
+		"an unstyled badge": `class="k-badge "`,
+	}
+	for what, bad := range mustNotContain {
+		if strings.Contains(html, bad) {
+			t.Errorf("found %s (%q); everything must be vendored", what, bad)
+		}
+	}
+}
+
+// TestActiveNavIsNotColourOnly checks the accessibility decision from the design
+// pass: the current page must be marked structurally, not just tinted.
+func TestActiveNavIsNotColourOnly(t *testing.T) {
+	html := renderSample(t, samplePage())
+
+	if !strings.Contains(html, `aria-current="page"`) {
+		t.Error("the active nav entry needs aria-current, not just a colour")
+	}
+	if !strings.Contains(html, "k-nav-item-active") {
+		t.Error("the active nav entry needs its own class")
+	}
+}
+
+// TestRowButtonNamesItsRow is the incident case: a button that does not say
+// which guest it acts on is how the wrong one gets restarted.
+func TestRowButtonNamesItsRow(t *testing.T) {
+	html := renderSample(t, samplePage())
+
+	if !strings.Contains(html, `aria-label="Reboot web-01"`) {
+		t.Error("a row button must name its row in its accessible label")
+	}
+	if !strings.Contains(html, `data-confirm="Reboot web-01?"`) {
+		t.Error("a mutating row button must carry its confirmation")
+	}
+}
+
+// TestEmptyTableExplainsItself: a blank rectangle is indistinguishable from a
+// load that failed.
+func TestEmptyTableExplainsItself(t *testing.T) {
+	page := samplePage()
+	page.Widgets[2].Rows = nil
+	page.Widgets[2].Empty = "No guests yet."
+
+	html := renderSample(t, page)
+
+	if !strings.Contains(html, "No guests yet.") {
+		t.Error("an empty table must say why it is empty")
+	}
+	if !strings.Contains(html, "k-empty") {
+		t.Error("an empty table must use the empty-state component")
+	}
+}
+
+// TestUnknownWidgetKeepsItsCells: a config mistake should not collapse the rest
+// of the grid while the author fixes it.
+func TestUnknownWidgetKeepsItsCells(t *testing.T) {
+	page := samplePage()
+	page.Widgets = append(page.Widgets, WidgetView{
+		Type: "sparkline", Col: 1, ColSpan: 4, Row: 14, RowSpan: 2,
+	})
+
+	html := renderSample(t, page)
+
+	if !strings.Contains(html, "Unknown widget type") {
+		t.Error("an unknown widget type must say so")
+	}
+	if !strings.Contains(html, "grid-column: 1 / span 4") {
+		t.Error("an unknown widget must still occupy its declared cells")
+	}
+}
+
+// TestValuesAreEscaped: config and upstream data both reach the page, and
+// neither is trusted markup.
+//
+// The assertion is that no tag is formed, not that the payload's text is
+// absent. `onerror=alert(1)` survives as inert text inside an escaped element,
+// which is fine; what matters is that the angle brackets became entities so
+// there is no element for the handler to attach to.
+func TestValuesAreEscaped(t *testing.T) {
+	page := samplePage()
+	page.Widgets[0].Value = `<script>alert(1)</script>`
+	page.Title = `Guests <img src=x onerror=alert(1)>`
+	page.Widgets[2].Rows[0].Cells[0].Text = `<b>bold</b>`
+	page.Sidebar[0].Name = `<i>nav</i>`
+
+	html := renderSample(t, page)
+
+	for _, tag := range []string{
+		"<script>alert(1)</script>",
+		"<img src=x",
+		"<b>bold</b>",
+		"<i>nav</i>",
+	} {
+		if strings.Contains(html, tag) {
+			t.Errorf("%q reached the page as markup rather than text", tag)
+		}
+	}
+
+	// And confirm the escaping actually happened, so this test cannot pass by
+	// the values having been dropped entirely.
+	for _, escaped := range []string{
+		"&lt;script&gt;alert(1)&lt;/script&gt;",
+		"&lt;img src=x onerror=alert(1)&gt;",
+		"&lt;b&gt;bold&lt;/b&gt;",
+	} {
+		if !strings.Contains(html, escaped) {
+			t.Errorf("expected %q in the output; a dropped value would pass the check above for the wrong reason", escaped)
+		}
+	}
+}
+
+func TestBadgeClassFor(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"running", BadgeGood},
+		{"Running", BadgeGood},
+		{" OK ", BadgeGood}, // surrounding whitespace is normalised away
+		{"online", BadgeGood},
+		{"pending", BadgeWarn},
+		{"warning", BadgeWarn},
+		{"failed", BadgeBad},
+		{"error", BadgeBad},
+		{"stopped", BadgeIdle},
+		{"paused", BadgeIdle},
+		// klyft knows no particular API, so an unrecognised word stays neutral.
+		// Guessing green on an unknown failure would actively mislead.
+		{"frobnicating", BadgeIdle},
+		{"", BadgeIdle},
+	}
+
+	for _, tt := range tests {
+		if got := BadgeClassFor(tt.in); got != tt.want {
+			t.Errorf("BadgeClassFor(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestAssetURLsAreContentHashed(t *testing.T) {
+	css := AssetURL("app.css")
+	if !strings.HasPrefix(css, AssetPrefix) || !strings.HasSuffix(css, "/app.css") {
+		t.Fatalf("unexpected asset URL: %q", css)
+	}
+	// A version segment between the prefix and the name is what lets the asset
+	// be cached forever and still update on a new build.
+	middle := strings.TrimSuffix(strings.TrimPrefix(css, AssetPrefix), "/app.css")
+	if len(middle) == 0 {
+		t.Errorf("asset URL %q carries no version segment", css)
+	}
+}
+
+func TestAssetHandlerServesEmbedded(t *testing.T) {
+	handler := AssetHandler()
+
+	for _, name := range []string{"app.css", "htmx.min.js"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, AssetURL(name), nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", name, rec.Code)
+		}
+		if rec.Body.Len() == 0 {
+			t.Errorf("%s: empty body", name)
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Errorf("%s: expected an immutable cache header, got %q", name, cc)
+		}
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, AssetPrefix+"deadbeef/nope.css", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown asset: got %d, want 404", rec.Code)
+	}
+}
+
+// TestWritePreview is not an assertion. It writes the sample page to disk when
+// KLYFT_WRITE_PREVIEW names a path, so the rendered result can actually be
+// looked at rather than only described. Skipped in a normal run.
+func TestWritePreview(t *testing.T) {
+	target := os.Getenv("KLYFT_WRITE_PREVIEW")
+	if target == "" {
+		t.Skip("set KLYFT_WRITE_PREVIEW to a path to write a preview")
+	}
+
+	page := samplePage()
+	if os.Getenv("KLYFT_PREVIEW_DARK") != "" {
+		page.Theme = ThemeDark
+	}
+
+	html := renderSample(t, page)
+	if err := os.WriteFile(target, []byte(html), 0o600); err != nil {
+		t.Fatalf("writing preview: %v", err)
+	}
+	t.Logf("wrote %d bytes to %s", len(html), target)
+}

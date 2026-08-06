@@ -1,0 +1,310 @@
+package server
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/run"
+	"github.com/ImGajeed76/klyft/internal/web"
+)
+
+// handleView renders one view.
+func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	view, ok := s.cfg.View[id]
+	if !ok {
+		s.renderMessage(w, r, http.StatusNotFound, "No such view",
+			"There is no view called "+id+".",
+			"Check the sidebar entry in klyft.toml, or the file name under views/.")
+		return
+	}
+
+	if !s.hasCredentials(r) {
+		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+		return
+	}
+
+	page := s.page(r, viewTitle(view), "/views/"+id)
+	page.Grid = web.Grid{Scale: view.GridScaleOrDefault()}
+	if d := view.Refresh.Duration(); d > 0 {
+		page.Refresh = view.Refresh.String()
+	}
+
+	scope, failures := s.runViewChain(r.Context(), view, s.credentials(r))
+	page.Widgets = s.buildWidgets(view, scope)
+
+	// A failed request leaves its outputs unset, so widgets downstream render
+	// empty. Saying so at the top is what stops a reader concluding the data is
+	// genuinely empty when the upstream is simply down.
+	if len(failures) > 0 {
+		page.Notice = &web.Notice{
+			Kind: web.NoticeBad,
+			Text: failures[0],
+			More: len(failures) - 1,
+		}
+	}
+
+	if err := s.tmpl.Render(w, http.StatusOK, "view", page); err != nil {
+		s.log.Error("rendering view", "view", id, "error", err)
+	}
+}
+
+func viewTitle(v *config.View) string {
+	if v.Title != "" {
+		return v.Title
+	}
+	return v.ID
+}
+
+// runViewChain executes a view's request blocks in document order.
+//
+// Blocks only affect what comes below them, so this is a single pass with no
+// invalidation logic: each request's outputs are merged into the scope the next
+// block sees.
+func (s *Server) runViewChain(
+	ctx context.Context, view *config.View, creds map[string]string,
+) (eval.Scope, []string) {
+	scope := eval.Scope{}
+	var failures []string
+
+	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+
+	for _, ref := range view.Blocks {
+		if ref.Kind != config.BlockRequest || ref.Index >= len(view.Request) {
+			continue
+		}
+		call := &view.Request[ref.Index]
+
+		target, ok := s.cfg.Request[call.Use]
+		if !ok {
+			continue
+		}
+
+		res := exec.Do(ctx, target, call.Input, scope)
+		switch res.Outcome {
+		case run.OutcomeOK:
+			for k, v := range res.Outputs {
+				scope[k] = v
+			}
+		case run.OutcomeSkipped:
+			// Deliberate, so nothing to report.
+		case run.OutcomeFailed, run.OutcomeError, run.OutcomeTimedOut:
+			failures = append(failures, call.Use+": "+res.Message)
+			s.log.Warn("view request failed",
+				"view", view.ID, "request", call.Use,
+				"outcome", string(res.Outcome), "message", res.Message)
+		}
+	}
+	return scope, failures
+}
+
+func (s *Server) lookupRequest(id string) *config.Request { return s.cfg.Request[id] }
+
+// buildWidgets evaluates each widget against the scope the chain produced.
+//
+// Evaluation happens here rather than in a template, so a config author's
+// expression cannot fail a render halfway through and a template cannot quietly
+// skip one.
+func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetView {
+	out := make([]web.WidgetView, 0, len(view.Widget))
+
+	for _, ref := range view.Blocks {
+		if ref.Kind != config.BlockWidget || ref.Index >= len(view.Widget) {
+			continue
+		}
+		w := &view.Widget[ref.Index]
+
+		visible, err := s.cache.EvalBool(string(w.Visible), scope)
+		if err != nil {
+			s.log.Warn("widget visible", "view", view.ID, "error", err)
+		}
+		if !w.Visible.IsZero() && !visible {
+			continue
+		}
+
+		out = append(out, s.buildWidget(view, w, scope))
+	}
+	return out
+}
+
+func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Scope) web.WidgetView {
+	rect := w.Rect().Normalized()
+
+	out := web.WidgetView{
+		Type:    string(w.Type),
+		Label:   w.Label,
+		Col:     rect.From.Col,
+		Row:     rect.From.Row,
+		ColSpan: rect.To.Col - rect.From.Col + 1,
+		RowSpan: rect.To.Row - rect.From.Row + 1,
+		Icon:    w.Request,
+		Confirm: s.text(w.Confirm, scope),
+		Empty:   s.text(w.Empty, scope),
+	}
+
+	if !w.Value.IsZero() {
+		out.Value = s.render(string(w.Value), scope)
+	}
+	if w.Type == config.WidgetBadge {
+		out.BadgeClass = web.BadgeClassFor(out.Value)
+	}
+	if disabled, err := s.cache.EvalBool(string(w.Disabled), scope); err == nil {
+		out.Disabled = disabled
+	}
+
+	switch {
+	case w.Klyft != "":
+		out.Href = "/klyfts/" + w.Klyft
+		out.Icon = "chevron-right"
+	case w.Request != "":
+		out.Post = "/actions/" + w.Request
+		out.Icon = "play"
+	}
+
+	if w.Type == config.WidgetTable {
+		out.Columns, out.Rows = s.buildTable(view, w, scope)
+	}
+	return out
+}
+
+// buildTable evaluates a table's source into rows.
+//
+// Row fields go into scope directly as well as under `row`, which is what lets
+// a request declared for a form be reused from a table row without knowing it
+// is in one.
+func (s *Server) buildTable(
+	view *config.View, w *config.Widget, scope eval.Scope,
+) ([]web.ColumnView, []web.RowView) {
+	columns := make([]web.ColumnView, 0, len(w.Column))
+	for i := range w.Column {
+		c := &w.Column[i]
+		// A button column's label is the button's text, not a heading. Repeating
+		// it above the column would read as a data heading for something that
+		// is not data.
+		if c.Type == config.WidgetButton {
+			columns = append(columns, web.ColumnView{})
+			continue
+		}
+		columns = append(columns, web.ColumnView{Label: c.Label})
+	}
+
+	source, err := s.cache.Eval(string(w.Source), scope)
+	if err != nil {
+		s.log.Warn("table source", "view", view.ID, "error", err)
+		return columns, nil
+	}
+
+	items, ok := source.([]any)
+	if !ok {
+		return columns, nil
+	}
+
+	rows := make([]web.RowView, 0, len(items))
+	for i, item := range items {
+		rows = append(rows, web.RowView{Cells: s.buildCells(w, item, i, scope)})
+	}
+	return columns, rows
+}
+
+func (s *Server) buildCells(w *config.Widget, item any, index int, parent eval.Scope) []web.CellView {
+	rowScope := make(eval.Scope, len(parent)+8)
+	for k, v := range parent {
+		rowScope[k] = v
+	}
+	rowScope[config.BuiltinRow] = item
+	rowScope[config.BuiltinIndex] = index
+
+	// Flatten the row's own fields so a column can write {{ name }} rather than
+	// {{ row.name }}, and so a request wired for a form works unchanged here.
+	//
+	// A row that is not an object, a list of plain strings, contributes no
+	// fields; it is still reachable as `row`.
+	fields, isObject := item.(map[string]any)
+	if isObject {
+		for k, v := range fields {
+			rowScope[k] = v
+		}
+	}
+
+	cells := make([]web.CellView, 0, len(w.Column))
+	for i := range w.Column {
+		cells = append(cells, s.buildCell(&w.Column[i], rowScope, fields))
+	}
+	return cells
+}
+
+func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[string]any) web.CellView {
+	cell := web.CellView{Kind: "text", Text: s.render(string(c.Value), rowScope)}
+
+	switch c.Type {
+	case config.WidgetBadge:
+		cell.Kind = "badge"
+		cell.BadgeClass = web.BadgeClassFor(cell.Text)
+
+	case config.WidgetButton:
+		cell.Kind = "button"
+		cell.Text = c.Label
+		cell.Confirm = s.text(c.Confirm, rowScope)
+		cell.RowName = rowLabel(fields)
+		switch {
+		case c.Klyft != "":
+			cell.Href = "/klyfts/" + c.Klyft
+			cell.Icon = "chevron-right"
+		case c.Request != "":
+			cell.Post = "/actions/" + c.Request + "?" + encodeInputs(c.Input, rowScope, s)
+			cell.Icon = "rotate-cw"
+		}
+
+	case config.WidgetStat, config.WidgetTable, config.WidgetText:
+		// Rendered as text.
+	default:
+		// An unset type is the common case and means text.
+	}
+
+	if disabled, err := s.cache.EvalBool(string(c.Disabled), rowScope); err == nil {
+		cell.Disabled = disabled
+	}
+	cell.Mono = c.Mono
+	return cell
+}
+
+// rowLabel picks something human to name a row by, so a button's accessible
+// label can say which one it acts on.
+func rowLabel(fields map[string]any) string {
+	for _, key := range []string{"name", "title", "hostname", "id"} {
+		if v, ok := fields[key]; ok {
+			if s := eval.Stringify(v); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// render evaluates an expression to display text, swallowing errors.
+//
+// A widget whose expression fails renders empty rather than failing the page.
+// The chain always runs end to end, and one broken expression should not cost a
+// reader the rest of their dashboard.
+func (s *Server) render(src string, scope eval.Scope) string {
+	if src == "" {
+		return ""
+	}
+	out, err := s.cache.EvalString(src, scope)
+	if err != nil {
+		s.log.Warn("evaluating expression", "expr", src, "error", err)
+		return ""
+	}
+	return out
+}
+
+// text renders a config Value, which may be a literal or an expression.
+func (s *Server) text(v config.Value, scope eval.Scope) string {
+	if !v.IsExpr() {
+		return eval.Stringify(v.Literal)
+	}
+	return s.render(string(v.Expr), scope)
+}

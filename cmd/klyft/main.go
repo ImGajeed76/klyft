@@ -4,13 +4,19 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ImGajeed76/klyft/internal/cli"
 	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/server"
 )
 
 // DefaultConfigDir is where klyft looks when nothing says otherwise.
@@ -29,6 +35,10 @@ func run(args []string) int {
 
 	command, rest := args[0], args[1:]
 	switch command {
+	case "serve":
+		// Bare `klyft` also serves, but "serve" is what a person types, so it
+		// should not be an error.
+		return cmdServe(rest)
 	case "verify":
 		return cmdVerify(rest)
 	case "apply":
@@ -59,7 +69,7 @@ func usage() {
 	r.Banner()
 	r.Line("klyft renders a web UI from TOML configuration files.")
 	r.Blank()
-	r.Line("  klyft                 run the server")
+	r.Line("  klyft, klyft serve    run the server")
 	r.Line("  klyft verify          check the config and report problems")
 	r.Line("  klyft apply           check, then reload the running server")
 	r.Line("  klyft install         install the systemd service")
@@ -194,14 +204,83 @@ func resolveDir(dir string) string {
 
 func cmdServe(args []string) int {
 	fs, dir := configFlags("serve")
+	port := fs.Int("port", 0, "override the configured port")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	return serve(*dir, *port, false, false)
+}
+
+// serve loads a config, refuses to start on an invalid one, and listens.
+//
+// Refusing rather than starting half-configured is deliberate: a klyft that
+// boots with a broken config looks like it works until someone opens the one
+// page that is wrong.
+func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	r := cli.NewStdoutReporter()
+	root := resolveDir(dir)
+
+	name := "serve"
+	if debug {
+		name = "debug"
+	}
 	r.Banner()
-	r.Header("serve", resolveDir(*dir))
-	r.Errorf("not implemented yet")
-	return 1
+	r.Header(name, root)
+
+	cfg, diags, err := config.Load(root)
+	if err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+	diags = append(diags, config.Validate(cfg)...)
+
+	if diags.HasErrors() {
+		r.Diagnostics(diags)
+		r.Summary(len(cfg.Request)+len(cfg.Form)+len(cfg.Klyft)+len(cfg.View)+1, diags)
+		r.Line("Not starting: fix the config and try again.")
+		r.Blank()
+		return 1
+	}
+	if _, warns := diags.Counts(); warns > 0 {
+		r.Diagnostics(diags)
+	}
+
+	srv, err := server.New(server.Options{
+		Config:     cfg,
+		Logger:     slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})),
+		Debug:      debug,
+		AllowWrite: allowWrite,
+	})
+	if err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+
+	port := cfg.Global.PortOrDefault()
+	if debug {
+		port = cfg.Global.DebugPortOrDefault()
+	}
+	if portOverride > 0 {
+		port = portOverride
+	}
+	addr := net.JoinHostPort("0.0.0.0", strconv.Itoa(port))
+
+	r.Line("listening on " + cli.Link("http://localhost:"+strconv.Itoa(port)))
+	if debug && !allowWrite {
+		r.Line("debug mode: write requests are refused")
+	}
+	r.Blank()
+
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := httpSrv.ListenAndServe(); err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+	return 0
 }
 
 func cmdApply(args []string) int {
@@ -231,14 +310,11 @@ func cmdInstall(args []string) int {
 func cmdDebug(args []string) int {
 	fs, dir := configFlags("debug")
 	allowWrite := fs.Bool("allow-write", false, "permit write requests in debug mode")
+	port := fs.Int("port", 0, "override the debug port")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	_ = allowWrite
-	r := cli.NewStdoutReporter()
-	r.Header("debug", resolveDir(*dir))
-	r.Errorf("not implemented yet")
-	return 1
+	return serve(*dir, *port, true, *allowWrite)
 }
 
 // version is set at build time via -ldflags.

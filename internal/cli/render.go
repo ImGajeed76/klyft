@@ -231,6 +231,12 @@ func (r *Reporter) Scope(label string, names []string) {
 // Line prints a plain line at the standard indent.
 func (r *Reporter) Line(s string) { r.printf("  %s\n", s) }
 
+// Link renders a URL as an OSC 8 hyperlink, so terminals that support it make
+// it clickable and the rest simply show the address.
+func Link(url string) string {
+	return "\x1b]8;;" + url + "\x1b\\" + url + "\x1b]8;;\x1b\\"
+}
+
 // Blank prints an empty line.
 func (r *Reporter) Blank() { r.print("\n") }
 

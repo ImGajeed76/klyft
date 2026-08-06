@@ -1,0 +1,482 @@
+@import "tailwindcss";
+
+/* Tailwind's automatic source detection scans relative to this file, which sits
+   in assets/, so it would never see the templates. Naming them explicitly is
+   what makes utility classes appear in the output at all; without it only the
+   component layer below is emitted and every layout class silently does
+   nothing. */
+@source "../templates";
+
+/* Dark mode is a class, not just a media query, so a person moving between a
+   dark room and a bright one can override their system. The media query still
+   supplies the default. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+   Layer 1: the ramp.
+
+   Named steps in OKLCH, which is perceptually uniform: two hues at the same
+   lightness actually look equally bright. In HSL they do not, which is the bug
+   that makes a row of status badges look like it was assembled by accident.
+
+   Nothing outside this block should use these directly. They exist so that
+   adding a semantic token later is one line with a correct dark counterpart,
+   rather than two hand-picked hex values and a guess.
+   --------------------------------------------------------------------------- */
+@theme {
+  --ramp-neutral-50: oklch(0.985 0.001 265);
+  --ramp-neutral-100: oklch(0.967 0.002 265);
+  --ramp-neutral-200: oklch(0.925 0.004 265);
+  --ramp-neutral-300: oklch(0.868 0.006 265);
+  --ramp-neutral-400: oklch(0.704 0.01 265);
+  --ramp-neutral-500: oklch(0.554 0.012 265);
+  --ramp-neutral-600: oklch(0.446 0.012 265);
+  --ramp-neutral-700: oklch(0.371 0.012 265);
+  --ramp-neutral-800: oklch(0.269 0.011 265);
+  --ramp-neutral-850: oklch(0.221 0.011 265);
+  --ramp-neutral-900: oklch(0.181 0.011 265);
+  --ramp-neutral-950: oklch(0.136 0.011 265);
+
+  --ramp-accent-400: oklch(0.72 0.13 233);
+  --ramp-accent-500: oklch(0.63 0.145 233);
+  --ramp-accent-600: oklch(0.54 0.14 233);
+
+  /* Status hues share a lightness so none shouts louder than the others. */
+  --ramp-good-400: oklch(0.74 0.15 152);
+  --ramp-good-600: oklch(0.55 0.13 152);
+  --ramp-warn-400: oklch(0.74 0.15 78);
+  --ramp-warn-600: oklch(0.55 0.13 78);
+  --ramp-bad-400: oklch(0.74 0.15 25);
+  --ramp-bad-600: oklch(0.55 0.16 25);
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Identifiers get monospace because people compare them character by
+     character: VMIDs, UPIDs, node names, status strings. Prose does not. */
+  --font-mono:
+    ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+
+  --radius-token: 0.5rem;
+  --radius-control: 0.375rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Layer 2: semantic tokens.
+
+   These are the only colour names the rest of the app may use. Each is defined
+   in terms of the ramp, so a theme change happens here and nowhere else.
+   --------------------------------------------------------------------------- */
+@theme {
+  --color-background: var(--ramp-neutral-50);
+  --color-foreground: var(--ramp-neutral-900);
+  --color-card: oklch(1 0 0);
+  --color-card-foreground: var(--ramp-neutral-900);
+  --color-muted: var(--ramp-neutral-100);
+  --color-muted-foreground: var(--ramp-neutral-600);
+  --color-accent: var(--ramp-neutral-100);
+  --color-accent-foreground: var(--ramp-neutral-900);
+  --color-primary: var(--ramp-accent-600);
+  --color-primary-foreground: oklch(1 0 0);
+  --color-destructive: var(--ramp-bad-600);
+  --color-destructive-foreground: oklch(1 0 0);
+  --color-border: var(--ramp-neutral-200);
+  --color-input: var(--ramp-neutral-300);
+  --color-ring: var(--ramp-accent-500);
+
+  --color-good: var(--ramp-good-600);
+  --color-warn: var(--ramp-warn-600);
+  --color-bad: var(--ramp-bad-600);
+}
+
+@layer base {
+  .dark {
+    --color-background: var(--ramp-neutral-950);
+    --color-foreground: var(--ramp-neutral-100);
+    --color-card: var(--ramp-neutral-900);
+    --color-card-foreground: var(--ramp-neutral-100);
+    --color-muted: var(--ramp-neutral-850);
+    /* Deliberately 400 and not 500: muted text still has to clear 4.5:1, and
+       "subtle" that drops below it is just illegible. */
+    --color-muted-foreground: var(--ramp-neutral-400);
+    --color-accent: var(--ramp-neutral-800);
+    --color-accent-foreground: var(--ramp-neutral-100);
+    --color-primary: var(--ramp-accent-500);
+    --color-primary-foreground: var(--ramp-neutral-950);
+    --color-destructive: var(--ramp-bad-400);
+    --color-destructive-foreground: var(--ramp-neutral-950);
+    --color-border: var(--ramp-neutral-800);
+    --color-input: var(--ramp-neutral-700);
+    --color-ring: var(--ramp-accent-400);
+
+    --color-good: var(--ramp-good-400);
+    --color-warn: var(--ramp-warn-400);
+    --color-bad: var(--ramp-bad-400);
+  }
+
+  html {
+    color-scheme: light dark;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Every interactive element gets the same ring, and only on keyboard focus,
+     so a mouse click does not flash it. Never removed: AGENTS.md 11.2. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* Scrollbars, in both the standard properties and the WebKit ones, because
+     no single syntax covers every browser yet.
+
+     Deliberately not hidden. A table that scrolls has to look like it scrolls,
+     or a reader stops at the last visible row and assumes that is all there
+     is. Thin and quiet, but present, and it darkens on hover so it reads as
+     something you can grab. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-border);
+    border-radius: 999px;
+    /* A transparent border with background-clip insets the thumb, so it does
+       not touch the edges of its track. */
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-input);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* Windows high-contrast mode strips background colours, so anything relying
+     on one alone disappears. AGENTS.md 12.6. */
+  @media (forced-colors: active) {
+    .k-badge,
+    .k-btn,
+    .k-card {
+      border: 1px solid currentColor;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Layer 3: components.
+
+   Classes rather than repeated utility strings, so a change lands once. The
+   markup that uses them lives in Go template partials, which is where reuse
+   actually comes from.
+   --------------------------------------------------------------------------- */
+@layer components {
+  /* Surfaces --------------------------------------------------------------- */
+  .k-card {
+    border-radius: var(--radius-token);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-card);
+    color: var(--color-card-foreground);
+  }
+
+  /* Only things that float get a shadow. Cards get borders. AGENTS.md 6.5. */
+  .k-overlay {
+    border-radius: var(--radius-token);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-card);
+    box-shadow:
+      0 10px 24px -8px rgb(0 0 0 / 0.25),
+      0 2px 6px -2px rgb(0 0 0 / 0.15);
+  }
+
+  /* Type ------------------------------------------------------------------- */
+  .k-title {
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  .k-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .k-help {
+    font-size: 0.875rem;
+    color: var(--color-muted-foreground);
+  }
+
+  /* Identifiers: tabular so columns of them line up, monospace so they can be
+     compared character by character. */
+  .k-ident {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.875rem;
+  }
+
+  /* Buttons ---------------------------------------------------------------- */
+  .k-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.5rem;
+    padding-inline: 0.875rem;
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .k-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .k-btn-primary {
+    background-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+  .k-btn-primary:hover:not(:disabled) {
+    background-color: var(--ramp-accent-500);
+  }
+
+  .k-btn-quiet {
+    background-color: transparent;
+    border-color: var(--color-border);
+    color: var(--color-foreground);
+  }
+  .k-btn-quiet:hover:not(:disabled) {
+    background-color: var(--color-accent);
+  }
+
+  /* Visibly heavier than anything safe, because identical styling is how the
+     wrong guest gets deleted during an incident. */
+  .k-btn-destructive {
+    background-color: var(--color-destructive);
+    color: var(--color-destructive-foreground);
+    font-weight: 600;
+  }
+
+  .k-btn-sm {
+    height: 2rem;
+    padding-inline: 0.625rem;
+    font-size: 0.8125rem;
+  }
+
+  /* Controls --------------------------------------------------------------- */
+  .k-control {
+    display: block;
+    width: 100%;
+    height: 2.5rem;
+    padding-inline: 0.75rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-input);
+    background-color: var(--color-card);
+    color: var(--color-foreground);
+    font-size: 0.875rem;
+  }
+
+  .k-control::placeholder {
+    color: var(--color-muted-foreground);
+  }
+
+  /* Disabled must read as inert, not as still-loading, so the cursor and the
+     border change too rather than opacity alone. */
+  .k-control:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background-color: var(--color-muted);
+    border-style: dashed;
+  }
+
+  .k-control-invalid {
+    border-color: var(--color-destructive);
+  }
+
+  textarea.k-control {
+    height: auto;
+    min-height: 5rem;
+    padding-block: 0.5rem;
+    line-height: 1.5;
+  }
+
+  /* Status ----------------------------------------------------------------- */
+  /* Never hue alone: a dot carries the colour, the word carries the meaning,
+     and the border carries both when colour is unavailable entirely. */
+  .k-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-muted);
+    color: var(--color-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .k-badge::before {
+    content: "";
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 999px;
+    background-color: currentColor;
+    flex: none;
+  }
+
+  .k-badge-good {
+    color: var(--color-good);
+    border-color: color-mix(in oklch, var(--color-good) 35%, transparent);
+  }
+  .k-badge-warn {
+    color: var(--color-warn);
+    border-color: color-mix(in oklch, var(--color-warn) 35%, transparent);
+  }
+  .k-badge-bad {
+    color: var(--color-bad);
+    border-color: color-mix(in oklch, var(--color-bad) 35%, transparent);
+  }
+  .k-badge-idle {
+    color: var(--color-muted-foreground);
+  }
+
+  /* Tables ----------------------------------------------------------------- */
+  .k-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  /* Sticky so a 40-row guest list keeps its headers while you scan. */
+  .k-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--color-card);
+    text-align: left;
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.025em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .k-table tbody td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  /* Hover rather than zebra striping: at 40 rows, stripes fight the borders
+     and add noise without helping anyone track a line. */
+  .k-table tbody tr:hover {
+    background-color: var(--color-muted);
+  }
+
+  .k-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  /* Stat ------------------------------------------------------------------- */
+  .k-stat-value {
+    font-size: 1.875rem;
+    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .k-stat-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.025em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+  }
+
+  /* Navigation ------------------------------------------------------------- */
+  .k-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    color: var(--color-muted-foreground);
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .k-nav-item:hover {
+    background-color: var(--color-accent);
+    color: var(--color-foreground);
+  }
+
+  /* The active marker is a border and a weight change as well as colour, so it
+     survives both colour blindness and a glance. */
+  .k-nav-item-active {
+    background-color: var(--color-accent);
+    color: var(--color-foreground);
+    font-weight: 500;
+    box-shadow: inset 2px 0 0 var(--color-primary);
+  }
+
+  .k-nav-divider {
+    height: 1px;
+    margin: 0.5rem 0.75rem;
+    background-color: var(--color-border);
+  }
+
+  /* Empty states ----------------------------------------------------------- */
+  /* An empty region says why it is empty. A blank rectangle is
+     indistinguishable from a failed load. */
+  .k-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 2rem 1.5rem;
+    text-align: center;
+    color: var(--color-muted-foreground);
+    font-size: 0.875rem;
+  }
+
+  /* Truncation ------------------------------------------------------------- */
+  /* Config authors write labels of unknown length. They truncate predictably
+     rather than wrapping and breaking a grid row's height. */
+  .k-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+}

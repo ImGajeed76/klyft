@@ -1,0 +1,107 @@
+{{/* A banner above the content. Its job is to stop a reader concluding that
+     empty widgets mean empty data when the upstream is actually down. */}}
+{{define "notice"}}
+{{with .Notice}}
+<div class="k-card mb-4 flex items-start gap-3 px-4 py-3
+            {{if eq .Kind "bad"}}border-destructive/40{{end}}">
+  <span class="mt-0.5 flex-none
+               {{if eq .Kind "bad"}}text-destructive{{else if eq .Kind "warn"}}text-warn{{else}}text-muted-foreground{{end}}">
+    {{if eq .Kind "bad"}}{{icon "circle-alert" 16}}{{else}}{{icon "info" 16}}{{end}}
+  </span>
+  <div class="min-w-0 text-sm">
+    <p>{{.Text}}</p>
+    {{if gt .More 0}}
+      <p class="k-help mt-1">and {{.More}} more request{{if ne .More 1}}s{{end}} failed</p>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     The credential prompt.
+
+     klyft holds no accounts. This asks for whatever the config declared as an
+     input credential, says what format it wants, and explains where the value
+     goes, because a bare password box with no context is the fastest way to
+     make someone close the tab.
+     --------------------------------------------------------------------- */}}
+{{define "unlock"}}<!doctype html>
+<html lang="en"{{if .Theme}} class="{{.Theme}}" data-theme-known="1"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unlock · {{.SiteTitle}}</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script>
+(function () {
+  var el = document.documentElement;
+  if (el.dataset.themeKnown === "1") return;
+  try {
+    var saved = localStorage.getItem("klyft-theme");
+    var dark = saved ? saved === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    el.classList.toggle("dark", dark);
+  } catch (e) {
+    el.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+})();
+</script>
+</head>
+<body class="min-h-screen">
+
+<main class="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-6 px-6 py-12">
+
+  <div class="flex items-center gap-2">
+    <span class="text-primary">{{icon "layout-dashboard" 20}}</span>
+    <span class="text-lg font-semibold tracking-tight">{{.SiteTitle}}</span>
+  </div>
+
+  <div>
+    <h1 class="k-title">Unlock</h1>
+    <p class="k-help mt-1">
+      klyft has no accounts of its own. It forwards what you paste here and lets
+      the upstream decide what you can do.
+    </p>
+  </div>
+
+  {{with .Unlock}}
+    <form method="post" action="/unlock" class="flex flex-col gap-5">
+      {{if .Error}}
+        <div class="k-card border-destructive/40 px-3 py-2 text-sm text-destructive">
+          {{.Error}}
+        </div>
+      {{end}}
+
+      {{range .Fields}}
+        {{/* The help text is the format example and lives in the placeholder,
+             per AGENTS.md 10.6. Repeating it below the field would say the
+             same thing twice. */}}
+        <div class="flex flex-col gap-2">
+          <label class="k-label" for="f-{{.Name}}">{{.Label}}</label>
+          <input class="k-control" type="password" id="f-{{.Name}}" name="{{.Name}}"
+                 autocomplete="off" spellcheck="false" required
+                 {{if .Help}}placeholder="{{.Help}}"{{end}}>
+        </div>
+      {{end}}
+
+      <button type="submit" class="k-btn k-btn-primary">Unlock</button>
+    </form>
+  {{end}}
+
+  <p class="k-help">
+    Stored in a cookie this page's JavaScript cannot read, and sent only to the
+    configured upstream.
+  </p>
+
+</main>
+</body>
+</html>{{end}}
+
+
+{{/* A page that is only a message, inside the normal shell so it still looks
+     like part of the app rather than a browser error. */}}
+{{define "message"}}
+{{template "layout" .}}
+{{end}}

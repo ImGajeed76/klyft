@@ -1,0 +1,169 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/web"
+)
+
+// Cookie names klyft sets.
+const (
+	// credentialCookiePrefix precedes a credential's own name, so several can
+	// coexist without a scheme of their own.
+	//nolint:gosec // G101: a cookie name prefix, not a credential
+	credentialCookiePrefix = "klyft-cred-"
+	// themeCookie stores a display preference. Not a secret.
+	themeCookie = "klyft-theme"
+)
+
+// credentials collects what this visitor has supplied.
+//
+// Input credentials come from httpOnly cookies, which page JavaScript cannot
+// read; klyft attaches them server-side. Environment credentials never leave
+// the process at all.
+func (s *Server) credentials(r *http.Request) map[string]string {
+	out := make(map[string]string, len(s.cfg.Global.Credential))
+
+	for i := range s.cfg.Global.Credential {
+		c := &s.cfg.Global.Credential[i]
+
+		if c.Env != "" {
+			if v, ok := os.LookupEnv(c.Env); ok {
+				out[c.Name] = v
+			}
+			continue
+		}
+		if !c.Input {
+			continue
+		}
+		if cookie, err := r.Cookie(credentialCookiePrefix + c.Name); err == nil {
+			out[c.Name] = cookie.Value
+		}
+	}
+	return out
+}
+
+// inputCredentials returns the credentials a visitor must supply themselves.
+func (s *Server) inputCredentials() []*config.Credential {
+	var out []*config.Credential
+	for i := range s.cfg.Global.Credential {
+		if s.cfg.Global.Credential[i].Input {
+			out = append(out, &s.cfg.Global.Credential[i])
+		}
+	}
+	return out
+}
+
+// hasCredentials reports whether every input credential has been supplied.
+func (s *Server) hasCredentials(r *http.Request) bool {
+	supplied := s.credentials(r)
+	for _, c := range s.inputCredentials() {
+		if supplied[c.Name] == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// handleUnlockForm asks for whatever the config declared as input credentials.
+func (s *Server) handleUnlockForm(w http.ResponseWriter, r *http.Request) {
+	needed := s.inputCredentials()
+	if len(needed) == 0 {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	page := s.page(r, "", "")
+	page.Unlock = &web.Unlock{Fields: credentialFields(needed)}
+
+	if err := s.tmpl.Render(w, http.StatusOK, "unlock", page); err != nil {
+		s.log.Error("rendering unlock", "error", err)
+	}
+}
+
+// handleUnlockSubmit stores supplied credentials in httpOnly cookies.
+func (s *Server) handleUnlockSubmit(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "could not read the form", http.StatusBadRequest)
+		return
+	}
+
+	needed := s.inputCredentials()
+	missing := make([]string, 0, len(needed))
+
+	for _, c := range needed {
+		value := r.PostFormValue(c.Name)
+		if value == "" {
+			missing = append(missing, c.Name)
+			continue
+		}
+
+		// Secure only over TLS: klyft is commonly reached over a private
+		// network or a tunnel, and a Secure cookie on plain HTTP is simply
+		// never stored, which looks like the form not working. HttpOnly and
+		// SameSite=Strict are unconditional.
+		//nolint:gosec // G124: Secure is conditional on TLS by necessity, see above
+		http.SetCookie(w, &http.Cookie{
+			Name:     credentialCookiePrefix + c.Name,
+			Value:    value,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+			Secure:   r.TLS != nil,
+			Expires:  time.Now().AddDate(0, 1, 0),
+		})
+	}
+
+	if len(missing) > 0 {
+		page := s.page(r, "", "")
+		page.Unlock = &web.Unlock{
+			Fields: credentialFields(needed),
+			Error:  "Every field is required.",
+		}
+		if err := s.tmpl.Render(w, http.StatusBadRequest, "unlock", page); err != nil {
+			s.log.Error("rendering unlock", "error", err)
+		}
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// credentialFields turns credential declarations into form fields.
+func credentialFields(creds []*config.Credential) []web.UnlockField {
+	out := make([]web.UnlockField, 0, len(creds))
+	for _, c := range creds {
+		label := c.Label
+		if label == "" {
+			label = c.Name
+		}
+		out = append(out, web.UnlockField{
+			Name:  c.Name,
+			Label: label,
+			Help:  c.Help,
+		})
+	}
+	return out
+}
+
+// handleForget clears stored credentials.
+//
+// Every escape hatch needs a way out, and a tool holding someone's upstream
+// token should be able to let go of it on request.
+func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
+	for _, c := range s.inputCredentials() {
+		//nolint:gosec // G124: an expiring cookie carries no value to protect
+		http.SetCookie(w, &http.Cookie{
+			Name:     credentialCookiePrefix + c.Name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+			MaxAge:   -1,
+		})
+	}
+	http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+}

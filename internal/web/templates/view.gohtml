@@ -1,0 +1,193 @@
+{{define "view"}}
+{{template "layout" .}}
+{{end}}
+
+{{/* ---------------------------------------------------------------------------
+     The single content block.
+
+     Go resolves block names across the whole template set, so there can be one
+     "main" rather than one per page. It branches on what the page carries,
+     which keeps every surface inside the same shell.
+     --------------------------------------------------------------------- */}}
+{{define "main"}}
+{{template "notice" .}}
+
+{{if .Message}}
+  {{template "message-body" .}}
+{{else}}
+  {{template "view-grid" .}}
+{{end}}
+{{end}}
+
+
+{{/* A view is a grid of widgets at author-declared coordinates, rendered with
+     CSS grid spans, which is the closest thing to what the config literally
+     says: from "A1" to "C3". */}}
+{{define "view-grid"}}
+{{if .Widgets}}
+  <div class="grid gap-4"
+       style="grid-template-columns: repeat({{.Grid.Scale}}, minmax(0, 1fr));
+              grid-auto-rows: minmax(3.5rem, auto);">
+    {{range .Widgets}}
+      <div style="grid-column: {{.Col}} / span {{.ColSpan}};
+                  grid-row: {{.Row}} / span {{.RowSpan}};"
+           class="min-w-0">
+        {{template "widget" .}}
+      </div>
+    {{end}}
+  </div>
+{{else}}
+  <div class="k-card k-empty">
+    {{icon "layout-dashboard" 20}}
+    <p>This view has no widgets yet.</p>
+    <p class="text-xs">Add a <span class="k-ident">[[widget]]</span> block to its config file.</p>
+  </div>
+{{end}}
+{{end}}
+
+
+{{define "message-body"}}
+{{with .Message}}
+<div class="k-card k-empty mx-auto max-w-md">
+  {{icon "circle-alert" 22}}
+  <p class="k-label">{{.Title}}</p>
+  {{if .Body}}<p>{{.Body}}</p>{{end}}
+  {{if .Hint}}<p class="text-xs">{{.Hint}}</p>{{end}}
+</div>
+{{end}}
+{{end}}
+
+
+{{define "widget"}}
+{{if eq .Type "stat"}}
+  {{template "widget-stat" .}}
+{{else if eq .Type "table"}}
+  {{template "widget-table" .}}
+{{else if eq .Type "text"}}
+  {{template "widget-text" .}}
+{{else if eq .Type "badge"}}
+  {{template "widget-badge" .}}
+{{else if eq .Type "button"}}
+  {{template "widget-button" .}}
+{{else}}
+  {{template "widget-unknown" .}}
+{{end}}
+{{end}}
+
+
+{{define "widget-stat"}}
+<div class="k-card flex h-full flex-col justify-center gap-1 px-4 py-3">
+  {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
+  {{if .Value}}
+    <div class="k-stat-value k-truncate">{{.Value}}</div>
+  {{else}}
+    <div class="k-stat-value text-muted-foreground">&mdash;</div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{define "widget-table"}}
+<div class="k-card flex h-full min-h-0 flex-col overflow-hidden">
+  {{if .Label}}
+    <div class="flex-none border-b border-border px-4 py-2">
+      <span class="k-label k-truncate">{{.Label}}</span>
+    </div>
+  {{end}}
+
+  {{if .Rows}}
+    <div class="min-h-0 flex-1 overflow-auto">
+      <table class="k-table">
+        <thead>
+          <tr>
+            {{range .Columns}}<th scope="col" class="whitespace-nowrap">{{.Label}}</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Rows}}
+            <tr>
+              {{range .Cells}}
+                <td class="max-w-[24ch]">
+                  {{if eq .Kind "badge"}}
+                    <span class="k-badge {{.BadgeClass}}">{{.Text}}</span>
+                  {{else if eq .Kind "button"}}
+                    {{template "row-button" .}}
+                  {{else if .Mono}}
+                    <span class="k-ident">{{.Text}}</span>
+                  {{else}}
+                    <span class="k-truncate block">{{.Text}}</span>
+                  {{end}}
+                </td>
+              {{end}}
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  {{else}}
+    {{/* An empty table says why. A blank rectangle is indistinguishable from a
+         load that failed. */}}
+    <div class="k-empty flex-1">
+      {{icon "info" 18}}
+      <p>{{if .Empty}}{{.Empty}}{{else}}Nothing to show.{{end}}</p>
+    </div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{/* A row button names the row it acts on, so during an incident it is obvious
+     which guest is about to be restarted. */}}
+{{define "row-button"}}
+<button type="button"
+        class="k-btn k-btn-sm {{if .Destructive}}k-btn-destructive{{else}}k-btn-quiet{{end}}"
+        {{if .Disabled}}disabled{{end}}
+        {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}
+        {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}
+        {{if .Href}}onclick="window.location='{{.Href}}'"{{end}}
+        aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
+  {{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
+  <span>{{.Text}}</span>
+</button>
+{{end}}
+
+
+{{define "widget-text"}}
+<div class="k-card h-full px-4 py-3">
+  {{if .Label}}<div class="k-stat-label mb-1">{{.Label}}</div>{{end}}
+  <div class="text-sm leading-normal">{{.Value}}</div>
+</div>
+{{end}}
+
+
+{{define "widget-badge"}}
+<div class="k-card flex h-full items-center gap-2 px-4 py-3">
+  {{if .Label}}<span class="k-stat-label">{{.Label}}</span>{{end}}
+  <span class="k-badge {{.BadgeClass}}">{{.Value}}</span>
+</div>
+{{end}}
+
+
+{{define "widget-button"}}
+<div class="flex h-full items-center">
+  <button type="button"
+          class="k-btn {{if .Destructive}}k-btn-destructive{{else}}k-btn-primary{{end}} w-full"
+          {{if .Disabled}}disabled{{end}}
+          {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}
+          {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}
+          {{if .Href}}onclick="window.location='{{.Href}}'"{{end}}>
+    {{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
+    <span class="k-truncate">{{.Label}}</span>
+  </button>
+</div>
+{{end}}
+
+
+{{/* A widget type klyft does not know still occupies its cells, so the rest of
+     the grid keeps its shape while the author fixes the config. */}}
+{{define "widget-unknown"}}
+<div class="k-card k-empty h-full border-dashed">
+  {{icon "triangle-alert" 18}}
+  <p>Unknown widget type <span class="k-ident">{{.Type}}</span></p>
+</div>
+{{end}}

@@ -27,17 +27,22 @@ to = "L12"
 source = "{{ guests }}"
 empty = "No guests yet."
 
+  # mono is declared, not inferred: these are values you compare character by
+  # character, and klyft cannot tell that by looking at them.
   [[widget.column]]
   label = "Name"
   value = "{{ name }}"
+  mono = true
 
   [[widget.column]]
   label = "VMID"
   value = "{{ vmid }}"
+  mono = true
 
   [[widget.column]]
   label = "Node"
   value = "{{ node }}"
+  mono = true
 
   [[widget.column]]
   label = "Status"

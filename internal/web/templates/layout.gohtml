@@ -1,0 +1,161 @@
+{{define "layout"}}<!doctype html>
+{{/* The server sets a theme class only when it actually knows, from a cookie.
+     Otherwise it says nothing and the script below decides. Two things both
+     claiming authority is how you get a server-rendered dark page that flips
+     to light a millisecond later. */}}
+<html lang="en"{{if .Theme}} class="{{.Theme}}" data-theme-known="1"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}{{if .Title}} · {{end}}{{.SiteTitle}}</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script src="{{asset "htmx.min.js"}}" defer></script>
+{{/* Runs before first paint so a dark-mode user never sees a white flash.
+     Inline because an external file would arrive too late. */}}
+<script>
+(function () {
+  var el = document.documentElement;
+  if (el.dataset.themeKnown === "1") return;
+  try {
+    var saved = localStorage.getItem("klyft-theme");
+    var dark = saved ? saved === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    el.classList.toggle("dark", dark);
+  } catch (e) {
+    /* private mode blocks localStorage; the media query alone still works */
+    el.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+})();
+</script>
+</head>
+{{/* h-screen with overflow-hidden, not min-h-screen: the shell is exactly the
+     viewport and the regions inside it scroll. Letting the shell grow instead
+     pushes the run panel below the fold and stops the sidebar resolving its
+     own height, so the theme toggle disappears. */}}
+<body class="h-screen overflow-hidden">
+
+<div class="flex h-full flex-col">
+  <div class="flex min-h-0 flex-1">
+    {{template "sidebar" .}}
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      {{template "topbar" .}}
+
+      <main id="content" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
+        {{block "main" .}}{{end}}
+      </main>
+    </div>
+  </div>
+
+  {{template "runpanel" .}}
+</div>
+
+</body>
+</html>{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     Sidebar. A drawer below the breakpoint, permanent above.
+
+     Labels are always shown rather than collapsing to icons: entries are
+     config-authored with arbitrary icon names, so the label is the only
+     reliable signal of where a link goes.
+     --------------------------------------------------------------------- */}}
+{{define "sidebar"}}
+<aside id="sidebar"
+       class="fixed inset-y-0 left-0 z-30 w-60 -translate-x-full border-r border-border
+              bg-card transition-transform duration-200 md:static md:translate-x-0
+              md:transition-none"
+       data-drawer>
+  <div class="flex h-full flex-col">
+
+    <div class="flex h-14 items-center gap-2 border-b border-border px-4">
+      <span class="text-primary">{{icon "layout-dashboard" 18}}</span>
+      <span class="k-truncate font-semibold tracking-tight">{{.SiteTitle}}</span>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto p-2" aria-label="Main">
+      {{range .Sidebar}}
+        {{if .Divider}}
+          <div class="k-nav-divider" role="separator"></div>
+        {{else}}
+          <a href="{{.Href}}"
+             class="k-nav-item {{if .Active}}k-nav-item-active{{end}}"
+             {{if .Active}}aria-current="page"{{end}}>
+            <span class="flex-none">{{icon .Icon 16}}</span>
+            <span class="k-truncate">{{.Name}}</span>
+          </a>
+        {{end}}
+      {{else}}
+        <p class="k-help px-3 py-2">No sidebar entries configured.</p>
+      {{end}}
+    </nav>
+
+    <div class="border-t border-border p-2">
+      <button type="button" class="k-nav-item w-full" data-theme-toggle>
+        <span class="flex-none dark:hidden">{{icon "moon" 16}}</span>
+        <span class="hidden flex-none dark:inline">{{icon "sun" 16}}</span>
+        <span data-theme-label>Theme</span>
+      </button>
+    </div>
+
+  </div>
+</aside>
+
+{{/* Scrim, so tapping outside the drawer closes it. Inert above the
+     breakpoint where the sidebar is permanent. */}}
+<div class="fixed inset-0 z-20 hidden bg-black/40 md:!hidden" data-drawer-scrim></div>
+{{end}}
+
+
+{{define "topbar"}}
+<header class="flex h-14 flex-none items-center gap-3 border-b border-border px-4 md:px-6">
+  <button type="button"
+          class="k-btn k-btn-quiet k-btn-sm md:hidden"
+          aria-label="Open navigation"
+          data-drawer-open>
+    {{icon "menu" 16}}
+  </button>
+
+  <h1 class="k-truncate text-base font-medium">{{.Title}}</h1>
+
+  {{if .Refresh}}
+    <span class="k-help ml-auto flex items-center gap-1.5" title="Refreshes every {{.Refresh}}">
+      {{icon "refresh-cw" 13}}<span>{{.Refresh}}</span>
+    </span>
+  {{end}}
+</header>
+{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     Run panel. Collapsed to a status bar, expands on click, and expands itself
+     when something fails, which is what tells someone the upstream is down
+     rather than leaving them to hunt for it.
+     --------------------------------------------------------------------- */}}
+{{define "runpanel"}}
+<section id="runs"
+         class="flex-none border-t border-border bg-card"
+         aria-label="Recent runs"
+         data-runpanel>
+  <button type="button"
+          class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted md:px-6"
+          aria-expanded="false"
+          aria-controls="runs-body"
+          data-runpanel-toggle>
+    <span class="flex-none text-muted-foreground transition-transform" data-runpanel-chevron>
+      {{icon "chevron-right" 14}}
+    </span>
+    <span class="font-medium">Runs</span>
+    <span class="k-help" data-runpanel-count>none yet</span>
+  </button>
+
+  <div id="runs-body" class="hidden max-h-64 overflow-y-auto border-t border-border" data-runpanel-body>
+    <div class="k-empty" data-runpanel-empty>
+      {{icon "info" 18}}
+      <p>Nothing has run from this browser yet.</p>
+    </div>
+    <ul class="divide-y divide-border" data-runpanel-list></ul>
+  </div>
+</section>
+{{end}}

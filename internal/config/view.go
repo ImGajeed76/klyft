@@ -69,6 +69,14 @@ type Column struct {
 	// Value is evaluated per row, with the row's fields in scope.
 	Value Expr `toml:"value"`
 
+	// Mono sets the column in tabular monospace, for values people compare
+	// character by character: ids, hostnames, hashes.
+	//
+	// Declared rather than guessed. klyft cannot tell an identifier from a word
+	// by looking at it, and a heuristic that sets one column monospace and the
+	// next proportional looks like a bug even when both are identifiers.
+	Mono bool `toml:"mono"`
+
 	// Action makes this column a button. A column renders as a badge by setting
 	// Type, not by a separate flag, so there is one spelling per decision.
 	Action

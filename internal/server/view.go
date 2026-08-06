@@ -14,7 +14,7 @@ import (
 func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	view, ok := s.cfg.View[id]
+	view, ok := s.conf().View[id]
 	if !ok {
 		s.renderMessage(w, r, http.StatusNotFound, "No such view",
 			"There is no view called "+id+".",
@@ -70,7 +70,7 @@ func (s *Server) runViewChain(
 	scope := eval.Scope{}
 	var failures []string
 
-	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 
 	for _, ref := range view.Blocks {
 		if ref.Kind != config.BlockRequest || ref.Index >= len(view.Request) {
@@ -78,7 +78,7 @@ func (s *Server) runViewChain(
 		}
 		call := &view.Request[ref.Index]
 
-		target, ok := s.cfg.Request[call.Use]
+		target, ok := s.conf().Request[call.Use]
 		if !ok {
 			continue
 		}
@@ -101,11 +101,11 @@ func (s *Server) runViewChain(
 	return scope, failures
 }
 
-func (s *Server) lookupRequest(id string) *config.Request { return s.cfg.Request[id] }
+func (s *Server) lookupRequest(id string) *config.Request { return s.conf().Request[id] }
 
 // executorFor builds an executor for one visitor's credentials.
 func (s *Server) executorFor(creds map[string]string) *run.Executor {
-	return run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+	return run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 }
 
 // ctx bounds work that is not tied to an inbound request.
@@ -125,7 +125,7 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 		}
 		w := &view.Widget[ref.Index]
 
-		visible, err := s.cache.EvalBool(string(w.Visible), scope)
+		visible, err := s.exprCache().EvalBool(string(w.Visible), scope)
 		if err != nil {
 			s.log.Warn("widget visible", "view", view.ID, "error", err)
 		}
@@ -159,7 +159,7 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	if w.Type == config.WidgetBadge {
 		out.BadgeClass = web.BadgeClassFor(out.Value)
 	}
-	if disabled, err := s.cache.EvalBool(string(w.Disabled), scope); err == nil {
+	if disabled, err := s.exprCache().EvalBool(string(w.Disabled), scope); err == nil {
 		out.Disabled = disabled
 	}
 
@@ -199,7 +199,7 @@ func (s *Server) buildTable(
 		columns = append(columns, web.ColumnView{Label: c.Label})
 	}
 
-	source, err := s.cache.Eval(string(w.Source), scope)
+	source, err := s.exprCache().Eval(string(w.Source), scope)
 	if err != nil {
 		s.log.Warn("table source", "view", view.ID, "error", err)
 		return columns, nil
@@ -272,7 +272,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 		// An unset type is the common case and means text.
 	}
 
-	if disabled, err := s.cache.EvalBool(string(c.Disabled), rowScope); err == nil {
+	if disabled, err := s.exprCache().EvalBool(string(c.Disabled), rowScope); err == nil {
 		cell.Disabled = disabled
 	}
 	cell.Mono = c.Mono
@@ -301,7 +301,7 @@ func (s *Server) render(src string, scope eval.Scope) string {
 	if src == "" {
 		return ""
 	}
-	out, err := s.cache.EvalString(src, scope)
+	out, err := s.exprCache().EvalString(src, scope)
 	if err != nil {
 		s.log.Warn("evaluating expression", "expr", src, "error", err)
 		return ""

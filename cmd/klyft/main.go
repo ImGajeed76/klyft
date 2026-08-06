@@ -2,21 +2,26 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/cli"
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/server"
+	"github.com/ImGajeed76/klyft/internal/service"
 )
 
 // DefaultConfigDir is where klyft looks when nothing says otherwise.
@@ -247,6 +252,7 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 
 	srv, err := server.New(server.Options{
 		Config:     cfg,
+		Root:       root,
 		Logger:     slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})),
 		Debug:      debug,
 		AllowWrite: allowWrite,
@@ -255,6 +261,27 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 		r.Errorf("%v", err)
 		return 1
 	}
+
+	// SIGHUP reloads. The systemd unit's ExecReload sends exactly this, so
+	// `klyft apply` and `systemctl reload klyft` are the same operation rather
+	// than two that might diverge.
+	//
+	// A failed reload is logged and the running config is kept. The server was
+	// working a moment ago; a signal is not a reason to stop.
+	if path := service.WritePIDFile(); path != "" {
+		//nolint:errcheck // best-effort cleanup on the way out; a stale pid file is harmless
+		defer os.Remove(path)
+	}
+
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for range hup {
+			if err := srv.Reload(); err != nil {
+				continue
+			}
+		}
+	}()
 
 	port := cfg.Global.PortOrDefault()
 	if debug {
@@ -283,28 +310,116 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	return 0
 }
 
+// cmdApply validates a config and then asks the running server to reload it.
+//
+// Validating first is the whole point: a reload that lands a broken config is
+// worse than one that never happens, because the server was working a moment
+// ago and now is not.
 func cmdApply(args []string) int {
 	fs, dir := configFlags("apply")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+
 	r := cli.NewStdoutReporter()
-	r.Header("apply", resolveDir(*dir))
-	r.Errorf("not implemented yet")
-	return 1
+	root := resolveDir(*dir)
+	r.Header("apply", root)
+
+	cfg, diags, err := config.Load(root)
+	if err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+	diags = append(diags, config.Validate(cfg)...)
+
+	if diags.HasErrors() {
+		r.Diagnostics(diags)
+		r.Summary(len(loadedFiles(cfg))+1, diags)
+		r.Line("Not applying: the running config is untouched.")
+		r.Blank()
+		return 1
+	}
+	if _, warns := diags.Counts(); warns > 0 {
+		r.Diagnostics(diags)
+	}
+
+	// A short bound: reloading is a signal, not work. If systemctl has not
+	// answered in ten seconds something is wrong with systemd, not with klyft.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := service.Reload(ctx); err != nil {
+		r.Errorf("%v", err)
+		if errors.Is(err, service.ErrNotRunning) {
+			r.Line("The config is valid. Start klyft and it will be picked up.")
+			r.Blank()
+		}
+		return 1
+	}
+
+	r.Line("config reloaded")
+	r.Blank()
+	return 0
 }
 
+// cmdInstall writes the systemd unit and puts the binary where it belongs.
 func cmdInstall(args []string) int {
 	fs, dir := configFlags("install")
 	andStart := fs.Bool("and-start", false, "start the service after installing")
+	dryRun := fs.Bool("dry-run", false, "print what would happen and stop")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	_ = andStart
+
 	r := cli.NewStdoutReporter()
-	r.Header("install", resolveDir(*dir))
-	r.Errorf("not implemented yet")
-	return 1
+	root := resolveDir(*dir)
+	r.Banner()
+	r.Header("install", root)
+
+	plan, err := service.Plan(root)
+	if err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+
+	for _, step := range plan.Steps {
+		r.Line("· " + step)
+	}
+	r.Blank()
+
+	if *dryRun {
+		r.Line("dry run: nothing was changed")
+		r.Blank()
+		return 0
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	if err := service.Install(ctx, plan); err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+	r.Line("installed " + service.UnitPath)
+
+	if !*andStart {
+		// Printing the commands rather than running them: starting a service is
+		// the operator's call, and a tool that starts things unasked is a tool
+		// people stop trusting with sudo.
+		r.Blank()
+		r.Line("To start it:")
+		r.Line("  systemctl enable --now klyft")
+		r.Blank()
+		return 0
+	}
+
+	if err := service.Start(ctx); err != nil {
+		r.Errorf("%v", err)
+		return 1
+	}
+	r.Line("started")
+	r.Blank()
+	return 0
 }
 
 func cmdDebug(args []string) int {

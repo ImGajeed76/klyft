@@ -137,7 +137,7 @@ func (s *RunStore) sweepLocked() {
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("request")
 
-	target, ok := s.cfg.Request[name]
+	target, ok := s.conf().Request[name]
 	if !ok {
 		http.Error(w, "no such request", http.StatusNotFound)
 		return
@@ -170,7 +170,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
 		defer cancel()
 
-		exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+		exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 		res := exec.Do(ctx, target, nil, scope)
 		s.runs.Finish(id, res)
 

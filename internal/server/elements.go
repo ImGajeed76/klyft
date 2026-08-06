@@ -71,7 +71,7 @@ func (s *Server) buildElements(
 // runFormRequest executes one request block inside a form, merging its outputs
 // into the scope the blocks below will see.
 func (s *Server) runFormRequest(exec *run.Executor, call *config.UseRef, local eval.Scope) {
-	target, ok := s.cfg.Request[call.Use]
+	target, ok := s.conf().Request[call.Use]
 	// Only reads happen while a form is being drawn. A form is re-rendered on
 	// every keystroke, so anything with a side effect here would fire dozens of
 	// times.
@@ -112,7 +112,7 @@ func (s *Server) buildElement(
 	e *config.Element, values map[string]string, scope eval.Scope,
 ) (web.ElementView, bool) {
 	if !e.Visible.IsZero() {
-		visible, err := s.cache.EvalBool(string(e.Visible), scope)
+		visible, err := s.exprCache().EvalBool(string(e.Visible), scope)
 		if err != nil {
 			s.log.Warn("element visible", "element", e.Name, "error", err)
 		}
@@ -130,7 +130,7 @@ func (s *Server) buildElement(
 		Text:        s.text(e.Text, scope),
 	}
 
-	if disabled, err := s.cache.EvalBool(string(e.Disabled), scope); err == nil {
+	if disabled, err := s.exprCache().EvalBool(string(e.Disabled), scope); err == nil {
 		view.Disabled = disabled
 	}
 
@@ -156,7 +156,7 @@ func (s *Server) buildElement(
 // and the visible label, or an object whose fields the config names. klyft does
 // not guess which field is which, because it cannot.
 func (s *Server) buildOptions(e *config.Element, selected string, scope eval.Scope) []web.OptionView {
-	raw, err := s.cache.Eval(string(e.Options), scope)
+	raw, err := s.exprCache().Eval(string(e.Options), scope)
 	if err != nil {
 		s.log.Warn("element options", "element", e.Name, "error", err)
 		return nil
@@ -215,7 +215,7 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 		if rule.Check.IsZero() || view.Value == "" {
 			continue
 		}
-		ok, err := s.cache.EvalBool(string(rule.Check), scope)
+		ok, err := s.exprCache().EvalBool(string(rule.Check), scope)
 		if err != nil {
 			s.log.Warn("element check", "element", e.Name, "error", err)
 			continue

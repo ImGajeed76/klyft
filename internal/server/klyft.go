@@ -24,7 +24,7 @@ const stepField = "_step"
 func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	k, ok := s.cfg.Klyft[id]
+	k, ok := s.conf().Klyft[id]
 	if !ok {
 		s.renderMessage(w, r, http.StatusNotFound, "No such klyft",
 			"There is no klyft called "+id+".",
@@ -155,7 +155,7 @@ func (s *Server) klyftSteps(k *config.Klyft) []klyftStep {
 	for i := range k.Step {
 		out = append(out, klyftStep{
 			title: stepTitle(&k.Step[i], i),
-			form:  s.cfg.Form[k.Step[i].Form],
+			form:  s.conf().Form[k.Step[i].Form],
 		})
 	}
 	if k.ShowsReview() || len(out) == 0 {
@@ -187,7 +187,7 @@ func (s *Server) runKlyftPrefix(
 	ctx context.Context, k *config.Klyft, values map[string]string, step int, creds map[string]string,
 ) eval.Scope {
 	scope := scopeFromValues(values)
-	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 
 	seen := 0
 	for _, ref := range k.Blocks {
@@ -203,7 +203,7 @@ func (s *Server) runKlyftPrefix(
 		}
 		call := &k.Request[ref.Index]
 
-		target, ok := s.cfg.Request[call.Use]
+		target, ok := s.conf().Request[call.Use]
 		if !ok || !target.IsSafe() {
 			continue
 		}
@@ -254,7 +254,7 @@ func (s *Server) reviewItems(k *config.Klyft, values map[string]string) []web.Re
 	var out []web.ReviewItem
 
 	for i := range k.Step {
-		form, ok := s.cfg.Form[k.Step[i].Form]
+		form, ok := s.conf().Form[k.Step[i].Form]
 		if !ok {
 			continue
 		}
@@ -288,7 +288,7 @@ func (s *Server) reviewItems(k *config.Klyft, values map[string]string) []web.Re
 func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	k, ok := s.cfg.Klyft[id]
+	k, ok := s.conf().Klyft[id]
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -333,7 +333,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 
 // handleKlyftRun renders a run in progress, polled by the page it replaced.
 func (s *Server) handleKlyftRun(w http.ResponseWriter, r *http.Request) {
-	k, ok := s.cfg.Klyft[r.PathValue("id")]
+	k, ok := s.conf().Klyft[r.PathValue("id")]
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -407,7 +407,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 	defer cancel()
 
 	scope := scopeFromValues(values)
-	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 
 	// Requests declared before the steps produce values submit needs, such as
 	// the next free id, so the prefix runs again here rather than trusting what
@@ -417,7 +417,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 			continue
 		}
 		call := &k.Request[ref.Index]
-		target, ok := s.cfg.Request[call.Use]
+		target, ok := s.conf().Request[call.Use]
 		if !ok || !target.IsSafe() {
 			continue
 		}
@@ -433,7 +433,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 	for i := range k.Submit {
 		call := &k.Submit[i]
 
-		target, ok := s.cfg.Request[call.Use]
+		target, ok := s.conf().Request[call.Use]
 		if !ok {
 			continue
 		}

@@ -21,6 +21,9 @@ type Options struct {
 	Config *config.Config
 	Logger *slog.Logger
 
+	// Root is the config directory, so a reload can re-read it.
+	Root string
+
 	// Debug turns on the grid overlay and refuses write requests, so a config
 	// author can work against a real upstream without changing it.
 	Debug bool
@@ -30,14 +33,23 @@ type Options struct {
 
 // Server is klyft's HTTP interface.
 type Server struct {
-	cfg    *config.Config
+	live   live
+	root   string
 	log    *slog.Logger
 	tmpl   *web.Templates
-	cache  *eval.Cache
 	runs   *RunStore
 	opts   Options
 	router *http.ServeMux
 }
+
+// conf and exprCache read the configuration in force.
+//
+// Accessors rather than fields, so a reload can replace the whole thing without
+// every handler having to know that it can change. A handler that reads conf()
+// once and uses it throughout sees a consistent config even if a reload lands
+// mid-request.
+func (s *Server) conf() *config.Config   { return s.live.Config() }
+func (s *Server) exprCache() *eval.Cache { return s.live.Cache() }
 
 // New builds a server over a loaded config.
 func New(opts Options) (*Server, error) {
@@ -47,14 +59,14 @@ func New(opts Options) (*Server, error) {
 	}
 
 	s := &Server{
-		cfg:    opts.Config,
+		root:   opts.Root,
 		log:    log,
 		tmpl:   web.NewTemplates(),
-		cache:  eval.NewCache(),
 		runs:   NewRunStore(),
 		opts:   opts,
 		router: http.NewServeMux(),
 	}
+	s.live.Swap(opts.Config)
 
 	// Parsing at startup rather than on the first request that happens to hit a
 	// broken template.
@@ -99,7 +111,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, entry := range s.cfg.Global.Sidebar {
+	for _, entry := range s.conf().Global.Sidebar {
 		switch {
 		case entry.Divider:
 			continue
@@ -119,10 +131,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 // sidebarFor builds the navigation, marking the current location.
 func (s *Server) sidebarFor(current string) []web.NavEntry {
-	out := make([]web.NavEntry, 0, len(s.cfg.Global.Sidebar))
+	out := make([]web.NavEntry, 0, len(s.conf().Global.Sidebar))
 
-	for i := range s.cfg.Global.Sidebar {
-		e := &s.cfg.Global.Sidebar[i]
+	for i := range s.conf().Global.Sidebar {
+		e := &s.conf().Global.Sidebar[i]
 		if e.Divider {
 			out = append(out, web.NavEntry{Divider: true})
 			continue
@@ -144,7 +156,7 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 // page builds the shell every surface shares.
 func (s *Server) page(r *http.Request, title, current string) web.Page {
 	return web.Page{
-		SiteTitle: s.cfg.Global.TitleOrDefault(),
+		SiteTitle: s.conf().Global.TitleOrDefault(),
 		Title:     title,
 		Theme:     themeFromCookie(r),
 		Sidebar:   s.sidebarFor(current),

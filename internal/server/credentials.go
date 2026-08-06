@@ -25,10 +25,10 @@ const (
 // read; klyft attaches them server-side. Environment credentials never leave
 // the process at all.
 func (s *Server) credentials(r *http.Request) map[string]string {
-	out := make(map[string]string, len(s.cfg.Global.Credential))
+	out := make(map[string]string, len(s.conf().Global.Credential))
 
-	for i := range s.cfg.Global.Credential {
-		c := &s.cfg.Global.Credential[i]
+	for i := range s.conf().Global.Credential {
+		c := &s.conf().Global.Credential[i]
 
 		if c.Env != "" {
 			if v, ok := os.LookupEnv(c.Env); ok {
@@ -49,9 +49,9 @@ func (s *Server) credentials(r *http.Request) map[string]string {
 // inputCredentials returns the credentials a visitor must supply themselves.
 func (s *Server) inputCredentials() []*config.Credential {
 	var out []*config.Credential
-	for i := range s.cfg.Global.Credential {
-		if s.cfg.Global.Credential[i].Input {
-			out = append(out, &s.cfg.Global.Credential[i])
+	for i := range s.conf().Global.Credential {
+		if s.conf().Global.Credential[i].Input {
+			out = append(out, &s.conf().Global.Credential[i])
 		}
 	}
 	return out

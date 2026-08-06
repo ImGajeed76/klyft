@@ -308,3 +308,81 @@ func TestSourceIsPreserved(t *testing.T) {
 		t.Errorf("Source: got %q, want %q", tmpl.Source(), src)
 	}
 }
+
+// The literal text is the config author's and the expression results are often
+// a visitor's, so only the latter are escaped, and by where they land.
+func TestEvalURLEscapesByPosition(t *testing.T) {
+	tests := []struct {
+		name  string
+		src   string
+		scope Scope
+		want  string
+	}{
+		{
+			name:  "a path segment keeps its slashes escaped",
+			src:   "/nodes/{{ node }}/status",
+			scope: Scope{"node": "a/b"},
+			want:  "/nodes/a%2Fb/status",
+		},
+		{
+			name:  "an expression cannot open a query",
+			src:   "/nodes/{{ node }}/status",
+			scope: Scope{"node": "a?force=1"},
+			want:  "/nodes/a%3Fforce=1/status",
+		},
+		{
+			name:  "after the author's question mark it is a query value",
+			src:   "/search?q={{ term }}",
+			scope: Scope{"term": "a&admin=1"},
+			want:  "/search?q=a%26admin%3D1",
+		},
+		{
+			name:  "an ordinary value is untouched",
+			src:   "/nodes/{{ node }}",
+			scope: Scope{"node": "panther"},
+			want:  "/nodes/panther",
+		},
+		{
+			name:  "a whole-URL expression is left alone",
+			src:   "{{ next }}",
+			scope: Scope{"next": "https://api.example/x?page=2"},
+			want:  "https://api.example/x?page=2",
+		},
+		{
+			name:  "a number renders without a decimal point",
+			src:   "/qemu/{{ id }}",
+			scope: Scope{"id": float64(9001)},
+			want:  "/qemu/9001",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpl, err := Compile(tt.src)
+			if err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			got, err := tmpl.EvalURL(tt.scope)
+			if err != nil {
+				t.Fatalf("EvalURL: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Escaping cannot help with a dot segment: %2E decodes back, and the server
+// resolves it into a different endpoint.
+func TestEvalURLRefusesADotSegment(t *testing.T) {
+	tmpl, err := Compile("/nodes/{{ node }}/status")
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	for _, v := range []string{"..", ".", ""} {
+		if got, err := tmpl.EvalURL(Scope{"node": v}); err == nil {
+			t.Errorf("node %q rendered %q, want a refusal", v, got)
+		}
+	}
+}

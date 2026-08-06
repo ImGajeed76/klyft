@@ -85,9 +85,9 @@ type Widget struct {
 	// getting a whole row is the readable outcome; a sliver is not.
 	Span int `toml:"span"`
 
-	// MaxHeight caps the widget and makes it scroll inside past that, as a CSS
-	// length. Omitted, the widget is as tall as its content and the page
-	// scrolls, which hides nothing.
+	// MaxHeight caps the widget as a CSS length, whatever its type. Omitted, the
+	// widget is as tall as its content and the page scrolls, which hides
+	// nothing. A table scrolls inside the cap; anything else is clipped by it.
 	MaxHeight string `toml:"max_height"`
 
 	Label string `toml:"label"`
@@ -113,13 +113,13 @@ type Widget struct {
 
 // Columns is how many columns a view is divided into.
 //
-// Fixed rather than configurable. Twelve divides cleanly by 2, 3, 4 and 6,
-// which covers every arrangement anyone has wanted, and a second number to
-// choose is a decision every config author would have to make before they could
-// place their first widget.
+// Fixed rather than configurable: twelve divides cleanly by 2, 3, 4 and 6.
 const Columns = 12
 
-// SpanOrDefault returns how many columns the widget takes, clamped to the grid.
+// SpanOrDefault returns the widget's span, or the full width when it is unset.
+//
+// An out-of-range span is rejected at load, so this only guards a Widget that
+// never went through validation.
 func (w *Widget) SpanOrDefault() int {
 	if w.Span <= 0 || w.Span > Columns {
 		return Columns

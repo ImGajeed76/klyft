@@ -8,14 +8,11 @@ import (
 
 // SpanClass is the Tailwind column span for a widget.
 //
-// A class rather than an inline style, because the responsive rule belongs with
-// it: below the medium breakpoint every widget is full width. A 3-of-12 widget
-// is a readable third of a desktop and an unreadable sliver of a phone, and
-// nothing about the config should have to say so twice.
+// A class rather than an inline style, so the breakpoint rule rides along:
+// below md every widget is full width, since 3-of-12 is a sliver on a phone.
 //
-// The classes are spelled out rather than built, because Tailwind scans source
-// for literals and a computed class name is a class that never reaches the
-// stylesheet.
+// Spelled out rather than built: Tailwind scans source for literals, so a
+// computed class name never reaches the stylesheet.
 func (w WidgetView) SpanClass() template.HTMLAttr {
 	classes := [...]string{
 		"md:col-span-1", "md:col-span-2", "md:col-span-3", "md:col-span-4",

@@ -501,9 +501,9 @@ func requestInputNames(r *Request) map[string]InputDecl { return r.Input }
 
 // widgetLabel names a widget in a diagnostic.
 //
-// Widgets have no coordinates to name them by, so the label the author wrote is
-// the only handle they have on it. Falling back to the type is better than an
-// index, which counts blocks a reader would have to count too.
+// A widget has no id, so the author's label is the only handle they have on it.
+// The type beats an index, which counts blocks the reader would have to count
+// too.
 func widgetLabel(w *Widget) string {
 	if w.Label != "" {
 		return fmt.Sprintf("%s %q", BlockWidget, w.Label)

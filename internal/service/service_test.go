@@ -8,16 +8,11 @@ import (
 	"testing"
 )
 
-// The unit is the one file klyft writes outside its own directory, it runs as
-// root to install, and nobody reads it again until something is wrong. Its
-// hardening is the whole reason a self-hoster should be willing to run this.
 func TestUnitIsHardened(t *testing.T) {
 	unit := Unit("/usr/local/bin/klyft", "/etc/klyft")
 
-	// Each of these is a way a compromised klyft could reach past its job.
-	// klyft reads config and talks to one HTTP upstream; nothing here should
-	// ever need relaxing, so a missing line is a regression rather than a
-	// preference.
+	// Asserted one by one so a dropped line is a regression rather than a
+	// preference someone relaxed on purpose.
 	for _, directive := range []string{
 		"NoNewPrivileges=yes",
 		"ProtectSystem=strict",
@@ -48,9 +43,6 @@ func TestUnitIsHardened(t *testing.T) {
 	}
 }
 
-// ExecReload and klyft apply must do the same thing. Two reload paths that
-// behave differently is how someone ends up convinced a config change did not
-// take, and apply's own path signals SIGHUP.
 func TestUnitReloadsWithSIGHUP(t *testing.T) {
 	unit := Unit("/usr/local/bin/klyft", "/etc/klyft")
 	if !strings.Contains(unit, "ExecReload=/bin/kill -HUP $MAINPID") {
@@ -74,9 +66,6 @@ func TestUnitPlacesItsArguments(t *testing.T) {
 	}
 }
 
-// PIDFiles is what lets klyft apply reload a server started by a normal user
-// without going through systemctl, which on a desktop means a polkit password
-// prompt to reload your own process.
 func TestPIDFilesPrefersTheSystemPath(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 
@@ -100,9 +89,6 @@ func TestPIDFilesWithoutARuntimeDir(t *testing.T) {
 	}
 }
 
-// A klyft that cannot write a pid file still serves; it just cannot be reloaded
-// by that route. So this must never fail loudly, and must report which path it
-// actually used.
 func TestWritePIDFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", dir)

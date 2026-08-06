@@ -4,7 +4,6 @@ refresh = "10s"
 [[request]]
 use = "list-guests"
 
-# Widgets flow in document order and wrap, so three spans of four fill one row.
 # All three read the list already fetched above rather than asking the upstream
 # anything more.
 [[widget]]

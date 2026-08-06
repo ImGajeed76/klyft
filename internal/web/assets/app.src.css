@@ -451,9 +451,8 @@
   }
 
   /* Stat ------------------------------------------------------------------- */
-  /* A stat scales with its width, which is the only dimension the config
-     controls: span sets the width and the height follows the content. Sizing
-     from height would be circular. */
+  /* container-type so the value can size from the card's own width. Sizing from
+     height would be circular: the font-size is what sets the height. */
   .k-stat {
     container-type: inline-size;
   }
@@ -684,8 +683,8 @@
   }
 
   /* Truncation ------------------------------------------------------------- */
-  /* Config authors write labels of unknown length. They truncate predictably
-     rather than wrapping and breaking a grid row's height. */
+  /* Config authors write labels of unknown length. Truncating stops one long
+     label growing the height of every widget sharing its row. */
   .k-truncate {
     overflow: hidden;
     text-overflow: ellipsis;

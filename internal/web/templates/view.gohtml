@@ -22,14 +22,15 @@
 {{end}}
 
 
-{{/* Widgets flow in document order and wrap when a row fills, which is the same
-     rule every other block in klyft follows. Nothing places a widget; a widget
-     only says how wide it is. */}}
 {{define "view-grid"}}
 {{if .Widgets}}
   <div class="grid grid-cols-12 gap-4">
+    {{/* max_height lands on the wrapper, so it means the same thing whatever
+         the widget is. Applying it per type would make a key that works on a
+         table and does nothing on a stat, with no error to say so. */}}
     {{range .Widgets}}
-      <div class="{{.SpanClass}} min-w-0">
+      <div class="{{.SpanClass}} min-w-0 {{if .MaxHeight}}overflow-hidden{{end}}"
+           {{if .MaxHeight}}style="max-height: {{.MaxHeight}};"{{end}}>
         {{template "widget" .}}
       </div>
     {{end}}
@@ -86,11 +87,7 @@
 
 
 {{define "widget-table"}}
-{{/* max_height is what turns a long table into a scroll box. Without one the
-     widget is as tall as its content and the page scrolls, which hides
-     nothing. */}}
-<div class="k-card flex h-full min-h-0 flex-col overflow-hidden"
-     {{if .MaxHeight}}style="max-height: {{.MaxHeight}};"{{end}}>
+<div class="k-card flex h-full min-h-0 flex-col overflow-hidden">
   {{if .Label}}
     <div class="flex-none border-b border-border px-4 py-2">
       <span class="k-label k-truncate">{{.Label}}</span>

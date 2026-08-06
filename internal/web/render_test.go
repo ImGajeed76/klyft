@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// samplePage is a realistic view: two stats, a table with a badge column and a
-// row button, on a 12-column grid. Used both to assert on the markup and, when
+// samplePage is a realistic view: two stats and a table with a badge column and
+// a row button. Used both to assert on the markup and, when
 // KLYFT_WRITE_PREVIEW is set, to write a file that can be opened in a browser.
 func samplePage() Page {
 	return Page{
@@ -362,8 +362,7 @@ func TestWritePreview(t *testing.T) {
 // This is a whole class of bug and it is invisible without a check like this.
 // The escaper does not error, does not log and does not fail the render: it
 // quietly substitutes the marker, the browser discards the declaration, and the
-// page looks subtly wrong for as long as nobody happens to notice. It went
-// unspotted here through the whole life of a feature.
+// page looks subtly wrong for as long as nobody happens to notice.
 //
 // Rendering rather than inspecting, because the trigger is the context a value
 // lands in, not the value. The same string is fine in text and rejected inside

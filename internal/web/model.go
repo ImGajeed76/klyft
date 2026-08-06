@@ -81,8 +81,6 @@ type KlyftView struct {
 	IsReview bool
 	// CanSubmit is false while a required value is still missing.
 	CanSubmit bool
-
-	Error string
 }
 
 // RunStepView is one request within a running submit.

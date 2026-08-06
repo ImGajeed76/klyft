@@ -10,6 +10,7 @@ import (
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/run"
+	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // runTTL is how long a finished run stays fetchable after nobody collects it.
@@ -30,11 +31,11 @@ type Run struct {
 	Status   int
 	Polls    int
 
-	// Steps is what the chain has done so far, appended as it goes.
+	// Steps is the whole plan, each entry filled in as its request runs.
 	//
-	// A submit is several requests, and "running" on its own tells someone
-	// nothing about where it has got to. Recording each one is what lets the
-	// screen say the clone finished and the start is still waiting.
+	// A submit is several requests, and one outcome for the lot tells someone
+	// nothing about where it has got to. Recording each is what lets the screen
+	// say the clone finished and the start is still waiting.
 	Steps []RunStep
 }
 
@@ -66,15 +67,82 @@ func NewRunStore() *RunStore {
 }
 
 // Start records a run beginning and returns it.
-func (s *RunStore) Start(id, request string) *Run {
+//
+// plan names the requests this run intends to make, in order, so the whole
+// shape is visible from the first moment. Showing only what has finished makes
+// a three-request flow look like a one-request flow that keeps growing.
+func (s *RunStore) Start(id, request string, plan []string) *Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.sweepLocked()
 
-	r := &Run{ID: id, Request: request, Started: time.Now(), Outcome: "running"}
+	r := &Run{ID: id, Request: request, Started: time.Now(), Outcome: web.OutcomeRunning}
+	for _, name := range plan {
+		r.Steps = append(r.Steps, RunStep{Request: name, Outcome: web.OutcomePending})
+	}
 	s.runs[id] = r
 	return r
+}
+
+// StepStarted marks the first pending step for request as running.
+func (s *RunStore) StepStarted(id, request string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	for i := range r.Steps {
+		if r.Steps[i].Request == request && r.Steps[i].Outcome == web.OutcomePending {
+			r.Steps[i].Outcome = web.OutcomeRunning
+			return
+		}
+	}
+}
+
+// StepFinished records how a step ended.
+//
+// Fills the matching planned entry so rows never reorder under a reader
+// watching them; a step with no entry in the plan is appended.
+func (s *RunStore) StepFinished(id string, step RunStep) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	for i := range r.Steps {
+		if r.Steps[i].Request == step.Request &&
+			(r.Steps[i].Outcome == web.OutcomePending || r.Steps[i].Outcome == web.OutcomeRunning) {
+			r.Steps[i] = step
+			return
+		}
+	}
+	r.Steps = append(r.Steps, step)
+}
+
+// DropPending removes steps that will never run, after the chain stopped early.
+//
+// Leaving them showing "pending" for ever would say the flow is still coming
+// back to them, which it is not.
+func (s *RunStore) DropPending(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	kept := r.Steps[:0]
+	for _, st := range r.Steps {
+		if st.Outcome != web.OutcomePending {
+			kept = append(kept, st)
+		}
+	}
+	r.Steps = kept
 }
 
 // Finish records how a run ended.
@@ -91,17 +159,6 @@ func (s *RunStore) Finish(id string, res *run.Result) {
 	r.Message = res.Message
 	r.Status = res.Status
 	r.Polls = res.Polls
-}
-
-// AddStep records one request within a run, as soon as it finishes, so a screen
-// watching the run can show progress rather than only the final answer.
-func (s *RunStore) AddStep(id string, step RunStep) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if r, ok := s.runs[id]; ok {
-		r.Steps = append(r.Steps, step)
-	}
 }
 
 // Get returns a run by id.
@@ -161,7 +218,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 
 	scope := scopeFromQuery(r.URL.Query())
 	creds := s.credentials(r)
-	s.runs.Start(id, name)
+	s.runs.Start(id, name, nil)
 
 	// Detached from the request context on purpose: the run outlives the HTTP
 	// call that started it, and cancelling because the browser moved on would
@@ -187,6 +244,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 const (
 	fieldID      = "id"
 	fieldRequest = "request"
+	fieldBadge   = "badge"
 )
 
 // writeRunStarted answers a started run.
@@ -212,10 +270,16 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The badge class travels with the outcome. The run panel is the one place
+	// the browser builds DOM itself, and a second copy of this mapping in
+	// JavaScript is a copy that drifts: it already lacked "pending" and agreed
+	// with the server only by falling through to a default that happened to
+	// match.
 	body := map[string]any{
 		fieldID:      run.ID,
 		fieldRequest: run.Request,
 		"outcome":    run.Outcome,
+		fieldBadge:   web.BadgeClassForOutcome(run.Outcome),
 		"done":       run.Done(),
 		"started":    run.Started.UTC().Format(time.RFC3339),
 	}
@@ -234,6 +298,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			step := map[string]any{
 				fieldRequest: st.Request,
 				"outcome":    st.Outcome,
+				fieldBadge:   web.BadgeClassForOutcome(st.Outcome),
 			}
 			if st.Message != "" {
 				step["message"] = st.Message

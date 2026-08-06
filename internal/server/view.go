@@ -245,15 +245,15 @@ func (s *Server) buildCells(w *config.Widget, item any, index int, parent eval.S
 }
 
 func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[string]any) web.CellView {
-	cell := web.CellView{Kind: "text", Text: s.render(string(c.Value), rowScope)}
+	cell := web.CellView{Kind: string(config.WidgetText), Text: s.render(string(c.Value), rowScope)}
 
 	switch c.Type {
 	case config.WidgetBadge:
-		cell.Kind = "badge"
+		cell.Kind = string(config.WidgetBadge)
 		cell.BadgeClass = web.BadgeClassFor(cell.Text)
 
 	case config.WidgetButton:
-		cell.Kind = "button"
+		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
 		cell.Confirm = s.text(c.Confirm, rowScope)
 		cell.RowName = rowLabel(fields)

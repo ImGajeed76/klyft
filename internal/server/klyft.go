@@ -36,17 +36,28 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, step := s.formState(r)
-	s.renderKlyft(w, r, k, values, step, "")
+	values, from, to := s.formState(r)
+
+	// Going forward is the only direction that has to be earned. Back must
+	// always work, or a mistake three steps ago becomes a dead end.
+	if to > from {
+		if bad := s.firstIncompleteStep(r, k, values, from); bad.Step >= 0 {
+			s.renderKlyft(w, r, k, values, bad.Step, bad)
+			return
+		}
+	}
+	s.renderKlyft(w, r, k, values, to, noComplaint)
 }
 
 // formState reads what the browser has collected so far.
-func (s *Server) formState(r *http.Request) (map[string]string, int) {
-	values := make(map[string]string)
-	step := 0
+//
+// from is where the browser is, to is where Next or Back is asking to go. The
+// direction of travel is what lets a step be checked before it is left.
+func (s *Server) formState(r *http.Request) (values map[string]string, from, to int) {
+	values = make(map[string]string)
 
 	if err := r.ParseForm(); err != nil {
-		return values, step
+		return values, 0, 0
 	}
 	for name, posted := range r.Form {
 		if name == stepField || len(posted) == 0 {
@@ -58,15 +69,12 @@ func (s *Server) formState(r *http.Request) (map[string]string, int) {
 		// read as off.
 		values[name] = posted[len(posted)-1]
 	}
-	// The last _step, for the same reason as every other field. The form carries
-	// a hidden _step holding the current step, and Next and Back are submit
-	// buttons carrying the one they move to. The button is posted after the
-	// hidden input, so reading the first would pin every navigation to where
-	// you already are.
+	// The hidden input is posted before the button, so the first _step is where
+	// the browser is and the last is where it wants to go. On the very first GET
+	// there is neither, and both stay at zero.
 	if posted := r.Form[stepField]; len(posted) > 0 {
-		if n, err := strconv.Atoi(posted[len(posted)-1]); err == nil && n >= 0 {
-			step = n
-		}
+		from = atoiOr(posted[0], 0)
+		to = atoiOr(posted[len(posted)-1], from)
 	}
 	// A row button opening a klyft passes context in the query string.
 	for name := range r.URL.Query() {
@@ -74,13 +82,74 @@ func (s *Server) formState(r *http.Request) (map[string]string, int) {
 			values[name] = r.URL.Query().Get(name)
 		}
 	}
-	return values, step
+	return values, from, to
+}
+
+// complaint names one control that is not ready, and why.
+//
+// Carries the field name alongside the message, so the message lands on the
+// control rather than in a banner above it.
+type complaint struct {
+	Step  int
+	Field string
+	Why   string
+}
+
+// noComplaint is the nothing-is-wrong value. Step -1 rather than 0, because 0 is
+// a real step.
+var noComplaint = complaint{Step: -1}
+
+// firstIncompleteStep finds the earliest form step at or before limit that is
+// not ready to be left.
+//
+// htmx posts rather than submitting natively, and anything can post here, so
+// the browser's attributes are not a check. Re-running each step's prefix is
+// the cost of holding no server state; it is paid on Next and submit, not on
+// every keystroke.
+func (s *Server) firstIncompleteStep(
+	r *http.Request, k *config.Klyft, values map[string]string, limit int,
+) complaint {
+	steps := s.klyftSteps(k)
+	creds := s.credentials(r)
+
+	for i := 0; i <= limit && i < len(steps); i++ {
+		if steps[i].review {
+			continue
+		}
+		scope := s.runKlyftPrefix(r.Context(), k, values, i, creds)
+		for _, e := range s.buildElements(steps[i].form, values, scope, creds) {
+			if why := elementComplaint(&e); why != "" {
+				return complaint{Step: i, Field: e.Name, Why: why}
+			}
+		}
+	}
+	return noComplaint
+}
+
+// elementComplaint says what is wrong with one control, or nothing.
+//
+// The config author's own message is preferred over anything klyft could invent:
+// they know why the rule exists, and "1 to 8 cores" beats "invalid value".
+func elementComplaint(e *web.ElementView) string {
+	switch {
+	case e.Invalid && e.Message != "":
+		return e.Message
+	case e.Invalid:
+		return "Not valid."
+	case e.Required && e.Value == "":
+		label := e.Label
+		if label == "" {
+			label = e.Name
+		}
+		return label + " is required."
+	}
+	return ""
 }
 
 // renderKlyft draws one step of a klyft.
 func (s *Server) renderKlyft(
 	w http.ResponseWriter, r *http.Request,
-	k *config.Klyft, values map[string]string, step int, formErr string,
+	k *config.Klyft, values map[string]string, step int, bad complaint,
 ) {
 	steps := s.klyftSteps(k)
 	if step >= len(steps) {
@@ -97,7 +166,6 @@ func (s *Server) renderKlyft(
 		ID:        k.ID,
 		Title:     klyftTitle(k),
 		Current:   step,
-		Error:     formErr,
 		CanSubmit: true,
 	}
 	for i, st := range steps {
@@ -120,12 +188,22 @@ func (s *Server) renderKlyft(
 	} else {
 		view.Elements = s.buildElements(steps[step].form, values, scope, creds)
 		for i := range view.Elements {
-			view.Elements[i].SetPostTo("/klyfts/" + k.ID)
-			if view.Elements[i].Name != "" {
-				onScreen[view.Elements[i].Name] = true
+			e := &view.Elements[i]
+			e.SetPostTo("/klyfts/" + k.ID)
+			if e.Name != "" {
+				onScreen[e.Name] = true
 			}
-			if view.Elements[i].Required && view.Elements[i].Value == "" {
+			// The same predicate that gates Next, so a step cannot offer Submit
+			// while holding a value it would refuse to move past.
+			if elementComplaint(e) != "" {
 				view.CanSubmit = false
+			}
+			// An empty required field says nothing on its own, which is right
+			// when someone has only just arrived at the step. Once they have
+			// tried to leave it, silence is the wrong answer.
+			if bad.Field != "" && e.Name == bad.Field {
+				e.Invalid = true
+				e.Message = bad.Why
 			}
 		}
 	}
@@ -304,7 +382,15 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, _ := s.formState(r)
+	values, _, _ := s.formState(r)
+
+	// Every step, not just the last one. Reaching submit means passing each gate
+	// on the way, but nothing forces a caller to have walked the flow at all.
+	if bad := s.firstIncompleteStep(r, k, values, len(k.Step)); bad.Step >= 0 {
+		s.renderKlyft(w, r, k, values, bad.Step, bad)
+		return
+	}
+
 	runID, err := newRunID()
 	if err != nil {
 		http.Error(w, "could not start a run", http.StatusInternalServerError)
@@ -312,7 +398,11 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	creds := s.credentials(r)
-	s.runs.Start(runID, k.ID)
+	plan := make([]string, 0, len(k.Submit))
+	for i := range k.Submit {
+		plan = append(plan, k.Submit[i].Use)
+	}
+	s.runs.Start(runID, k.ID, plan)
 
 	// Detached from the request context: the flow outlives the click that
 	// started it, and abandoning it because the browser navigated away would
@@ -369,15 +459,6 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 				Polls:   st.Polls,
 				Elapsed: roundElapsed(st.Elapsed),
 				Badge:   web.BadgeClassForOutcome(st.Outcome),
-			})
-		}
-		// A step that has started but not reported yet is what makes the screen
-		// feel alive rather than stuck between requests.
-		if !rec.Done() && len(view.RunSteps) < len(k.Submit) {
-			view.RunSteps = append(view.RunSteps, web.RunStepView{
-				Request: k.Submit[len(view.RunSteps)].Use,
-				Outcome: "running",
-				Badge:   web.BadgeWarn,
 			})
 		}
 	}
@@ -437,10 +518,12 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 		if !ok {
 			continue
 		}
+		s.runs.StepStarted(runID, call.Use)
+
 		res := exec.Do(ctx, target, call.Input, scope)
 		last = res
 
-		s.runs.AddStep(runID, RunStep{
+		s.runs.StepFinished(runID, RunStep{
 			Request: call.Use,
 			Outcome: string(res.Outcome),
 			Message: res.Message,
@@ -463,5 +546,6 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 		}
 	}
 
+	s.runs.DropPending(runID)
 	s.runs.Finish(runID, last)
 }

@@ -16,7 +16,8 @@ Core ideas:
 - **Strict top to bottom.** Blocks execute in document order and only affect what comes after them. This makes the dependency graph a total order by construction, so there are no cycles, no fixpoint iteration, and one evaluation pass.
 - **State is the merge of block outputs.** Each block's output is stored against that block; state at block N is the merge of outputs 0 through N-1, later wins. Re-running a block replaces its output wholesale.
 - **Everything statically checkable.** The exact set of names in scope at any block is knowable without running anything, so `klyft verify` catches wiring mistakes before the browser does.
-- **Nothing implicit.** `visible` and `disabled` are expressions the config author writes. No helpful magic, ever. If behaviour is not in the file, it does not happen.
+- **Nothing implicit.** `visible` and `disabled` are expressions the config author writes. No helpful magic, ever. If behaviour is not in the file, it does not happen. This extends to values crossing a boundary: a form receives only what its step wires in `[step.input]`, never what an earlier step happened to collect, and a request receives only its declared inputs. An unwired name is undefined, not inherited. Loading rejects a step that leaves one unwired, so a unit is portable: its `[input]` block is the complete list of what it needs.
+- **klyft has no opinions about your API.** It does not guess that a button is a reboot, that a field is a hostname, or that a request is destructive. Anything klyft would have to *define the meaning of* belongs in the config: an icon, a button `style`, a validation `pattern`. If you find yourself picking a default that only makes sense for Proxmox, that is the bug.
 
 Design goals:
 
@@ -31,7 +32,7 @@ Stack & conventions:
 - **Language:** Go (1.26+). Single static binary, no cgo, nothing to install on the server.
 - **Frontend:** server-rendered HTML with `html/template`. All evaluation happens server-side; the browser posts changes and swaps in returned markup.
 - **Styling:** Tailwind CSS, built with the standalone Tailwind CLI. No Node toolchain in the build.
-- **Components:** none. Hand-written templates; there is no component library.
+- **Components:** none installed, but the design system is [shadcn-svelte](https://github.com/huntabyte/shadcn-svelte) reimplemented. Tokens use their names and their literal values (`--background`, `--card`, `--primary`, `--ring`, `--sidebar-*`), so a theme built in their picker renders here unchanged and a `[theme]` block can name any of their palettes. Component classes (`k-btn`, `k-card`, `k-check`) mirror theirs (`cn-button`, `cn-card`, `cn-checkbox`) metric for metric. **Before writing or changing any element, read how shadcn does it and copy that** — clone their repo and look at `docs/src/lib/registry/styles/style-nova.css`. Do not invent a value where they have one. The only klyft-owned tokens are `--good`, `--warn` and `--bad`, because shadcn has no vocabulary for "this guest is running".
 - **Interactivity:** htmx. The browser posts a change and swaps in the HTML the server returns; that is the whole interaction model, and htmx expresses it in attributes (`hx-post`, `hx-trigger="change"`, `hx-target`, and `delay:` for the per-input debounce). Do not add a client-state library: there is no client state by design, and business logic never lives in the browser.
 - **Icons:** Lucide.
 - **i18n:** none. Do not add one without asking.

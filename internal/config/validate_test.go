@@ -699,8 +699,6 @@ title = "{{ nothing_declares_this }}"
 	wantError(t, ds, "not in scope")
 }
 
-// A query on the base URL never reached the upstream, so an api_key put there
-// sent nothing and said nothing.
 func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 	for _, base := range []string{
 		"https://pve.example.test/api2/json?api_key=SECRET",
@@ -714,10 +712,7 @@ func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 	}
 }
 
-// klyft withholds credentials from a host that is not the base URL, and naming
-// them explicitly opts out of that. An expression in the authority means the
-// host is decided when the request runs, so together they send a token
-// somewhere nobody wrote down.
+// The two together let a run-time value choose where the token goes.
 func TestADynamicHostWithNamedCredentialsIsRefused(t *testing.T) {
 	ds := loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal + `
@@ -740,9 +735,7 @@ credential = ["tok"]
 	wantError(t, ds, "chooses its host with an expression")
 }
 
-// Without the credential list it is a warning, not an error: a config may well
-// have a good reason to call a host it computed, and klyft still withholds the
-// token from it.
+// A warning, not an error: the token is still withheld from a computed host.
 func TestADynamicHostAloneIsOnlyAWarning(t *testing.T) {
 	ds := loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,
@@ -782,8 +775,8 @@ path = "/nodes/{{ node }}/status"
 	}
 }
 
-// The boundary is "does the expression land before the first / after the
-// host", which port and userinfo both sit inside.
+// Port and userinfo are inside the authority, so an expression in either
+// counts.
 func TestAuthorityIsDynamic(t *testing.T) {
 	for _, c := range []struct {
 		path string
@@ -801,5 +794,24 @@ func TestAuthorityIsDynamic(t *testing.T) {
 		if got := authorityIsDynamic(c.path); got != c.want {
 			t.Errorf("%q: got %v, want %v", c.path, got, c.want)
 		}
+	}
+}
+
+// `credential = []` decodes to an empty slice, not a nil one, and means send
+// nothing. It names no token, so it has none to misplace.
+func TestADynamicHostWithNoCredentialsIsNotAnError(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[input]
+host = {}
+
+[send]
+path = "https://{{ host }}/api/thing"
+credential = []
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("sending no credentials is not the dangerous case:\n%s", ds.Error())
 	}
 }

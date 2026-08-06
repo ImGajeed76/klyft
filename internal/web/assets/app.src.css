@@ -344,7 +344,13 @@
     font-size: 0.875rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all 150ms ease;
+    /* Named rather than all: the one-pixel press below must be instant, and
+       `all` animates it. */
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      box-shadow 150ms ease;
   }
 
   /* The button physically presses. One pixel, and it is the whole difference
@@ -363,8 +369,10 @@
     background-color: var(--color-primary);
     color: var(--color-primary-foreground);
   }
+  /* shadcn's primary/90. The rule used to repeat the base colour, so the
+     primary button was the one control with no hover feedback at all. */
   .k-btn-primary:hover:not(:disabled) {
-    background-color: var(--color-primary);
+    background-color: color-mix(in oklab, var(--color-primary) 90%, transparent);
   }
 
   .k-btn-quiet {
@@ -373,8 +381,8 @@
     color: var(--color-foreground);
   }
 
-  .k-btn-quiet:hover {
-    background-color: var(--color-muted);
+  .k-btn-quiet:hover:not(:disabled) {
+    background-color: var(--color-accent);
   }
 
   .dark .k-btn-quiet {
@@ -382,11 +390,10 @@
     background-color: color-mix(in oklab, var(--color-input) 30%, transparent);
   }
 
-  .dark .k-btn-quiet:hover {
+  /* After the light rule and one class heavier, or it loses the tie and dark
+     mode falls back to the light hover. */
+  .dark .k-btn-quiet:hover:not(:disabled) {
     background-color: color-mix(in oklab, var(--color-input) 50%, transparent);
-  }
-  .k-btn-quiet:hover:not(:disabled) {
-    background-color: var(--color-accent);
   }
 
   /* Visibly heavier than anything safe, because identical styling is how the
@@ -399,7 +406,7 @@
     color: var(--color-destructive);
   }
 
-  .k-btn-destructive:hover {
+  .k-btn-destructive:hover:not(:disabled) {
     background-color: color-mix(in oklab, var(--color-destructive) 20%, transparent);
   }
 
@@ -407,7 +414,7 @@
     background-color: color-mix(in oklab, var(--color-destructive) 20%, transparent);
   }
 
-  .dark .k-btn-destructive:hover {
+  .dark .k-btn-destructive:hover:not(:disabled) {
     background-color: color-mix(in oklab, var(--color-destructive) 30%, transparent);
   }
 
@@ -418,7 +425,7 @@
     color: var(--color-secondary-foreground);
   }
 
-  .k-btn-secondary:hover {
+  .k-btn-secondary:hover:not(:disabled) {
     background-color: color-mix(in oklab, var(--color-secondary) 80%, transparent);
   }
 
@@ -427,11 +434,11 @@
     color: var(--color-foreground);
   }
 
-  .k-btn-ghost:hover {
+  .k-btn-ghost:hover:not(:disabled) {
     background-color: var(--color-muted);
   }
 
-  .dark .k-btn-ghost:hover {
+  .dark .k-btn-ghost:hover:not(:disabled) {
     background-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
   }
 
@@ -446,7 +453,7 @@
     text-underline-offset: 4px;
   }
 
-  .k-btn-link:hover {
+  .k-btn-link:hover:not(:disabled) {
     text-decoration: underline;
   }
 
@@ -455,6 +462,16 @@
     padding-inline: 0.625rem;
     font-size: 0.8rem;
     gap: 0.25rem;
+  }
+
+  /* The metrics above are shadcn's and stay. A finger is not a pointer though,
+     and the small buttons are the destructive ones in table rows, so on a
+     touch screen every button gets a target it can actually be hit with. */
+  @media (pointer: coarse) {
+    .k-btn {
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+    }
   }
 
   /* Controls --------------------------------------------------------------- */
@@ -765,6 +782,10 @@
   /* Dialogs ---------------------------------------------------------------- */
   .k-dialog {
     width: min(26rem, calc(100vw - 2rem));
+    /* A run with several steps overflows, and the Close button is at the
+       bottom, so without this there is no way back out of it. */
+    max-height: calc(100vh - 4rem);
+    overflow-y: auto;
     padding: 1.25rem;
     color: var(--color-foreground);
     /* The browser centres a modal dialog with margin: auto, and preflight

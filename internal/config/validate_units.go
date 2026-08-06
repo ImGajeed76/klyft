@@ -89,15 +89,16 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 // checkPathAuthority looks at whether an expression decides which host is
 // called, rather than only which resource.
 //
-// klyft withholds credentials from a host that is not the base URL, but a
-// request naming its credentials explicitly opts out of that. Both together
-// mean a value chosen at run time picks where the token goes.
+// A dynamic host plus a named credential lets a run-time value pick where the
+// token goes. See Send.Credential for the rule that names it opts out of.
 func (v *validator) checkPathAuthority(r *Request) {
 	if !authorityIsDynamic(string(r.Send.Path)) {
 		return
 	}
 
-	if r.Send.Credential != nil {
+	// len, not nil: `credential = []` decodes to an empty slice and means send
+	// nothing, so it has no token to put anywhere.
+	if len(r.Send.Credential) > 0 {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     r.File,
@@ -119,8 +120,9 @@ func (v *validator) checkPathAuthority(r *Request) {
 	})
 }
 
-// authorityIsDynamic reports whether an expression lands in the host part of an
-// absolute path. A relative path has no authority, so nothing to decide.
+// authorityIsDynamic reports whether an expression lands in the authority:
+// everything between "://" and the next / ? or #, userinfo and port included.
+// A relative path has none.
 func authorityIsDynamic(path string) bool {
 	open := strings.Index(path, exprOpen)
 	if open < 0 {
@@ -129,12 +131,11 @@ func authorityIsDynamic(path string) bool {
 
 	scheme := strings.Index(path, "://")
 	if scheme < 0 || scheme > open {
-		// Either relative, or the expression is the scheme too, in which case
-		// it certainly reaches the authority.
+		// No "://" before it means the expression could render the scheme and
+		// host itself.
 		return strings.HasPrefix(strings.TrimSpace(path), exprOpen)
 	}
 
-	// The authority runs from after :// to the next /, ? or #.
 	rest := path[scheme+len("://"):]
 	end := strings.IndexAny(rest, "/?#")
 	if end < 0 {

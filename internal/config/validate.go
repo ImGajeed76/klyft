@@ -108,13 +108,11 @@ func (v *validator) suggestName(want string, scope *Scope, builtins map[string]b
 	return hintNearest(want, candidates)
 }
 
-// checkGlobal validates klyft.toml.
 // checkBaseURL refuses a base carrying parts a request would silently discard.
 //
-// Only the scheme, host and path are joined onto a request's own path, so a
-// query on the base never reached the upstream and an author who put an api_key
-// there sent none. A fragment is not sent at all, but it did reach the run
-// panel and the logs.
+// A request joins only the base's scheme, host and path, so a query or fragment
+// here is dropped without a word and an api_key put in the query reaches
+// nothing.
 func (v *validator) checkBaseURL(file, raw string) {
 	if raw == "" {
 		return
@@ -142,6 +140,7 @@ func (v *validator) checkBaseURL(file, raw string) {
 	}
 }
 
+// checkGlobal validates klyft.toml.
 func (v *validator) checkGlobal() {
 	g := &v.cfg.Global
 	file := GlobalFile

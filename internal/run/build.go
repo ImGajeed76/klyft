@@ -292,7 +292,8 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 	}
 
 	// Join the escaped forms: url.Parse decodes %2F into Path, so joining Path
-	// would put the escaped value's separator back into the URL.
+	// would put the escaped value's separator back into the URL. The base's own
+	// query and fragment are dropped; only scheme, host and path are joined.
 	escaped := strings.TrimSuffix(base.EscapedPath(), "/") + "/" +
 		strings.TrimPrefix(parsed.EscapedPath(), "/")
 	decoded, err := url.PathUnescape(escaped)

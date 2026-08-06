@@ -36,6 +36,29 @@ $(TWSTAMP):
 
 tools: $(STAMP) $(TWSTAMP)
 
+# Regenerate the icon table from upstream Lucide.
+#
+# The result is committed, so a checkout builds with no network. Run this only
+# to pick up new icons; the output is generated, never hand-edited.
+ICONS_OUT := internal/web/icondata/lucide.tsv
+
+icons:
+	@tmp=$$(mktemp -d) && \
+	git clone --depth 1 --filter=blob:none --sparse \
+	  https://github.com/lucide-icons/lucide.git $$tmp/lucide >/dev/null 2>&1 && \
+	git -C $$tmp/lucide sparse-checkout set icons >/dev/null 2>&1 && \
+	mkdir -p $$(dirname $(ICONS_OUT)) && \
+	for f in $$tmp/lucide/icons/*.svg; do \
+	  name=$$(basename $$f .svg); \
+	  inner=$$(tr '\n' ' ' < $$f | sed -e 's/.*<svg[^>]*>//' -e 's|</svg>.*||' \
+	    -e 's/  */ /g' -e 's/^ //' -e 's/ $$//'); \
+	  printf '%s\t%s\n' "$$name" "$$inner"; \
+	done > $(ICONS_OUT) && \
+	rm -rf $$tmp && \
+	echo "wrote $$(wc -l < $(ICONS_OUT)) icons to $(ICONS_OUT)"
+
+.PHONY: icons
+
 # CSS is committed, because the Go binary embeds it and a checkout should build
 # without downloading anything.
 css: $(TWSTAMP)

@@ -319,6 +319,12 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	// leave an operation half done upstream.
 	go s.runSubmit(runID, k, values, creds)
 
+	// The run panel follows every run, however it was started, so the trigger
+	// goes out here as well as the screen. Without it a submit would be the one
+	// kind of run with no history.
+	w.Header().Set("HX-Trigger",
+		`{"klyft:run-started":{"`+fieldID+`":"`+runID+`","`+fieldRequest+`":"`+k.ID+`"}}`)
+
 	// The response is the running screen, not a status code. A submit takes the
 	// user somewhere: there is nothing more to fill in, Back and Run would both
 	// be wrong, and what they need now is to watch it happen.

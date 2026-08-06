@@ -113,25 +113,13 @@ func (s *RunStore) Get(id string) (*Run, bool) {
 	return r, ok
 }
 
-// Collect returns a finished run and forgets it, which is the acknowledgement
-// that lets the server drop what the browser has now stored.
-func (s *RunStore) Collect(id string) (*Run, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	r, ok := s.runs[id]
-	if !ok || !r.Done() {
-		return r, ok
-	}
-	delete(s.runs, id)
-	return r, true
-}
-
-// sweepLocked drops finished runs nobody came back for.
+// sweepLocked drops finished runs after their TTL.
 //
-// A visitor who closes the tab never acknowledges anything, so without this the
-// map would grow for the lifetime of the process. Running entries are never
-// swept: their own timeout bounds them.
+// Deliberately not dropped on first collection. Two things watch a submit, the
+// running screen and the run panel, and forgetting it as soon as one of them
+// reads it would make the other show a run that had vanished. The TTL bounds
+// the map on its own. Running entries are never swept: their own timeout bounds
+// them.
 func (s *RunStore) sweepLocked() {
 	cutoff := time.Now().Add(-runTTL)
 	for id, r := range s.runs {
@@ -240,10 +228,25 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	if run.Polls > 0 {
 		body["polls"] = run.Polls
 	}
+	if len(run.Steps) > 0 {
+		steps := make([]map[string]any, 0, len(run.Steps))
+		for _, st := range run.Steps {
+			step := map[string]any{
+				fieldRequest: st.Request,
+				"outcome":    st.Outcome,
+			}
+			if st.Message != "" {
+				step["message"] = st.Message
+			}
+			if st.Elapsed > 0 {
+				step["elapsed"] = st.Elapsed.Round(time.Millisecond).String()
+			}
+			steps = append(steps, step)
+		}
+		body["steps"] = steps
+	}
 	if run.Done() {
 		body["elapsed"] = run.Finished.Sub(run.Started).Round(time.Millisecond).String()
-		// The browser has it now, so the server can forget it.
-		s.runs.Collect(id)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

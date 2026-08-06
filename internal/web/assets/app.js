@@ -174,37 +174,115 @@
 
   // Built with DOM calls rather than innerHTML: an upstream error message
   // reaches this panel verbatim, and it is not trusted markup.
+  // Which runs the reader has opened. In memory rather than storage: it is view
+  // state for this page, not something worth remembering.
+  var expanded = {};
+
+  // The Lucide chevron, matching the set the server renders from, so the panel
+  // does not introduce a second visual vocabulary.
+  var CHEVRON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" ' +
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+
+  function badgeFor(outcome) {
+    var el = document.createElement("span");
+    el.className = "k-badge flex-none " + (OUTCOME_CLASS[outcome] || "k-badge-idle");
+    el.textContent = outcome || "running";
+    return el;
+  }
+
   function runRow(r) {
     var li = document.createElement("li");
-    li.className = "flex items-start gap-3 px-4 py-2 text-sm md:px-6";
+    var steps = r.steps || [];
+    var open = !!expanded[r.id];
 
-    var badge = document.createElement("span");
-    badge.className = "k-badge " + (OUTCOME_CLASS[r.outcome] || "k-badge-idle");
-    badge.textContent = r.outcome || "running";
-    li.appendChild(badge);
+    // Only a run with steps is a disclosure. A single-request run has nothing
+    // to reveal, and a control that opens to nothing is worse than none.
+    var head = document.createElement(steps.length ? "button" : "div");
+    head.className = "flex w-full items-center gap-3 px-4 py-2 text-left text-sm md:px-6";
 
-    var main = document.createElement("div");
-    main.className = "min-w-0 flex-1";
-
-    var name = document.createElement("div");
-    name.className = "k-ident";
-    name.textContent = r.request;
-    main.appendChild(name);
-
-    if (r.message) {
-      var msg = document.createElement("div");
-      msg.className = "k-help mt-0.5";
-      msg.textContent = r.message;
-      main.appendChild(msg);
+    if (steps.length) {
+      head.type = "button";
+      head.className += " hover:bg-muted";
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      head.addEventListener("click", function () {
+        expanded[r.id] = !expanded[r.id];
+        renderRuns();
+      });
     }
-    li.appendChild(main);
+
+    head.appendChild(badgeFor(r.outcome));
+
+    var name = document.createElement("span");
+    name.className = "k-ident min-w-0 flex-1 truncate";
+    name.textContent = r.request;
+    head.appendChild(name);
 
     var when = document.createElement("span");
     when.className = "k-help flex-none";
     when.textContent = r.elapsed || timeOf(r.started);
-    li.appendChild(when);
+    head.appendChild(when);
 
+    if (steps.length) {
+      var chev = document.createElement("span");
+      chev.className = "flex-none text-muted-foreground";
+      // Points where it will go: right when closed, down when open.
+      chev.style.transform = open ? "rotate(90deg)" : "";
+      chev.innerHTML = CHEVRON;
+      head.appendChild(chev);
+    }
+    li.appendChild(head);
+
+    // A failure on a run with no steps has nowhere else to go, and it is the
+    // reason someone looked, so it stays visible rather than hidden.
+    if (r.message && !steps.length) {
+      var msg = document.createElement("div");
+      msg.className = "k-help px-4 pb-2 md:px-6";
+      msg.textContent = r.message;
+      li.appendChild(msg);
+    }
+
+    if (open && steps.length) {
+      li.appendChild(stepList(steps));
+    }
     return li;
+  }
+
+  function stepList(steps) {
+    var ul = document.createElement("ul");
+    ul.className = "border-t border-border";
+
+    steps.forEach(function (s) {
+      var item = document.createElement("li");
+      item.className = "flex items-start gap-3 py-1.5 pl-10 pr-4 text-sm md:pl-14 md:pr-6";
+
+      item.appendChild(badgeFor(s.outcome));
+
+      var body = document.createElement("div");
+      body.className = "min-w-0 flex-1";
+
+      var name = document.createElement("div");
+      name.className = "k-ident truncate";
+      name.textContent = s.request;
+      body.appendChild(name);
+
+      if (s.message) {
+        var msg = document.createElement("div");
+        msg.className = "k-help mt-0.5";
+        msg.textContent = s.message;
+        body.appendChild(msg);
+      }
+      item.appendChild(body);
+
+      var when = document.createElement("span");
+      when.className = "k-help flex-none";
+      when.textContent = s.elapsed || "";
+      item.appendChild(when);
+
+      ul.appendChild(item);
+    });
+    return ul;
   }
 
   function timeOf(iso) {

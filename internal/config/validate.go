@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/icons"
 )
 
 // Validate checks a loaded config and reports every problem it can find.
@@ -133,6 +134,19 @@ func (v *validator) checkGlobal() {
 		v.checkAttach(file, c)
 	}
 
+	// A config with nothing in the sidebar loads, starts, and presents no way to
+	// reach anything. Nothing about that is an error, which is exactly why it
+	// needs saying: the failure is that klyft looks fine and does nothing.
+	if len(g.Sidebar) == 0 {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityWarning,
+			File:     file,
+			Summary:  "no sidebar entries, so nothing is reachable",
+			Detail:   "klyft will start, but every page is a dead end.",
+			Hint:     "Add a [[sidebar]] block pointing at a view or a klyft.",
+		})
+	}
+
 	for i := range g.Sidebar {
 		v.checkSidebarEntry(file, i, &g.Sidebar[i])
 	}
@@ -179,6 +193,19 @@ func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
 			v.diags.Warnf(file, 0, "%s is a divider, so its other settings are ignored", where)
 		}
 		return
+	}
+
+	// A warning, not an error: an unknown icon still renders a fallback and the
+	// entry works. But silently drawing a box when someone wrote "servers"
+	// instead of "server" is the kind of thing nobody thinks to look for.
+	if e.Icon != "" && !icons.Has(e.Icon) {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityWarning,
+			File:     file,
+			Summary:  fmt.Sprintf("%s uses icon %q, which does not exist", where, e.Icon),
+			Detail:   fmt.Sprintf("klyft ships %d Lucide icons; unknown names fall back to a box.", icons.Count()),
+			Hint:     hintNearest(e.Icon, icons.Names()),
+		})
 	}
 
 	switch {

@@ -1,5 +1,7 @@
 package web
 
+import "strconv"
+
 // Page is what every template receives.
 //
 // Templates get plain data, never config types. That keeps rendering decisions
@@ -33,6 +35,108 @@ type Page struct {
 	Message *Message
 	// Unlock is set on the credential prompt.
 	Unlock *Unlock
+
+	// Klyft is set on a klyft's stepper page.
+	Klyft *KlyftView
+}
+
+// KlyftView is a klyft mid-flight.
+type KlyftView struct {
+	ID    string
+	Title string
+
+	// Steps are every step, so the progress indicator can show where you are
+	// in the whole flow rather than only what is on screen.
+	Steps   []StepMarker
+	Current int
+
+	// Elements are the controls on the current step, already evaluated.
+	Elements []ElementView
+
+	// Review lists what has been collected, shown on the generated final step.
+	Review []ReviewItem
+
+	// Values carries everything collected so far as hidden inputs.
+	//
+	// klyft has no database and no session: the browser holds the in-progress
+	// state and posts it back each time. That is also why closing the tab loses
+	// a half-finished klyft, which is the honest tradeoff.
+	Values []HiddenValue
+
+	// IsReview marks the generated final step.
+	IsReview bool
+	// CanSubmit is false while a required value is still missing.
+	CanSubmit bool
+
+	Error string
+}
+
+// StepMarker is one dot in the progress indicator.
+type StepMarker struct {
+	Title string
+	Done  bool
+	Here  bool
+}
+
+// HiddenValue is one collected value carried between steps.
+type HiddenValue struct {
+	Name  string
+	Value string
+}
+
+// ReviewItem is one collected value on the review step.
+type ReviewItem struct {
+	Label string
+	Value string
+	// Secret marks a value that must not be shown back, so a password does not
+	// appear in plain text on the confirmation screen.
+	Secret bool
+}
+
+// ElementView is one form control, evaluated and ready to draw.
+type ElementView struct {
+	Kind  string
+	Name  string
+	Label string
+	Help  string
+
+	Value       string
+	Placeholder string
+	Text        string
+
+	Options []OptionView
+
+	Required bool
+	Disabled bool
+	Invalid  bool
+	Message  string
+
+	// Native constraints lifted from the first validate rule, so the browser
+	// participates rather than leaving every check to a round trip.
+	Min       string
+	Max       string
+	Step      string
+	MinLength string
+	MaxLength string
+	Pattern   string
+
+	postTo string
+}
+
+// SetPostTo records where this control posts a change.
+func (e *ElementView) SetPostTo(url string) { e.postTo = url }
+
+// PostTo is where this control posts a change.
+//
+// A field on the view rather than a template literal, so the target lives in
+// one place and a control cannot be wired to the wrong klyft.
+func (e ElementView) PostTo() string { return e.postTo }
+
+// OptionView is one choice in a select, multiselect, or radio.
+type OptionView struct {
+	Value    string
+	Label    string
+	Selected bool
 }
 
 // Notice kinds.
@@ -88,6 +192,39 @@ type NavEntry struct {
 type Grid struct {
 	// Scale is the number of cells along the fixed axis.
 	Scale int
+}
+
+// GapRem is the space between grid cells, in rem.
+const GapRem = 1.0
+
+// RowHeight returns a CSS length that makes a cell square.
+//
+// Spreadsheet coordinates only mean anything if a cell is a cell: A1:C3 has to
+// describe a 3 by 3 square, not a 3 by 3 arrangement of oblongs. A fixed row
+// height would make the same coordinates describe a different shape at every
+// window width.
+//
+// Container query units are what make it work: the row height is derived from
+// the grid's own inline size, so it tracks the column width exactly. The grid
+// is wrapped in an element carrying container-type, because a container cannot
+// query itself.
+func (g Grid) RowHeight() string {
+	// A scale of zero would divide by nothing. The config layer supplies the
+	// default; this only guards against a page built without one, and does not
+	// restate what that default is.
+	if g.Scale <= 0 {
+		return "auto"
+	}
+	// Total gap between n columns is (n-1) gaps, which has to come off before
+	// dividing, or every cell would be a gap's worth too tall.
+	gaps := float64(g.Scale-1) * GapRem
+	return "calc((100cqw - " + trimFloat(gaps) + "rem) / " + strconv.Itoa(g.Scale) + ")"
+}
+
+// trimFloat renders a length without a trailing ".0", since "11rem" reads
+// better than "11.0rem" in a style attribute someone may be debugging.
+func trimFloat(f float64) string {
+	return strconv.FormatFloat(f, 'f', -1, 64)
 }
 
 // WidgetView is one widget, already evaluated and ready to draw.

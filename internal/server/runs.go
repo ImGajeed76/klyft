@@ -164,10 +164,27 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			"outcome", string(res.Outcome), "status", res.Status)
 	}()
 
+	writeRunStarted(w, id, name)
+}
+
+// Field names in the run JSON, shared by the response body and the htmx event
+// so the browser reads one shape however a run was started.
+const (
+	fieldID      = "id"
+	fieldRequest = "request"
+)
+
+// writeRunStarted answers a started run.
+//
+// The id goes back before the work finishes, so the browser can record it and
+// still find the run after a reload. The HX-Trigger header is what tells the
+// page to start following it without any page-specific script.
+func writeRunStarted(w http.ResponseWriter, id, name string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("HX-Trigger", `{"klyft:run-started":{"id":"`+id+`","request":"`+name+`"}}`)
+	w.Header().Set("HX-Trigger",
+		`{"klyft:run-started":{"`+fieldID+`":"`+id+`","`+fieldRequest+`":"`+name+`"}}`)
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, map[string]any{"id": id, "request": name})
+	writeJSON(w, map[string]any{fieldID: id, fieldRequest: name})
 }
 
 // handleRun reports on a run by its id.
@@ -181,11 +198,11 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := map[string]any{
-		"id":      run.ID,
-		"request": run.Request,
-		"outcome": run.Outcome,
-		"done":    run.Done(),
-		"started": run.Started.UTC().Format(time.RFC3339),
+		fieldID:      run.ID,
+		fieldRequest: run.Request,
+		"outcome":    run.Outcome,
+		"done":       run.Done(),
+		"started":    run.Started.UTC().Format(time.RFC3339),
 	}
 	if run.Message != "" {
 		body["message"] = run.Message

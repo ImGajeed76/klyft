@@ -30,10 +30,15 @@ func (t *Templates) parsed() (*template.Template, error) {
 }
 
 // funcs are the helpers templates may call.
+//
+// Deliberately three. Anything more and logic starts migrating into templates,
+// where it cannot be tested and a failure takes the whole page with it.
 func funcs() template.FuncMap {
 	return template.FuncMap{
 		"asset": AssetURL,
 		"icon":  Icon,
+		"add":   func(a, b int) int { return a + b },
+		"sub":   func(a, b int) int { return a - b },
 	}
 }
 

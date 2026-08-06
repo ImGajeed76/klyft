@@ -103,6 +103,14 @@ func (s *Server) runViewChain(
 
 func (s *Server) lookupRequest(id string) *config.Request { return s.cfg.Request[id] }
 
+// executorFor builds an executor for one visitor's credentials.
+func (s *Server) executorFor(creds map[string]string) *run.Executor {
+	return run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+}
+
+// ctx bounds work that is not tied to an inbound request.
+func (s *Server) ctx() context.Context { return context.Background() }
+
 // buildWidgets evaluates each widget against the scope the chain produced.
 //
 // Evaluation happens here rather than in a template, so a config author's

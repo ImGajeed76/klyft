@@ -1,0 +1,360 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"sort"
+	"strconv"
+
+	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/run"
+	"github.com/ImGajeed76/klyft/internal/web"
+)
+
+// stepField is the hidden input naming which step the browser is on.
+const stepField = "_step"
+
+// handleKlyft renders a klyft's current step.
+//
+// State lives in the browser, posted back each time, so klyft keeps its promise
+// of having no database and no session. The tradeoff is that closing the tab
+// loses a half-finished klyft, which is the honest cost of that promise.
+func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	k, ok := s.cfg.Klyft[id]
+	if !ok {
+		s.renderMessage(w, r, http.StatusNotFound, "No such klyft",
+			"There is no klyft called "+id+".",
+			"Check the sidebar entry in klyft.toml, or the file name under klyfts/.")
+		return
+	}
+	if !s.hasCredentials(r) {
+		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+		return
+	}
+
+	values, step := s.formState(r)
+	s.renderKlyft(w, r, k, values, step, "")
+}
+
+// formState reads what the browser has collected so far.
+func (s *Server) formState(r *http.Request) (map[string]string, int) {
+	values := make(map[string]string)
+	step := 0
+
+	if err := r.ParseForm(); err != nil {
+		return values, step
+	}
+	for name := range r.Form {
+		if name == stepField {
+			continue
+		}
+		values[name] = r.Form.Get(name)
+	}
+	if v := r.Form.Get(stepField); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			step = n
+		}
+	}
+	// A row button opening a klyft passes context in the query string.
+	for name := range r.URL.Query() {
+		if _, taken := values[name]; !taken {
+			values[name] = r.URL.Query().Get(name)
+		}
+	}
+	return values, step
+}
+
+// renderKlyft draws one step of a klyft.
+func (s *Server) renderKlyft(
+	w http.ResponseWriter, r *http.Request,
+	k *config.Klyft, values map[string]string, step int, formErr string,
+) {
+	steps := s.klyftSteps(k)
+	if step >= len(steps) {
+		step = len(steps) - 1
+	}
+	if step < 0 {
+		step = 0
+	}
+
+	creds := s.credentials(r)
+	scope := s.runKlyftPrefix(r.Context(), k, values, step, creds)
+
+	view := &web.KlyftView{
+		ID:        k.ID,
+		Title:     klyftTitle(k),
+		Current:   step,
+		Values:    hiddenValues(values),
+		Error:     formErr,
+		CanSubmit: true,
+	}
+	for i, st := range steps {
+		view.Steps = append(view.Steps, web.StepMarker{
+			Title: st.title,
+			Done:  i < step,
+			Here:  i == step,
+		})
+	}
+
+	if steps[step].review {
+		view.IsReview = true
+		view.Review = s.reviewItems(k, values)
+	} else {
+		view.Elements = s.buildElements(steps[step].form, values, scope, creds)
+		for i := range view.Elements {
+			view.Elements[i].SetPostTo("/klyfts/" + k.ID)
+			if view.Elements[i].Required && view.Elements[i].Value == "" {
+				view.CanSubmit = false
+			}
+		}
+	}
+
+	page := s.page(r, view.Title, "/klyfts/"+k.ID)
+	page.Klyft = view
+
+	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
+		s.log.Error("rendering klyft", "klyft", k.ID, "error", err)
+	}
+}
+
+// klyftStep is one page of the flow, either a form or the generated review.
+type klyftStep struct {
+	title  string
+	form   *config.Form
+	review bool
+}
+
+// klyftSteps expands a klyft's declared steps, appending the generated review.
+//
+// Review is generated rather than authored, so no klyft has to hand-write a
+// summary form and none can forget one.
+func (s *Server) klyftSteps(k *config.Klyft) []klyftStep {
+	out := make([]klyftStep, 0, len(k.Step)+1)
+	for i := range k.Step {
+		out = append(out, klyftStep{
+			title: stepTitle(&k.Step[i], i),
+			form:  s.cfg.Form[k.Step[i].Form],
+		})
+	}
+	if k.ShowsReview() || len(out) == 0 {
+		out = append(out, klyftStep{title: "Review", review: true})
+	}
+	return out
+}
+
+func stepTitle(s *config.Step, i int) string {
+	if s.Title != "" {
+		return s.Title
+	}
+	return "Step " + strconv.Itoa(i+1)
+}
+
+func klyftTitle(k *config.Klyft) string {
+	if k.Title != "" {
+		return k.Title
+	}
+	return k.ID
+}
+
+// runKlyftPrefix executes the klyft's request blocks that come before the
+// current step, so a select's options are populated by the time it is drawn.
+//
+// Only GET-shaped work happens here. Writes live in submit, which is what keeps
+// re-rendering a step free of side effects however many times it happens.
+func (s *Server) runKlyftPrefix(
+	ctx context.Context, k *config.Klyft, values map[string]string, step int, creds map[string]string,
+) eval.Scope {
+	scope := scopeFromValues(values)
+	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+
+	seen := 0
+	for _, ref := range k.Blocks {
+		if ref.Kind == config.BlockStep {
+			seen++
+			if seen > step {
+				break
+			}
+			continue
+		}
+		if ref.Kind != config.BlockRequest || ref.Index >= len(k.Request) {
+			continue
+		}
+		call := &k.Request[ref.Index]
+
+		target, ok := s.cfg.Request[call.Use]
+		if !ok || !target.IsSafe() {
+			continue
+		}
+		res := exec.Do(ctx, target, call.Input, scope)
+		for name, v := range res.Outputs {
+			scope[name] = v
+		}
+	}
+	return scope
+}
+
+// scopeFromValues turns collected form values into an evaluation scope.
+func scopeFromValues(values map[string]string) eval.Scope {
+	scope := make(eval.Scope, len(values))
+	for k, v := range values {
+		scope[k] = v
+	}
+	return scope
+}
+
+// hiddenValues renders collected values as hidden inputs, sorted so the markup
+// is stable between renders and a diff of two pages means something.
+func hiddenValues(values map[string]string) []web.HiddenValue {
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := make([]web.HiddenValue, 0, len(names))
+	for _, name := range names {
+		out = append(out, web.HiddenValue{Name: name, Value: values[name]})
+	}
+	return out
+}
+
+// reviewItems lists what has been collected, labelled the way the forms did.
+//
+// Secret elements are marked rather than shown, so a token pasted three steps
+// ago does not appear in plain text on the confirmation screen.
+func (s *Server) reviewItems(k *config.Klyft, values map[string]string) []web.ReviewItem {
+	var out []web.ReviewItem
+
+	for i := range k.Step {
+		form, ok := s.cfg.Form[k.Step[i].Form]
+		if !ok {
+			continue
+		}
+		for _, ref := range form.Blocks {
+			if ref.Kind != config.BlockElement || ref.Index >= len(form.Element) {
+				continue
+			}
+			e := &form.Element[ref.Index]
+			if !e.Type.CollectsValue() || e.Name == "" {
+				continue
+			}
+			label := e.Label
+			if label == "" {
+				label = e.Name
+			}
+			out = append(out, web.ReviewItem{
+				Label:  label,
+				Value:  values[e.Name],
+				Secret: e.Type == config.ElementSecret,
+			})
+		}
+	}
+	return out
+}
+
+// handleKlyftSubmit runs a klyft's submit chain.
+//
+// Steps and submit are separate for exactly this reason: this is the only place
+// in a klyft where anything is written, so there is one path that changes
+// something and one place that records the run.
+func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	k, ok := s.cfg.Klyft[id]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.hasCredentials(r) {
+		http.Error(w, "not unlocked", http.StatusUnauthorized)
+		return
+	}
+	if s.opts.Debug && !s.opts.AllowWrite {
+		http.Error(w,
+			"debug mode refuses write requests; restart with --allow-write to permit them",
+			http.StatusForbidden)
+		return
+	}
+
+	values, _ := s.formState(r)
+	runID, err := newRunID()
+	if err != nil {
+		http.Error(w, "could not start a run", http.StatusInternalServerError)
+		return
+	}
+
+	creds := s.credentials(r)
+	s.runs.Start(runID, k.ID)
+
+	// Detached from the request context: the flow outlives the click that
+	// started it, and abandoning it because the browser navigated away would
+	// leave an operation half done upstream.
+	go s.runSubmit(runID, k, values, creds)
+
+	writeRunStarted(w, runID, k.ID)
+}
+
+// runSubmit executes the submit chain, stopping at the first failure.
+//
+// Whatever was created stays. klyft does not attempt to undo, because a
+// rollback can fail too and a half-undone flow is harder to reason about than a
+// half-done one. The run panel says exactly which request failed.
+func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]string, creds map[string]string) {
+	ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
+	defer cancel()
+
+	scope := scopeFromValues(values)
+	exec := run.NewExecutor(&s.cfg.Global, s.cache, creds, s.lookupRequest)
+
+	// Requests declared before the steps produce values submit needs, such as
+	// the next free id, so the prefix runs again here rather than trusting what
+	// the browser posted back.
+	for _, ref := range k.Blocks {
+		if ref.Kind != config.BlockRequest || ref.Index >= len(k.Request) {
+			continue
+		}
+		call := &k.Request[ref.Index]
+		target, ok := s.cfg.Request[call.Use]
+		if !ok || !target.IsSafe() {
+			continue
+		}
+		res := exec.Do(ctx, target, call.Input, scope)
+		for name, v := range res.Outputs {
+			if _, collected := values[name]; !collected {
+				scope[name] = v
+			}
+		}
+	}
+
+	last := &run.Result{Outcome: run.OutcomeOK}
+	for i := range k.Submit {
+		call := &k.Submit[i]
+
+		target, ok := s.cfg.Request[call.Use]
+		if !ok {
+			continue
+		}
+		res := exec.Do(ctx, target, call.Input, scope)
+		last = res
+
+		s.log.Info("submit step",
+			"klyft", k.ID, "run", runID, "request", call.Use,
+			"outcome", string(res.Outcome), "message", res.Message)
+
+		if res.Outcome == run.OutcomeSkipped {
+			continue
+		}
+		if res.Outcome != run.OutcomeOK {
+			res.Message = call.Use + ": " + res.Message
+			break
+		}
+		for name, v := range res.Outputs {
+			scope[name] = v
+		}
+	}
+
+	s.runs.Finish(runID, last)
+}

@@ -131,6 +131,14 @@ func (e *Executor) Do(
 
 	built, err := e.builder.Build(r, wiring, scope)
 	if err != nil {
+		// Not an error: the value simply is not chosen yet. Skipping is what
+		// keeps the chain running end to end and the page rendering.
+		if errors.Is(err, ErrMissingRequired) {
+			res.Outcome = OutcomeSkipped
+			res.Message = err.Error()
+			res.Elapsed = e.now().Sub(start)
+			return res
+		}
 		return e.fail(res, start, "%v", err)
 	}
 

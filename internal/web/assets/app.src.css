@@ -117,8 +117,18 @@
     --color-bad: var(--ramp-bad-400);
   }
 
-  html {
-    color-scheme: light dark;
+  /* color-scheme is what the browser draws its own chrome from: select arrows,
+     checkbox and radio marks, the dropdown popup a select opens, autofill
+     backgrounds, and the default scrollbar. Declaring "light dark" on html
+     alone is not enough, because it says both are acceptable and leaves the
+     choice to the system rather than to the theme class. Switching it with the
+     class is what stops a light select arrow appearing on a dark page. */
+  :root {
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
   }
 
   body {
@@ -319,6 +329,13 @@
 
   .k-control-invalid {
     border-color: var(--color-destructive);
+  }
+
+  /* A native select draws its arrow inside the padding box, so the base inline
+     padding leaves it flush against the border. The extra end padding is what
+     puts air between the chevron and the edge. */
+  select.k-control {
+    padding-inline-end: 1.25rem;
   }
 
   textarea.k-control {

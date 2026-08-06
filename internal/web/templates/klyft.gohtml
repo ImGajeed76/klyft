@@ -1,0 +1,252 @@
+{{define "klyft"}}{{template "layout" .}}{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     A klyft's stepper.
+
+     Every collected value is posted back on each interaction, because klyft has
+     no session and no database. That is also why the hidden inputs exist: the
+     browser is the only thing holding a half-finished flow.
+     --------------------------------------------------------------------- */}}
+{{define "klyft-body"}}
+{{with .Klyft}}
+<div class="mx-auto w-full max-w-2xl">
+
+  {{template "klyft-steps" .}}
+
+  {{if .Error}}
+    <div class="k-card mb-5 border-destructive/40 px-4 py-3 text-sm text-destructive">
+      {{.Error}}
+    </div>
+  {{end}}
+
+  <form id="klyft-form"
+        method="post"
+        action="/klyfts/{{.ID}}"
+        hx-post="/klyfts/{{.ID}}"
+        hx-target="#content"
+        hx-select="#content"
+        hx-swap="outerHTML">
+
+    <input type="hidden" name="_step" value="{{.Current}}">
+    {{range .Values}}
+      <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{end}}
+
+    {{if .IsReview}}
+      {{template "klyft-review" .}}
+    {{else}}
+      <div class="flex flex-col gap-5">
+        {{range .Elements}}{{template "element" .}}{{end}}
+      </div>
+    {{end}}
+
+    {{template "klyft-actions" .}}
+  </form>
+
+</div>
+{{end}}
+{{end}}
+
+
+{{/* Progress across the whole flow, not just what is on screen, so a reader can
+     see how much is left. */}}
+{{define "klyft-steps"}}
+<ol class="mb-6 flex items-center gap-2" aria-label="Progress">
+  {{range $i, $s := .Steps}}
+    {{if $i}}<li aria-hidden="true" class="h-px w-8 bg-border"></li>{{end}}
+    <li class="flex items-center gap-2"
+        {{if $s.Here}}aria-current="step"{{end}}>
+      {{/* State is carried by the mark as well as the colour: a filled dot,
+           a ring, or a tick. Colour alone would not survive a glance. */}}
+      <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full border text-xs
+                   {{if $s.Done}}border-primary bg-primary text-primary-foreground
+                   {{else if $s.Here}}border-primary text-primary
+                   {{else}}border-border text-muted-foreground{{end}}">
+        {{if $s.Done}}{{icon "check" 11}}{{else}}{{add $i 1}}{{end}}
+      </span>
+      <span class="k-truncate text-sm {{if $s.Here}}font-medium{{else}}text-muted-foreground{{end}}">
+        {{$s.Title}}
+      </span>
+    </li>
+  {{end}}
+</ol>
+{{end}}
+
+
+{{define "klyft-review"}}
+<div class="k-card divide-y divide-border">
+  {{range .Review}}
+    <div class="flex items-start justify-between gap-4 px-4 py-2.5 text-sm">
+      <span class="k-label flex-none text-muted-foreground">{{.Label}}</span>
+      {{if .Secret}}
+        {{/* Never shown back. A token pasted three steps ago should not appear
+             in plain text on a confirmation screen. */}}
+        <span class="k-ident text-muted-foreground">••••••••</span>
+      {{else if .Value}}
+        <span class="k-ident k-truncate text-right">{{.Value}}</span>
+      {{else}}
+        <span class="k-help">not set</span>
+      {{end}}
+    </div>
+  {{else}}
+    <div class="k-empty">
+      {{icon "info" 18}}
+      <p>Nothing collected.</p>
+    </div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{define "klyft-actions"}}
+<div class="mt-6 flex items-center justify-between gap-3">
+  {{if gt .Current 0}}
+    {{/* Going back discards this step's scope, which is the model applied
+         consistently rather than an exception made for convenience. */}}
+    <button type="submit" name="_step" value="{{sub .Current 1}}"
+            class="k-btn k-btn-quiet" formnovalidate>
+      Back
+    </button>
+  {{else}}
+    <span></span>
+  {{end}}
+
+  {{if .IsReview}}
+    <button type="button"
+            class="k-btn k-btn-primary"
+            hx-post="/klyfts/{{.ID}}/submit"
+            hx-include="#klyft-form"
+            hx-swap="none">
+      {{icon "play" 15}}
+      <span>Run</span>
+    </button>
+  {{else}}
+    <button type="submit" name="_step" value="{{add .Current 1}}"
+            class="k-btn k-btn-primary">
+      <span>Next</span>
+      {{icon "chevron-right" 15}}
+    </button>
+  {{end}}
+</div>
+{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     Form controls.
+
+     Every element posts the whole form back on change, so the server can
+     re-evaluate the chain and send back the step with its derived data updated.
+     Text fields debounce; discrete controls fire immediately.
+     --------------------------------------------------------------------- */}}
+{{define "element"}}
+{{if eq .Kind "label"}}
+  <p class="k-help">{{.Text}}</p>
+{{else}}
+<div class="flex flex-col gap-2">
+  <label class="k-label" for="e-{{.Name}}">
+    {{.Label}}
+    {{if .Required}}<span class="text-destructive" aria-hidden="true">*</span>{{end}}
+  </label>
+
+  {{template "control" .}}
+
+  {{if .Message}}
+    <p class="text-sm text-destructive" id="m-{{.Name}}">{{.Message}}</p>
+  {{else if .Help}}
+    <p class="k-help" id="h-{{.Name}}">{{.Help}}</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+
+{{define "control"}}
+{{$common := ""}}
+{{if eq .Kind "textarea"}}
+  <textarea class="k-control {{if .Invalid}}k-control-invalid{{end}}"
+            id="e-{{.Name}}" name="{{.Name}}"
+            {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
+            {{if .Required}}required{{end}}
+            {{if .Disabled}}disabled{{end}}
+            hx-post="{{.PostTo}}" hx-trigger="keyup changed delay:300ms"
+            hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+            hx-swap="outerHTML">{{.Value}}</textarea>
+
+{{else if eq .Kind "select"}}
+  <select class="k-control {{if .Invalid}}k-control-invalid{{end}}"
+          id="e-{{.Name}}" name="{{.Name}}"
+          {{if .Required}}required{{end}}
+          {{if .Disabled}}disabled{{end}}
+          hx-post="{{.PostTo}}" hx-trigger="change"
+          hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+          hx-swap="outerHTML">
+    <option value="">Select…</option>
+    {{range .Options}}
+      <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+    {{end}}
+  </select>
+
+{{else if eq .Kind "multiselect"}}
+  <select class="k-control {{if .Invalid}}k-control-invalid{{end}}" multiple
+          id="e-{{.Name}}" name="{{.Name}}"
+          {{if .Disabled}}disabled{{end}}
+          style="height: auto; min-height: 6rem; padding-block: 0.375rem;"
+          hx-post="{{.PostTo}}" hx-trigger="change"
+          hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+          hx-swap="outerHTML">
+    {{range .Options}}
+      <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+    {{end}}
+  </select>
+
+{{else if eq .Kind "radio"}}
+  <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="e-{{.Name}}">
+    {{range $o := .Options}}
+      <label class="flex items-center gap-2 text-sm">
+        <input type="radio" name="{{$.Name}}" value="{{$o.Value}}"
+               {{if $o.Selected}}checked{{end}}
+               {{if $.Disabled}}disabled{{end}}
+               hx-post="{{$.PostTo}}" hx-trigger="change"
+               hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+               hx-swap="outerHTML">
+        <span>{{$o.Label}}</span>
+      </label>
+    {{end}}
+  </div>
+
+{{else if eq .Kind "toggle"}}
+  <label class="flex items-center gap-2 text-sm">
+    <input type="checkbox" name="{{.Name}}" value="true"
+           id="e-{{.Name}}"
+           {{if .Value}}checked{{end}}
+           {{if .Disabled}}disabled{{end}}
+           hx-post="{{.PostTo}}" hx-trigger="change"
+           hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+           hx-swap="outerHTML">
+    <span class="k-help">{{.Help}}</span>
+  </label>
+
+{{else}}
+  {{/* text, number, secret */}}
+  <input class="k-control {{if .Invalid}}k-control-invalid{{end}}"
+         id="e-{{.Name}}" name="{{.Name}}"
+         type="{{if eq .Kind "number"}}number{{else if eq .Kind "secret"}}password{{else}}text{{end}}"
+         value="{{.Value}}"
+         {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
+         {{if .Required}}required{{end}}
+         {{if .Disabled}}disabled{{end}}
+         {{if .Min}}min="{{.Min}}"{{end}}
+         {{if .Max}}max="{{.Max}}"{{end}}
+         {{if .Step}}step="{{.Step}}"{{end}}
+         {{if .MinLength}}minlength="{{.MinLength}}"{{end}}
+         {{if .MaxLength}}maxlength="{{.MaxLength}}"{{end}}
+         {{if .Pattern}}pattern="{{.Pattern}}"{{end}}
+         {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
+         {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
+         hx-post="{{.PostTo}}"
+         hx-trigger="{{if eq .Kind "number"}}change{{else}}keyup changed delay:300ms{{end}}"
+         hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+         hx-swap="outerHTML">
+{{end}}
+{{end}}

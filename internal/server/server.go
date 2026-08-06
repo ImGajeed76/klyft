@@ -71,6 +71,9 @@ func (s *Server) routes() {
 
 	s.router.HandleFunc("GET /{$}", s.handleIndex)
 	s.router.HandleFunc("GET /views/{id}", s.handleView)
+	s.router.HandleFunc("GET /klyfts/{id}", s.handleKlyft)
+	s.router.HandleFunc("POST /klyfts/{id}", s.handleKlyft)
+	s.router.HandleFunc("POST /klyfts/{id}/submit", s.handleKlyftSubmit)
 	s.router.HandleFunc("GET /unlock", s.handleUnlockForm)
 	s.router.HandleFunc("POST /unlock", s.handleUnlockSubmit)
 	s.router.HandleFunc("POST /forget", s.handleForget)

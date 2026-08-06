@@ -176,8 +176,32 @@ func (b *Builder) resolveInputs(
 			}
 			local[name] = v
 		}
+
+		// A required input that resolved to nothing means the value it depends
+		// on has not been chosen yet. The chain always runs end to end, so this
+		// is ordinary rather than exceptional: the request is skipped and the
+		// blocks below it render with nothing.
+		//
+		// Without this a template list would be fetched with an empty node in
+		// its path, and the upstream would answer something plausible for the
+		// wrong question.
+		if decl.Required && isBlank(local[name]) {
+			return nil, fmt.Errorf("%w: %q", ErrMissingRequired, name)
+		}
 	}
 	return local, nil
+}
+
+// isBlank reports whether a resolved value counts as absent.
+func isBlank(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return x == ""
+	default:
+		return false
+	}
 }
 
 // valueOf resolves a config value that may be a literal or an expression.
@@ -424,3 +448,7 @@ func sortedKeys[T any](m map[string]T) []string {
 
 // ErrNoBaseURL is returned when a relative path has nothing to resolve against.
 var ErrNoBaseURL = errors.New("no base_url configured")
+
+// ErrMissingRequired means a required input resolved to nothing, so the request
+// should be skipped rather than sent with a hole in it.
+var ErrMissingRequired = errors.New("required input not set")

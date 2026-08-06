@@ -502,48 +502,63 @@
      Deliberately not a JavaScript combobox: shadcn's Select is one, but a
      select that stops working without JavaScript is a worse trade than a popup
      that is merely close. */
-  .k-control option,
-  .k-control optgroup {
+  select:not([multiple]).k-control option,
+  select:not([multiple]).k-control optgroup {
     background-color: var(--color-popover);
     color: var(--color-popover-foreground);
   }
 
-  /* A multiselect renders its options inline rather than in a popup, so the
-     selected rows are visible on the page and have to carry the theme. */
-  select[multiple].k-control option:checked {
-    background-color: var(--color-primary);
-    color: var(--color-primary-foreground);
+  /* A multiselect is a list box rather than a popup, so its rows are on the
+     page and can be styled like anything else. The trap is the option
+     background: anything other than transparent paints a panel that stops short
+     of the border and makes the field look like it holds a second field. */
+  select[multiple].k-control {
+    height: auto;
+    min-height: 8.5rem;
+    padding: 0.25rem;
   }
 
-  /* appearance: base-select lets the popup be styled like any other element,
-     with no JavaScript at all. Chrome has it, the rest do not yet, so it is
-     applied where supported and everything above stays as the floor. */
-  @supports (appearance: base-select) {
-    select.k-control,
-    select.k-control::picker(select) {
-      appearance: base-select;
-    }
-
-    select.k-control::picker(select) {
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      background-color: var(--color-popover);
-      color: var(--color-popover-foreground);
-      padding: 0.25rem;
-    }
-
-    select.k-control option {
-      border-radius: var(--radius-md);
-      padding: 0.375rem 0.5rem;
-      font-size: 0.875rem;
-    }
-
-    select.k-control option:hover,
-    select.k-control option:focus {
-      background-color: var(--color-accent);
-      color: var(--color-accent-foreground);
-    }
+  select[multiple].k-control option {
+    background-color: transparent;
+    color: var(--color-foreground);
+    padding: 0.375rem 0.5rem;
+    border-radius: var(--radius-md);
   }
+
+  select[multiple].k-control option:hover {
+    background-color: var(--color-muted);
+  }
+
+  /* A selected row is painted by the browser from the system highlight colour,
+     which beats background-color even with important, and turns blue the moment
+     the control has focus.
+     
+     A gradient is what actually wins: the highlight composites over a
+     background colour but not over a background image. Two stops of the same
+     colour is a flat fill that happens to be an image, which is the whole
+     trick. Ugly, and the only thing that works without replacing the control.
+     
+     Both states are declared, because the focused one uses a different colour
+     from the blurred one and only fixing the second leaves it blue while
+     someone is actually choosing. */
+  select[multiple].k-control option:checked,
+  select[multiple].k-control:focus option:checked,
+  select[multiple].k-control:focus-visible option:checked {
+    background: linear-gradient(var(--color-primary), var(--color-primary)) !important;
+    color: var(--color-primary-foreground) !important;
+    /* The focused control overrides the selected row's text colour as well as
+       its background, and colour alone does not win. text-fill-color does, and
+       leaving it out gives dark text on the primary fill: legible enough to
+       ship by accident, not legible enough to read. */
+    -webkit-text-fill-color: var(--color-primary-foreground);
+  }
+
+  /* appearance: base-select would let the popup be styled like any other
+     element, with no JavaScript, and Chrome has it. It is deliberately not used
+     yet: switching a select to it makes the browser draw its own picker marker,
+     which appears under the control alongside the chevron klyft already renders,
+     and taking that over means owning the whole control's rendering. Worth
+     revisiting when it can be tested somewhere other than by eye. */
 
   .k-select {
     position: relative;

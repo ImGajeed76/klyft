@@ -3,6 +3,8 @@ package server
 import (
 	"slices"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/config"
 )
 
 // Two controls want different things from the same map, which is the whole
@@ -61,5 +63,23 @@ func TestHiddenValuesCarriesEveryValue(t *testing.T) {
 	}
 	if !slices.Equal(picked, []string{"alpha", "beta", "gamma"}) {
 		t.Errorf("picked survived as %v, want all three", picked)
+	}
+}
+
+// A toggle posts a hidden companion before its box, so joining every value
+// renders ", true". Only a multiselect joins.
+func TestReviewValuePerType(t *testing.T) {
+	v := formValues{}
+	v.Set("enabled", "", "true")
+	v.Set("picked", "alpha", "beta")
+
+	toggle := &config.Element{Name: "enabled", Type: config.ElementToggle}
+	if got := reviewValue(toggle, v); got != "true" {
+		t.Errorf("toggle = %q, want %q", got, "true")
+	}
+
+	multi := &config.Element{Name: "picked", Type: config.ElementMultiselect}
+	if got := reviewValue(multi, v); got != "alpha, beta" {
+		t.Errorf("multiselect = %q, want both", got)
 	}
 }

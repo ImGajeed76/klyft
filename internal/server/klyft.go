@@ -381,7 +381,7 @@ func (s *Server) reviewItems(k *config.Klyft, values formValues) []web.ReviewIte
 			}
 			out = append(out, web.ReviewItem{
 				Label:  label,
-				Value:  strings.Join(values.All(e.Name), ", "),
+				Value:  reviewValue(e, values),
 				Secret: e.Type == config.ElementSecret,
 			})
 		}
@@ -579,4 +579,16 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 
 	s.runs.DropPending(runID)
 	s.runs.Finish(runID, last)
+}
+
+// reviewValue renders one collected value for the review step.
+//
+// Only a multiselect joins its values. Everything else takes the single
+// effective one, because a toggle posts a hidden companion before its box and
+// joining both reads as ", true".
+func reviewValue(e *config.Element, values formValues) string {
+	if e.Type == config.ElementMultiselect {
+		return strings.Join(values.All(e.Name), ", ")
+	}
+	return values.One(e.Name)
 }

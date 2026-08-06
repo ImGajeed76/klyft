@@ -180,11 +180,20 @@
   // The class comes from the server alongside the outcome, so this is the same
   // mapping the server-rendered badges use rather than a second copy to keep in
   // step. The fallback covers a run recorded before the field existed.
+  // The badge sits in a fixed-width slot rather than being fixed-width itself.
+  // Outcome words differ in length, from "ok" to "timed out", so a pill sized
+  // to its text pushes every title to a different place and the column reads as
+  // ragged. Widening the pill instead would leave "ok" floating in a box.
   function badgeFor(item) {
+    var slot = document.createElement("span");
+    slot.className = "w-20 flex-none";
+
     var el = document.createElement("span");
-    el.className = "k-badge flex-none " + (item.badge || "k-badge-idle");
+    el.className = "k-badge " + (item.badge || "k-badge-idle");
     el.textContent = item.outcome || "running";
-    return el;
+
+    slot.appendChild(el);
+    return slot;
   }
 
   function runRow(r) {
@@ -309,6 +318,26 @@
     return el;
   }
 
+  // markLost closes out a run whose outcome the server can no longer supply.
+  //
+  // Only when it was still running: a run that already finished has its answer
+  // recorded here, and the later 404 is just the server forgetting a thing it
+  // no longer owes anyone.
+  function markLost(id) {
+    var runs = loadRuns();
+    var i = runs.findIndex(function (r) {
+      return r.id === id;
+    });
+    if (i < 0 || runs[i].done) return;
+
+    runs[i].done = true;
+    runs[i].outcome = "lost";
+    runs[i].badge = "k-badge-warn";
+    runs[i].message = "The server restarted or forgot this run; whether it finished is unknown.";
+    saveRuns(runs);
+    renderRuns();
+  }
+
   // secondsSince renders whole seconds, which is all a running counter needs.
   // Milliseconds ticking here would be movement without information.
   function secondsSince(iso) {
@@ -329,8 +358,14 @@
 
   // Poll a run until it finishes. The id is the capability: holding it is what
   // permits fetching the result, so nothing else needs to be sent.
-  function trackRun(id, request) {
-    upsertRun({ id: id, request: request, outcome: "running", done: false, started: new Date().toISOString() });
+  // started is written only when the run is new. Resuming one after a reload
+  // must not stamp it again: upsertRun merges over the stored record, so
+  // rewriting the field throws away when the run actually began and the counter
+  // starts from zero every time the page is refreshed.
+  function trackRun(id, request, started) {
+    var seed = { id: id, request: request, outcome: "running", done: false };
+    if (started) seed.started = started;
+    upsertRun(seed);
     setPanelOpen(true);
 
     var attempts = 0;
@@ -338,12 +373,20 @@
       attempts++;
       fetch("/runs/" + encodeURIComponent(id))
         .then(function (res) {
-          // A collected run is forgotten by the server, so a 404 after we have
-          // already recorded the outcome is expected, not an error.
           return res.ok ? res.json() : null;
         })
         .then(function (run) {
-          if (!run) return;
+          if (!run) {
+            // The server has no record of it. Either it was collected after
+            // finishing, which is ordinary, or the process restarted mid-run
+            // and the outcome is simply gone: runs live in memory, by design.
+            //
+            // Either way the row must stop claiming to be running. A spinner
+            // that never resolves is worse than saying the answer was lost,
+            // because it invites someone to keep waiting for it.
+            markLost(id);
+            return;
+          }
           upsertRun(run);
           if (!run.done && attempts < 600) {
             setTimeout(poll, 1000);
@@ -451,12 +494,31 @@
   // Which ones those are is declared by the markup, not guessed at here. A
   // control carrying data-scroll-top is saying "this changes where you are".
   function initScroll() {
-    document.body.addEventListener("htmx:afterSwap", function (e) {
-      var trigger = e.detail && e.detail.requestConfig && e.detail.requestConfig.elt;
-      if (!trigger || !trigger.closest("[data-scroll-top]")) return;
+    var keep = 0;
 
+    // Captured before the swap, because taking the element out of the scroll
+    // container collapses its scrollHeight to zero, which clamps scrollTop to
+    // zero. Putting the content back does not restore the position: by then the
+    // number is already gone. Moving the scroll onto a wrapper htmx never swaps
+    // is necessary but not sufficient on its own.
+    document.body.addEventListener("htmx:beforeSwap", function () {
       var scroller = document.getElementById("scroller");
-      if (scroller) scroller.scrollTop = 0;
+      keep = scroller ? scroller.scrollTop : 0;
+    });
+
+    document.body.addEventListener("htmx:afterSwap", function (e) {
+      var scroller = document.getElementById("scroller");
+      if (!scroller) return;
+
+      // Some swaps really are a new place, and arriving already scrolled
+      // halfway down is wrong. Which ones is declared by the markup rather than
+      // guessed at here.
+      var trigger = e.detail && e.detail.requestConfig && e.detail.requestConfig.elt;
+      if (trigger && trigger.closest("[data-scroll-top]")) {
+        scroller.scrollTop = 0;
+        return;
+      }
+      scroller.scrollTop = keep;
     });
   }
 
@@ -473,7 +535,9 @@
     // The server answers an action with the run id before the work finishes,
     // so the browser can record it and still find the run after a reload.
     document.body.addEventListener("klyft:run-started", function (e) {
-      if (e.detail && e.detail.id) trackRun(e.detail.id, e.detail.request);
+      if (e.detail && e.detail.id) {
+        trackRun(e.detail.id, e.detail.request, new Date().toISOString());
+      }
     });
 
     // Resume anything that was still running when the page was last closed.
@@ -482,6 +546,7 @@
         return !r.done;
       })
       .forEach(function (r) {
+        // No timestamp: keep the one already stored.
         trackRun(r.id, r.request);
       });
   }

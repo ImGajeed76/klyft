@@ -79,7 +79,7 @@ func (b *Built) HTTPRequest() (*http.Request, error) {
 // scope is what the caller has in hand. The request's declared inputs decide
 // what it actually reads, so a caller passing extra values changes nothing:
 // that is what keeps a request reusable across callers with different naming.
-func (b *Builder) Build(r *config.Request, wiring map[string]string, scope eval.Scope) (*Built, error) {
+func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope eval.Scope) (*Built, error) {
 	local, err := b.resolveInputs(r, wiring, scope)
 	if err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func (b *Builder) Build(r *config.Request, wiring map[string]string, scope eval.
 // then an environment variable, then a default. A caller cannot override a
 // value the request pinned, which is the point of pinning it.
 func (b *Builder) resolveInputs(
-	r *config.Request, wiring map[string]string, scope eval.Scope,
+	r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
 ) (eval.Scope, error) {
 	local := make(eval.Scope, len(r.Input)+1)
 
@@ -155,8 +155,8 @@ func (b *Builder) resolveInputs(
 			}
 			local[name] = v
 
-		case wiring[name] != "":
-			v, err := b.cache.Eval(wiring[name], scope)
+		case !wiring[name].IsZero():
+			v, err := b.cache.Eval(string(wiring[name]), scope)
 			if err != nil {
 				return nil, fmt.Errorf("input %q: %w", name, err)
 			}

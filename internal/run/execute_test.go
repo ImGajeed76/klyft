@@ -1,0 +1,434 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/eval"
+)
+
+// fakeUpstream is a stand-in API. Tests never touch a real cluster: klyft can
+// create and delete things, and a test suite that can reach production is a
+// test suite that will eventually break it.
+type fakeUpstream struct {
+	*httptest.Server
+	requests atomic.Int64
+}
+
+func newUpstream(t *testing.T, handler http.HandlerFunc) *fakeUpstream {
+	t.Helper()
+	f := &fakeUpstream{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.requests.Add(1)
+		handler(w, r)
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+// newExecutor wires an executor against a fake upstream, with sleeping stubbed
+// out so a poll loop runs at full speed.
+func newExecutor(t *testing.T, baseURL string, requests map[string]*config.Request) *Executor {
+	t.Helper()
+
+	global := &config.Global{}
+	global.API.BaseURL = baseURL
+
+	e := NewExecutor(global, eval.NewCache(), nil, func(id string) *config.Request {
+		return requests[id]
+	})
+	e.sleep = func(context.Context, time.Duration) error { return nil }
+	return e
+}
+
+// writeJSON is the one place a test handler encodes a response, so the error
+// is handled once rather than discarded at every call site.
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func jsonHandler(status int, body any) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, status, body)
+	}
+}
+
+func TestExecuteSimpleRequest(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
+		"data": []any{
+			map[string]any{"node": "panther"},
+			map[string]any{"node": "badger"},
+		},
+	}))
+
+	req := decodeRequest(t, `
+[send]
+path = "/nodes"
+
+[output]
+nodes = "{{ map(response.data, .node) }}"
+`)
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	nodes, ok := res.Outputs["nodes"].([]any)
+	if !ok {
+		t.Fatalf("nodes: got %#v", res.Outputs["nodes"])
+	}
+	if len(nodes) != 2 || nodes[0] != "panther" {
+		t.Errorf("nodes: got %#v", nodes)
+	}
+}
+
+// TestHTTPErrorIsFailureNotError separates the two: a 500 means the request ran
+// and the answer was no, which is different from being unable to ask.
+func TestHTTPErrorIsFailureNotError(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusInternalServerError, map[string]any{
+		"message": "storage 'flash' does not support resize",
+	}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(),
+		decodeRequest(t, "[send]\nmethod = \"POST\"\npath = \"/resize\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeFailed)
+	}
+	if res.Status != http.StatusInternalServerError {
+		t.Errorf("status: got %d", res.Status)
+	}
+	// The upstream names the exact constraint that failed, which is usually all
+	// a reader needs, so klyft passes it through rather than paraphrasing.
+	if want := "storage 'flash' does not support resize"; !contains([]string{res.Message}, res.Message) ||
+		res.Message == "" || !containsSubstring(res.Message, want) {
+		t.Errorf("message should carry the upstream text, got %q", res.Message)
+	}
+}
+
+// TestSuccessExpressionOverridesStatus covers the API that answers 200 with an
+// error in the body, which is the whole reason `success` exists.
+func TestSuccessExpressionOverridesStatus(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
+		"ok":     false,
+		"detail": "quota exceeded",
+	}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+method = "POST"
+path = "/x"
+success = "{{ response.ok }}"
+`), nil, nil)
+
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("a 200 with ok=false must count as failed, got %s", res.Outcome)
+	}
+	if res.Status != http.StatusOK {
+		t.Errorf("status should still be recorded as 200, got %d", res.Status)
+	}
+}
+
+func TestDisabledRequestIsSkipped(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+	// disabled sits at the top level, not inside [send]: it decides whether the
+	// request runs at all, which is not a wire concern.
+	res := newExecutor(t, up.URL, nil).Do(t.Context(),
+		decodeRequest(t, "disabled = \"{{ true }}\"\n\n[send]\npath = \"/x\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeSkipped {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeSkipped)
+	}
+	if n := up.requests.Load(); n != 0 {
+		t.Errorf("a disabled request must not be sent, but the upstream saw %d", n)
+	}
+}
+
+// TestPollUntilDone is the async path: a write answers with a task id, and klyft
+// keeps asking a different endpoint whether it has finished.
+func TestPollUntilDone(t *testing.T) {
+	var polls atomic.Int64
+
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/clone" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			return
+		}
+		// Report running twice, then finished.
+		state := "running"
+		if polls.Add(1) >= 3 {
+			state = "stopped"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{"status": state, "exitstatus": "OK"},
+		})
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}/status"
+
+[output]
+status = "{{ response.data.status }}"
+exitstatus = "{{ response.data.exitstatus }}"
+`)
+
+	cloneReq := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+timeout = "30s"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+error = "{{ poll.exitstatus }}"
+
+[send.poll.input]
+upid = "{{ response.data }}"
+
+[output]
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+	res := e.Do(t.Context(), cloneReq, nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if res.Polls != 3 {
+		t.Errorf("polls: got %d, want 3", res.Polls)
+	}
+	if res.Outputs["upid"] != "UPID:panther:0001" {
+		t.Errorf("upid: got %#v", res.Outputs["upid"])
+	}
+}
+
+// TestPollFinishedButFailed is the distinction that makes `until` and `success`
+// separate questions: a task can finish and still have gone wrong.
+func TestPollFinishedButFailed(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/clone" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:x"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{
+				"status":     "stopped",
+				"exitstatus": "no space left on device",
+			},
+		})
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}"
+
+[output]
+status = "{{ response.data.status }}"
+exitstatus = "{{ response.data.exitstatus }}"
+`)
+	cloneReq := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+error = "{{ poll.exitstatus }}"
+
+[send.poll.input]
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+	res := e.Do(t.Context(), cloneReq, nil, nil)
+
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeFailed)
+	}
+	if res.Message != "no space left on device" {
+		t.Errorf("message should come from the error expression, got %q", res.Message)
+	}
+}
+
+// TestPollTimeoutSaysStoppedWaiting checks the wording as much as the
+// behaviour. The upstream operation is still running, so calling this
+// "cancelled" would tell the reader something false.
+func TestPollTimeoutSaysStoppedWaiting(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/clone" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:x"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{"status": "running"},
+		})
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}"
+
+[output]
+status = "{{ response.data.status }}"
+`)
+	cloneReq := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+timeout = "5ms"
+until = "{{ poll.status == 'stopped' }}"
+
+[send.poll.input]
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+
+	// A clock that jumps forward a minute on every reading, so the poll deadline
+	// passes without the test waiting on real time.
+	//
+	// It has to advance rather than sit at a fixed future point: now() is read
+	// once to compute the deadline and again to test it, so a constant clock
+	// never gets past its own deadline and the loop spins forever. That is
+	// exactly what happened the first time this was written.
+	start := time.Now()
+	var ticks int
+	e.now = func() time.Time {
+		ticks++
+		return start.Add(time.Duration(ticks) * time.Minute)
+	}
+
+	res := e.Do(t.Context(), cloneReq, nil, nil)
+
+	if res.Outcome != OutcomeTimedOut {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeTimedOut)
+	}
+	if !containsSubstring(res.Message, "may still be running upstream") {
+		t.Errorf("the message must not imply anything was cancelled, got %q", res.Message)
+	}
+}
+
+func TestPollTargetMissingIsAnError(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "UPID:x"}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "nowhere"
+interval = "1ms"
+until = "{{ poll.status == 'stopped' }}"
+`), nil, nil)
+
+	if res.Outcome != OutcomeError {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeError)
+	}
+}
+
+// TestNonJSONResponseIsReadable checks that an HTML error page does not become
+// an internal failure. Plenty of APIs answer errors in HTML.
+func TestNonJSONResponseIsReadable(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		if _, err := w.Write([]byte("<html><body>502 Bad Gateway</body></html>")); err != nil {
+			t.Errorf("writing response: %v", err)
+		}
+	})
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(),
+		decodeRequest(t, "[send]\npath = \"/x\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if !containsSubstring(res.Message, "Bad Gateway") {
+		t.Errorf("message should carry the body, got %q", res.Message)
+	}
+}
+
+func TestUnreachableUpstreamIsAnError(t *testing.T) {
+	// A port nothing is listening on.
+	e := newExecutor(t, "http://127.0.0.1:1", nil)
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/x\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeError {
+		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeError)
+	}
+	if res.Status != 0 {
+		t.Errorf("status should be 0 when no response arrived, got %d", res.Status)
+	}
+}
+
+// TestOutputsDoNotLeakIntoCallerScope: a request reads its caller's scope but
+// must not mutate it, or one request could silently change another's inputs.
+func TestOutputsDoNotLeakIntoCallerScope(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"value": "from-upstream"}))
+
+	scope := eval.Scope{"existing": "untouched"}
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/x"
+
+[output]
+existing = "{{ response.value }}"
+`), nil, scope)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if scope["existing"] != "untouched" {
+		t.Errorf("the caller's scope was mutated: %#v", scope["existing"])
+	}
+	if res.Outputs["existing"] != "from-upstream" {
+		t.Errorf("the output should still be produced, got %#v", res.Outputs["existing"])
+	}
+}
+
+func containsSubstring(haystack, needle string) bool {
+	return len(needle) == 0 || (len(haystack) >= len(needle) &&
+		indexOf(haystack, needle) >= 0)
+}
+
+func indexOf(haystack, needle string) int {
+	for i := 0; i+len(needle) <= len(haystack); i++ {
+		if haystack[i:i+len(needle)] == needle {
+			return i
+		}
+	}
+	return -1
+}

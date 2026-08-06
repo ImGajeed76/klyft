@@ -46,7 +46,7 @@ func TestBuildGolden(t *testing.T) {
 		name    string
 		global  string
 		request string
-		wiring  map[string]string
+		wiring  map[string]config.Expr
 		scope   eval.Scope
 
 		wantMethod string
@@ -71,7 +71,7 @@ node = { required = true }
 [send]
 path = "/nodes/{{ node }}/qemu"
 `,
-			wiring:     map[string]string{"node": "{{ chosen }}"},
+			wiring:     map[string]config.Expr{"node": "{{ chosen }}"},
 			scope:      eval.Scope{"chosen": "panther"},
 			wantMethod: "GET",
 			wantURL:    "https://pve.example.test/api2/json/nodes/panther/qemu",
@@ -89,7 +89,7 @@ template = { required = true }
 method = "POST"
 path = "/qemu/{{ template }}/clone"
 `,
-			wiring:     map[string]string{"template": "{{ tmpl }}"},
+			wiring:     map[string]config.Expr{"template": "{{ tmpl }}"},
 			scope:      eval.Scope{"tmpl": float64(9001)},
 			wantMethod: "POST",
 			wantURL:    "https://pve.example.test/api2/json/qemu/9001/clone",
@@ -113,7 +113,7 @@ name = "{{ name }}"
 full = true
 cores = 2
 `,
-			wiring: map[string]string{
+			wiring: map[string]config.Expr{
 				"vmid": "{{ id }}",
 				"name": "{{ guest }}",
 			},
@@ -345,7 +345,7 @@ mode = { value = "pinned" }
 path = "/x/{{ mode }}"
 `)
 		b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
-		built, err := b.Build(req, map[string]string{"mode": "{{ attempt }}"}, eval.Scope{"attempt": "override"})
+		built, err := b.Build(req, map[string]config.Expr{"mode": "{{ attempt }}"}, eval.Scope{"attempt": "override"})
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
@@ -363,7 +363,7 @@ mode = { default = "fallback" }
 path = "/x/{{ mode }}"
 `)
 		b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
-		built, err := b.Build(req, map[string]string{"mode": "{{ chosen }}"}, eval.Scope{"chosen": "wired"})
+		built, err := b.Build(req, map[string]config.Expr{"mode": "{{ chosen }}"}, eval.Scope{"chosen": "wired"})
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}

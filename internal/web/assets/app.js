@@ -585,6 +585,37 @@
   //
   // Which ones those are is declared by the markup, not guessed at here. A
   // control carrying data-scroll-top is saying "this changes where you are".
+  // htmx swaps nothing on a 4xx or 5xx, and an action button asks for no swap
+  // at all, so a refused action left the page identical to a successful one.
+  function initRequestErrors() {
+    document.body.addEventListener("htmx:responseError", function (e) {
+      var xhr = e.detail && e.detail.xhr;
+      var text = xhr && xhr.responseText ? xhr.responseText.trim() : "";
+      reportFailure(e, text || (xhr ? "refused with " + xhr.status : "refused"));
+    });
+
+    document.body.addEventListener("htmx:sendError", function (e) {
+      reportFailure(e, "could not reach klyft");
+    });
+  }
+
+  // Recorded as a run, because that is where a reader already looks for what
+  // happened. Marked local so it is never confused with one the server knows.
+  function reportFailure(e, message) {
+    var cfg = e.detail && e.detail.requestConfig;
+    upsertRun({
+      id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+      request: (cfg && cfg.path) || "request",
+      outcome: "error",
+      badge: "k-badge-bad",
+      done: true,
+      message: message.slice(0, 300),
+      started: new Date().toISOString(),
+      elapsed: "",
+    });
+    setPanelOpen(true);
+  }
+
   function initScroll() {
     var keep = 0;
 
@@ -622,6 +653,7 @@
     initDrawer();
     initRunPanel();
     initConfirm();
+    initRequestErrors();
     renderRuns();
 
     // The server answers an action with the run id before the work finishes,

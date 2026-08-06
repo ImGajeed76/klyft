@@ -233,7 +233,9 @@
   {{if eq .Kind "toggle"}}
     {{template "control" .}}
   {{else}}
-    <label class="k-label" for="e-{{.Name}}">
+    {{/* A radio group is not a control, so it carries no id to point `for` at.
+         The label names the group through aria-labelledby instead. */}}
+    <label class="k-label" id="l-{{.Name}}" {{if ne .Kind "radio"}}for="e-{{.Name}}"{{end}}>
       {{.Label}}
       {{if .Required}}<span class="text-destructive" aria-hidden="true">*</span>{{end}}
     </label>
@@ -261,6 +263,8 @@
             {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
             {{if .Required}}required{{end}}
             {{if .Disabled}}disabled{{end}}
+            {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
+            {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
             hx-post="{{.PostTo}}" hx-trigger="keyup changed delay:300ms"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">{{.Value}}</textarea>
@@ -271,6 +275,8 @@
             id="e-{{.Name}}" name="{{.Name}}"
             {{if .Required}}required{{end}}
             {{if .Disabled}}disabled{{end}}
+            {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
+            {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
             hx-post="{{.PostTo}}" hx-trigger="change"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">
@@ -285,7 +291,10 @@
 {{else if eq .Kind "multiselect"}}
   <select class="k-control {{if .Invalid}}k-control-invalid{{end}}" multiple
           id="e-{{.Name}}" name="{{.Name}}"
+          {{if .Required}}required{{end}}
           {{if .Disabled}}disabled{{end}}
+          {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
+          {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
           hx-post="{{.PostTo}}" hx-trigger="change"
           hx-include="#klyft-form" hx-target="#content" hx-select="#content"
           hx-swap="outerHTML">
@@ -295,7 +304,9 @@
   </select>
 
 {{else if eq .Kind "radio"}}
-  <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="e-{{.Name}}">
+  <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="l-{{.Name}}"
+       {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
+       {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}>
     {{range $o := .Options}}
       <label class="flex items-center gap-2 text-sm">
         <input class="k-check" type="radio" name="{{$.Name}}" value="{{$o.Value}}"

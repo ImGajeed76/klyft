@@ -163,7 +163,10 @@
       {{icon "chevron-right" 14}}
     </span>
     <span class="font-medium">Runs</span>
-    <span class="k-help" data-runpanel-count>none yet</span>
+    {{/* The panel rewrites itself on a poll, so without this a run going from
+         running to failed is announced nowhere. The count only, not the list:
+         re-reading every row once a second is worse than silence. */}}
+    <span class="k-help" role="status" aria-live="polite" data-runpanel-count>none yet</span>
   </button>
 
   <div id="runs-body" class="hidden max-h-64 overflow-y-auto border-t border-border" data-runpanel-body>

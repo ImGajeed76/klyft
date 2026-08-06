@@ -249,6 +249,19 @@
     .k-card {
       border: 1px solid currentColor;
     }
+
+    /* The ring is a box-shadow, and forced-colors drops shadows, so without an
+       outline keyboard focus is invisible in the mode that needs it most. */
+    :focus-visible {
+      outline: 2px solid CanvasText;
+      outline-offset: 2px;
+    }
+
+    /* Both controls carry their checked state in a background colour alone. */
+    .k-check,
+    .k-switch {
+      border: 1px solid currentColor;
+    }
   }
 }
 
@@ -717,6 +730,15 @@
     color: var(--color-foreground);
     font-weight: 500;
     box-shadow: inset 2px 0 0 var(--color-primary);
+  }
+
+  /* The ring is a box-shadow and so is the marker, and this class sits in a
+     later layer than :focus-visible, so setting one dropped the other and the
+     current page's own link was the one row focus could not be seen on. */
+  .k-nav-item-active:focus-visible {
+    box-shadow:
+      inset 2px 0 0 var(--color-primary),
+      0 0 0 3px color-mix(in oklab, var(--color-ring) 50%, transparent);
   }
 
   .k-nav-divider {

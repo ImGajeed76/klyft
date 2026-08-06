@@ -1,0 +1,249 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/BurntSushi/toml"
+)
+
+// TestBlockOrder pins behaviour that belongs to the TOML library, not to us:
+// that MetaData.Keys reports keys in document order and starts each [[table]]
+// entry with a single-element key. klyft's whole evaluation model assumes block
+// interleaving survives decoding, so if a library upgrade ever changes this,
+// these tests are how we find out.
+func TestBlockOrder(t *testing.T) {
+	tests := []struct {
+		name  string
+		src   string
+		kinds []string
+		want  []BlockRef
+	}{
+		{
+			name:  "empty document",
+			src:   ``,
+			kinds: []string{"element", "request"},
+			want:  nil,
+		},
+		{
+			name: "single kind keeps its order",
+			src: `
+[[element]]
+name = "a"
+
+[[element]]
+name = "b"
+`,
+			kinds: []string{"element", "request"},
+			want: []BlockRef{
+				{Kind: "element", Index: 0},
+				{Kind: "element", Index: 1},
+			},
+		},
+		{
+			name: "interleaved kinds keep document order",
+			src: `
+[[element]]
+name = "name"
+
+[[request]]
+use = "list-nodes"
+
+[[element]]
+name = "node"
+
+[[request]]
+use = "list-templates"
+
+[[element]]
+name = "template"
+`,
+			kinds: []string{"element", "request"},
+			want: []BlockRef{
+				{Kind: "element", Index: 0},
+				{Kind: "request", Index: 0},
+				{Kind: "element", Index: 1},
+				{Kind: "request", Index: 1},
+				{Kind: "element", Index: 2},
+			},
+		},
+		{
+			// The case that would silently corrupt a form: a request declared
+			// before any element. If nested keys were miscounted as block
+			// starts, this ordering would come back wrong.
+			name: "request first",
+			src: `
+[[request]]
+use = "next-vmid"
+
+[[element]]
+name = "name"
+`,
+			kinds: []string{"element", "request"},
+			want: []BlockRef{
+				{Kind: "request", Index: 0},
+				{Kind: "element", Index: 0},
+			},
+		},
+		{
+			// Sub-tables and nested arrays inside a block must not register as
+			// blocks of their own.
+			name: "nested tables are not blocks",
+			src: `
+[[element]]
+name = "cores"
+type = "number"
+
+  [[element.validate]]
+  required = true
+  min = 1
+  message = "at least one"
+
+  [[element.validate]]
+  check = "{{ cores % 2 == 0 }}"
+  message = "even only"
+
+[[request]]
+use = "list-templates"
+
+  [request.input]
+  node = "{{ node }}"
+
+[[element]]
+name = "template"
+`,
+			kinds: []string{"element", "request"},
+			want: []BlockRef{
+				{Kind: "element", Index: 0},
+				{Kind: "request", Index: 0},
+				{Kind: "element", Index: 1},
+			},
+		},
+		{
+			// A view interleaves widgets and requests the same way a form
+			// interleaves elements and requests.
+			name: "widgets and requests in a view",
+			src: `
+title = "Guests"
+grid_scale = 12
+
+[[request]]
+use = "list-guests"
+
+[[widget]]
+from = "A1"
+to = "C2"
+
+[[widget]]
+from = "A3"
+to = "L12"
+
+  [[widget.column]]
+  label = "Name"
+
+[[request]]
+use = "list-nodes"
+`,
+			kinds: []string{"widget", "request"},
+			want: []BlockRef{
+				{Kind: "request", Index: 0},
+				{Kind: "widget", Index: 0},
+				{Kind: "widget", Index: 1},
+				{Kind: "request", Index: 1},
+			},
+		},
+		{
+			// Top-level tables that are not block kinds, such as [input] and
+			// [output] on a request file, must be ignored even though they also
+			// produce single-element keys.
+			name: "unrelated top-level tables are ignored",
+			src: `
+[input]
+node = { required = true }
+
+[[element]]
+name = "a"
+
+[output]
+guests = "{{ response.data }}"
+`,
+			kinds: []string{"element", "request"},
+			want: []BlockRef{
+				{Kind: "element", Index: 0},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var v map[string]any
+			md, err := toml.Decode(tt.src, &v)
+			if err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+
+			got := BlockOrder(md, tt.kinds...)
+
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d blocks %v, want %d %v", len(got), got, len(tt.want), tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("block %d: got %+v, want %+v", i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// TestBlockOrderIndicesAddressDecodedSlices checks the contract that makes
+// BlockRef useful: an index must address the matching entry in the slice a
+// decoder produced for that kind. An order that does not line up with the
+// decoded data is worse than no order at all.
+func TestBlockOrderIndicesAddressDecodedSlices(t *testing.T) {
+	src := `
+[[element]]
+name = "first"
+
+[[request]]
+use = "req-a"
+
+[[element]]
+name = "second"
+
+[[request]]
+use = "req-b"
+`
+	var doc struct {
+		Element []struct {
+			Name string `toml:"name"`
+		} `toml:"element"`
+		Request []struct {
+			Use string `toml:"use"`
+		} `toml:"request"`
+	}
+
+	md, err := toml.Decode(src, &doc)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	var walked []string
+	for _, ref := range BlockOrder(md, "element", "request") {
+		switch ref.Kind {
+		case "element":
+			walked = append(walked, doc.Element[ref.Index].Name)
+		case "request":
+			walked = append(walked, doc.Request[ref.Index].Use)
+		}
+	}
+
+	want := []string{"first", "req-a", "second", "req-b"}
+	if len(walked) != len(want) {
+		t.Fatalf("got %v, want %v", walked, want)
+	}
+	for i := range want {
+		if walked[i] != want[i] {
+			t.Fatalf("got %v, want %v", walked, want)
+		}
+	}
+}

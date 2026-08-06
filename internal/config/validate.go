@@ -1,0 +1,223 @@
+package config
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
+)
+
+// Validate checks a loaded config and reports every problem it can find.
+//
+// This is where klyft earns the constraints it imposes elsewhere. Because
+// blocks run top to bottom and every unit declares its interface, the set of
+// names in scope at any point is knowable here, so a request wired to a value
+// that does not exist yet is caught before anything runs.
+//
+// Like Load, it collects rather than stopping at the first problem.
+func Validate(cfg *Config) Diagnostics {
+	var diags Diagnostics
+
+	v := &validator{cfg: cfg, diags: &diags}
+
+	v.checkGlobal()
+	for _, id := range sortedRequestIDs(cfg) {
+		v.checkRequest(cfg.Request[id])
+	}
+	for _, id := range sortedFormIDs(cfg) {
+		v.checkForm(cfg.Form[id])
+	}
+	for _, id := range sortedKlyftIDs(cfg) {
+		v.checkKlyft(cfg.Klyft[id])
+	}
+	for _, id := range sortedViewIDs(cfg) {
+		v.checkView(cfg.View[id])
+	}
+
+	return diags
+}
+
+type validator struct {
+	cfg   *Config
+	diags *Diagnostics
+}
+
+// expr compiles one expression from config, reporting a located error.
+// It returns nil when the expression was omitted or failed to compile.
+func (v *validator) expr(file, where string, e Expr) *eval.Template {
+	if e.IsZero() {
+		return nil
+	}
+	t, err := eval.Compile(string(e))
+	if err != nil {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s: %v", where, err),
+		})
+		return nil
+	}
+	return t
+}
+
+// checkScope reports any name an expression reads that is not in scope.
+func (v *validator) checkScope(file, where string, t *eval.Template, scope *Scope, builtins ...string) {
+	if t == nil {
+		return
+	}
+	allowed := make(map[string]bool, len(builtins))
+	for _, b := range builtins {
+		allowed[b] = true
+	}
+
+	for _, dep := range t.Deps() {
+		if allowed[dep] || scope.Has(dep) {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s reads %q, which is not in scope here", where, dep),
+			Detail:   inScopeDetail(scope),
+			Hint:     v.suggestName(dep, scope, allowed),
+		})
+	}
+}
+
+// inScopeDetail renders what a reader can use instead.
+func inScopeDetail(scope *Scope) string {
+	if scope.Len() == 0 {
+		return "Nothing is in scope at this point."
+	}
+	return "in scope here:  " + strings.Join(scope.Names(), "  ")
+}
+
+// suggestName offers the closest available name, which turns a rejection into a
+// fix when the cause is a typo.
+func (v *validator) suggestName(want string, scope *Scope, builtins map[string]bool) string {
+	candidates := scope.Names()
+	for b := range builtins {
+		candidates = append(candidates, b)
+	}
+	sort.Strings(candidates)
+	return hintNearest(want, candidates)
+}
+
+// checkGlobal validates klyft.toml.
+func (v *validator) checkGlobal() {
+	g := &v.cfg.Global
+	file := GlobalFile
+
+	credentials := make(map[string]bool, len(g.Credential))
+	for i := range g.Credential {
+		c := &g.Credential[i]
+		switch {
+		case c.Name == "":
+			v.diags.Errorf(file, 0, "credential %d has no name", i+1)
+		case credentials[c.Name]:
+			v.diags.Errorf(file, 0, "duplicate credential %q", c.Name)
+		default:
+			credentials[c.Name] = true
+		}
+
+		if !c.Input && c.Env == "" {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("credential %q has no source", c.Name),
+				Detail:   "Set input = true to ask the visitor for it, or env = \"...\" to read it\nfrom the environment.",
+			})
+		}
+
+		v.checkAttach(file, c)
+	}
+
+	for i := range g.Sidebar {
+		v.checkSidebarEntry(file, i, &g.Sidebar[i])
+	}
+}
+
+// checkAttach makes sure a credential says where it goes.
+func (v *validator) checkAttach(file string, c *Credential) {
+	switch c.Attach {
+	case AttachHeader:
+		if c.Header == "" {
+			v.diags.Errorf(file, 0, "credential %q attaches to a header but names none", c.Name)
+		}
+	case AttachCookie:
+		if c.Cookie == "" {
+			v.diags.Errorf(file, 0, "credential %q attaches to a cookie but names none", c.Name)
+		}
+	case AttachQuery:
+		if c.Query == "" {
+			v.diags.Errorf(file, 0, "credential %q attaches to a query parameter but names none", c.Name)
+		}
+	case "":
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("credential %q does not say where to attach", c.Name),
+			Detail:   "Set attach to one of: header, cookie, query.",
+		})
+	default:
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("credential %q has unknown attach %q", c.Name, c.Attach),
+			Hint:     hintNearest(string(c.Attach), []string{"header", "cookie", "query"}),
+		})
+	}
+}
+
+// checkSidebarEntry makes sure navigation points somewhere real.
+func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
+	where := fmt.Sprintf("sidebar entry %d", i+1)
+
+	if e.Divider {
+		if e.View != "" || e.Klyft != "" || e.Name != "" {
+			v.diags.Warnf(file, 0, "%s is a divider, so its other settings are ignored", where)
+		}
+		return
+	}
+
+	switch {
+	case e.View != "" && e.Klyft != "":
+		v.diags.Errorf(file, 0, "%s points at both a view and a klyft", where)
+	case e.View != "":
+		if _, ok := v.cfg.View[e.View]; !ok {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("%s points at view %q, which does not exist", where, e.View),
+				Hint:     hintNearest(e.View, sortedViewIDs(v.cfg)),
+			})
+		}
+	case e.Klyft != "":
+		if _, ok := v.cfg.Klyft[e.Klyft]; !ok {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("%s points at klyft %q, which does not exist", where, e.Klyft),
+				Hint:     hintNearest(e.Klyft, sortedKlyftIDs(v.cfg)),
+			})
+		}
+	default:
+		v.diags.Errorf(file, 0, "%s points at nothing", where)
+	}
+}
+
+// sorted*IDs give deterministic iteration over the config's maps.
+func sortedRequestIDs(cfg *Config) []string { return sortedMapKeys(cfg.Request) }
+func sortedFormIDs(cfg *Config) []string    { return sortedMapKeys(cfg.Form) }
+func sortedKlyftIDs(cfg *Config) []string   { return sortedMapKeys(cfg.Klyft) }
+func sortedViewIDs(cfg *Config) []string    { return sortedMapKeys(cfg.View) }
+
+func sortedMapKeys[T any](m map[string]T) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

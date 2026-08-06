@@ -1,0 +1,29 @@
+title = "Create VM"
+icon = "plus"
+
+# Runs before the first step, so vmid is in scope for submit.
+[[request]]
+use = "next-vmid"
+
+[[step]]
+title = "Basics"
+form = "guest-basics"
+
+# Steps first, then submit. Submit is the only place in a klyft where anything
+# is written, so there is exactly one path that changes the cluster.
+[[submit]]
+use = "clone-vm"
+
+  [submit.input]
+  node = "{{ node }}"
+  template = "{{ template }}"
+  vmid = "{{ vmid }}"
+  name = "{{ name }}"
+
+[[submit]]
+use = "start-guest"
+disabled = "{{ !start_now }}"
+
+  [submit.input]
+  node = "{{ node }}"
+  vmid = "{{ vmid }}"

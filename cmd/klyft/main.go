@@ -95,6 +95,11 @@ func cmdVerify(args []string) int {
 		return 1
 	}
 
+	// Validation only runs on what parsed. A file that failed to load is not in
+	// cfg, so checking references into it would produce a second, confusing
+	// error about something the reader already knows is broken.
+	diags = append(diags, config.Validate(cfg)...)
+
 	seen := reportPerFile(r, cfg, diags)
 	r.Diagnostics(diags)
 	r.Summary(seen, diags)

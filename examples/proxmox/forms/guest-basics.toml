@@ -1,0 +1,82 @@
+# Blocks run top to bottom and only affect what comes below them, which is what
+# makes the template list depend on the chosen node without any risk of a cycle.
+
+[[element]]
+name = "name"
+type = "text"
+label = "Guest name"
+help = "Becomes the hostname"
+placeholder = "web-01"
+
+  [[element.validate]]
+  required = true
+  minlength = 1
+  maxlength = 63
+  message = "1 to 63 characters"
+
+[[request]]
+use = "list-nodes"
+
+[[element]]
+name = "node"
+type = "select"
+label = "Node"
+options = "{{ nodes }}"
+
+  [[element.validate]]
+  required = true
+  message = "Pick a node"
+
+# Reruns whenever node changes, because its wiring reads node. Nothing declares
+# that dependency; it is derived from the expression.
+[[request]]
+use = "list-templates"
+
+  [request.input]
+  node = "{{ node }}"
+
+[[element]]
+name = "template"
+type = "select"
+label = "Template"
+options = "{{ templates }}"
+option_value = "vmid"
+option_label = "name"
+disabled = "{{ len(templates) == 0 }}"
+
+  [[element.validate]]
+  required = true
+  message = "Pick a template"
+
+[[element]]
+type = "label"
+text = "Choose a node to see the templates it can clone."
+visible = "{{ len(templates) == 0 }}"
+
+[[element]]
+name = "cores"
+type = "number"
+label = "Cores"
+default = 2
+
+  [[element.validate]]
+  required = true
+  min = 1
+  max = 8
+  step = 1
+  message = "1 to 8 cores"
+
+[[element]]
+name = "start_now"
+type = "toggle"
+label = "Start after creation"
+default = true
+
+# Only these names reach the klyft. Everything else, including the fetched node
+# and template lists, stays local and is discarded.
+[output]
+name = "{{ name }}"
+node = "{{ node }}"
+template = "{{ template }}"
+cores = "{{ cores }}"
+start_now = "{{ start_now }}"

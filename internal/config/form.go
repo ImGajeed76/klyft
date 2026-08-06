@@ -75,29 +75,66 @@ type ValidateRule struct {
 	Message Value `toml:"message"`
 }
 
+// Names of the fields on a validate rule, as written in config.
+const (
+	FieldRequired  = "required"
+	FieldMin       = "min"
+	FieldMax       = "max"
+	FieldStep      = "step"
+	FieldMinLength = "minlength"
+	FieldMaxLength = "maxlength"
+	FieldPattern   = "pattern"
+	FieldCheck     = "check"
+	FieldMessage   = "message"
+)
+
+// Fields returns every field this rule sets, paired with its value and sorted
+// by name.
+//
+// One list, used for three things: deciding whether a rule carries constraints,
+// naming them in a diagnostic, and walking their expressions. An eighth field
+// therefore cannot be added to one place and forgotten in another. Sorted so
+// diagnostics do not shuffle between runs, which iterating a map would cause.
+func (r ValidateRule) Fields() []RuleField {
+	all := []RuleField{
+		{Name: FieldMax, Value: r.Max, Constraint: true},
+		{Name: FieldMaxLength, Value: r.MaxLength, Constraint: true},
+		{Name: FieldMessage, Value: r.Message},
+		{Name: FieldMin, Value: r.Min, Constraint: true},
+		{Name: FieldMinLength, Value: r.MinLength, Constraint: true},
+		{Name: FieldPattern, Value: r.Pattern, Constraint: true},
+		{Name: FieldRequired, Value: r.Required, Constraint: true},
+		{Name: FieldStep, Value: r.Step, Constraint: true},
+	}
+
+	out := make([]RuleField, 0, len(all))
+	for _, f := range all {
+		if !f.Value.IsZero() {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// RuleField is one field set on a validate rule.
+type RuleField struct {
+	Name  string
+	Value Value
+	// Constraint marks a field the renderer can lift into an HTML attribute,
+	// as opposed to one that only affects the message.
+	Constraint bool
+}
+
 // HasConstraints reports whether this rule sets any field the renderer can lift
 // into an HTML attribute.
 func (r ValidateRule) HasConstraints() bool { return len(r.ConstraintNames()) > 0 }
 
-// ConstraintNames returns the constraint fields this rule sets, sorted. It is
-// the single list of what counts as a constraint; HasConstraints derives from
-// it so an eighth field cannot be added to one and forgotten in the other.
+// ConstraintNames returns the constraint fields this rule sets, sorted.
 func (r ValidateRule) ConstraintNames() []string {
 	var names []string
-	for _, c := range []struct {
-		name string
-		set  bool
-	}{
-		{"max", !r.Max.IsZero()},
-		{"maxlength", !r.MaxLength.IsZero()},
-		{"min", !r.Min.IsZero()},
-		{"minlength", !r.MinLength.IsZero()},
-		{"pattern", !r.Pattern.IsZero()},
-		{"required", !r.Required.IsZero()},
-		{"step", !r.Step.IsZero()},
-	} {
-		if c.set {
-			names = append(names, c.name)
+	for _, f := range r.Fields() {
+		if f.Constraint {
+			names = append(names, f.Name)
 		}
 	}
 	return names
@@ -119,7 +156,20 @@ type Element struct {
 	Placeholder string `toml:"placeholder"`
 
 	// Options supplies the choices for a select, multiselect, or radio.
+	//
+	// The expression yields either a list of scalars, where each is both the
+	// stored value and the visible label, or a list of objects, in which case
+	// OptionValue and OptionLabel name the fields to read.
 	Options Expr `toml:"options"`
+
+	// OptionValue and OptionLabel name fields within an option object.
+	//
+	// These exist because the expression language cannot build a map literal
+	// inside a predicate, so `map(xs, {id: .a, label: .b})` is not expressible.
+	// Naming the fields is also better than reshaping the data: the renderer
+	// learns the shape declaratively instead of having to trust a projection.
+	OptionValue string `toml:"option_value"`
+	OptionLabel string `toml:"option_label"`
 
 	// Default is the initial value.
 	Default Value `toml:"default"`

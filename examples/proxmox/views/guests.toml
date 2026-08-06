@@ -1,0 +1,57 @@
+title = "Guests"
+scroll = "vertical"
+grid_scale = 12
+refresh = "10s"
+
+[[request]]
+use = "list-guests"
+
+[[widget]]
+type = "stat"
+from = "A1"
+to = "C2"
+label = "Guests"
+value = "{{ len(guests) }}"
+
+[[widget]]
+type = "stat"
+from = "D1"
+to = "F2"
+label = "Running"
+value = "{{ len(filter(guests, .status == 'running')) }}"
+
+[[widget]]
+type = "table"
+from = "A3"
+to = "L12"
+source = "{{ guests }}"
+empty = "No guests yet."
+
+  [[widget.column]]
+  label = "Name"
+  value = "{{ name }}"
+
+  [[widget.column]]
+  label = "VMID"
+  value = "{{ vmid }}"
+
+  [[widget.column]]
+  label = "Node"
+  value = "{{ node }}"
+
+  [[widget.column]]
+  label = "Status"
+  type = "badge"
+  value = "{{ status }}"
+
+  # Row fields are in scope here, which is what lets reboot-guest stay generic
+  # enough to be called from a form as well.
+  [[widget.column]]
+  label = "Reboot"
+  type = "button"
+  request = "reboot-guest"
+  confirm = "Reboot {{ name }}?"
+
+    [widget.column.input]
+    node = "{{ node }}"
+    vmid = "{{ vmid }}"

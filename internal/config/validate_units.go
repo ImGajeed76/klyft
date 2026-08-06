@@ -1,0 +1,522 @@
+package config
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// checkRequest validates one request file.
+//
+// A request's scope is just its declared inputs, plus builtins that are only
+// available in specific places: response after the call has been made, poll
+// inside the poll conditions.
+func (v *validator) checkRequest(r *Request) {
+	file := r.File
+	scope := NewScope()
+
+	for _, name := range sortedMapKeys(r.Input) {
+		decl := r.Input[name]
+		scope.Declare(name, fromInput)
+
+		if decl.Env != "" && !decl.Value.IsZero() {
+			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
+		}
+		if t := v.exprOf(file, fmt.Sprintf("input %q default", name), decl.Default); t != nil {
+			v.checkScope(file, fmt.Sprintf("input %q default", name), t, scope, BuiltinCredential)
+		}
+	}
+
+	if r.Send.Path.IsZero() {
+		v.diags.Errorf(file, 0, "request has no path")
+	}
+
+	// The wire block sees the inputs and nothing else: it runs before any
+	// response exists.
+	v.checkExprInScope(file, "path", r.Send.Path, scope, BuiltinCredential)
+	v.checkValueMap(file, "header", r.Send.Header, scope, BuiltinCredential)
+	v.checkValueMap(file, "query", r.Send.Query, scope, BuiltinCredential)
+	v.checkValueMap(file, "body", r.Send.Body, scope, BuiltinCredential)
+	v.checkExprInScope(file, "disabled", r.Disabled, scope, BuiltinCredential)
+
+	// success and output run after the call, so they may read the response.
+	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse, BuiltinCredential)
+	for _, name := range sortedMapKeys(r.Output) {
+		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
+	}
+
+	if r.Send.Poll != nil {
+		v.checkPoll(r, scope)
+	}
+}
+
+// checkPoll validates the block that makes a request async.
+func (v *validator) checkPoll(r *Request, scope *Scope) {
+	file := r.File
+	p := r.Send.Poll
+
+	target, ok := v.cfg.Request[p.Use]
+	switch {
+	case p.Use == "":
+		v.diags.Errorf(file, 0, "poll block names no request to poll with")
+	case !ok:
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("poll uses request %q, which does not exist", p.Use),
+			Hint:     hintNearest(p.Use, sortedRequestIDs(v.cfg)),
+		})
+	case p.Use == r.ID:
+		v.diags.Errorf(file, 0, "poll uses this same request, which would never terminate")
+	}
+
+	if p.Until.IsZero() {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  "poll block has no until condition",
+			Detail:   "Without one klyft cannot know when the operation has finished,\nand would poll until the timeout every time.",
+		})
+	}
+
+	// Poll wiring runs after the first call, so it may read that response.
+	v.checkUseInputs(file, "poll", target, p.Input, scope, BuiltinResponse)
+
+	// The conditions read the poll result, not the original response.
+	v.checkExprInScope(file, "poll until", p.Until, scope, BuiltinPoll, BuiltinResponse)
+	v.checkExprInScope(file, "poll success", p.Success, scope, BuiltinPoll, BuiltinResponse)
+	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
+}
+
+// checkForm validates a form and returns the names it exports.
+func (v *validator) checkForm(f *Form) {
+	file := f.File
+	scope := NewScope()
+	for _, name := range sortedMapKeys(f.Input) {
+		scope.Declare(name, fromInput)
+	}
+
+	elementNames := make(map[string]bool)
+
+	for _, ref := range f.Blocks {
+		switch ref.Kind {
+		case BlockElement:
+			if ref.Index >= len(f.Element) {
+				continue
+			}
+			v.checkElement(f, &f.Element[ref.Index], scope, elementNames)
+
+		case BlockRequest:
+			if ref.Index >= len(f.Request) {
+				continue
+			}
+			v.checkUseRef(file, "request", &f.Request[ref.Index], scope)
+		}
+	}
+
+	for _, name := range sortedMapKeys(f.Output) {
+		v.checkExprInScope(file, fmt.Sprintf("output %q", name), f.Output[name], scope)
+	}
+}
+
+// checkElement validates one form control and declares the name it produces.
+func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[string]bool) {
+	file := f.File
+	where := fmt.Sprintf("element %q", e.Name)
+	if e.Name == "" {
+		where = "element " + string(e.Type)
+	}
+
+	v.checkElementType(file, where, e, seen)
+	v.checkElementOptions(file, where, e)
+
+	// Everything on the element reads the scope as it stands before this
+	// element declares its own name, so a field cannot reference itself.
+	v.checkExprInScope(file, where+" options", e.Options, scope)
+	v.checkExprInScope(file, where+" visible", e.Visible, scope)
+	v.checkExprInScope(file, where+" disabled", e.Disabled, scope)
+	if t := v.exprOf(file, where+" text", e.Text); t != nil {
+		v.checkScope(file, where+" text", t, scope)
+	}
+	if t := v.exprOf(file, where+" default", e.Default); t != nil {
+		v.checkScope(file, where+" default", t, scope)
+	}
+
+	v.checkValidateRules(file, where, e, scope)
+
+	if e.Type.CollectsValue() && e.Name != "" {
+		seen[e.Name] = true
+		scope.Declare(e.Name, fromElement)
+	}
+}
+
+// checkElementType checks the type and the name it will contribute to state.
+func (v *validator) checkElementType(file, where string, e *Element, seen map[string]bool) {
+	switch {
+	case e.Type == "":
+		v.diags.Errorf(file, 0, "%s has no type", where)
+	case !e.Type.IsValid():
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s has unknown type %q", where, e.Type),
+			Detail:   "Known types: " + joinElementTypes(),
+			Hint:     hintNearest(string(e.Type), elementTypeNames()),
+		})
+	}
+
+	if !e.Type.CollectsValue() {
+		return
+	}
+	switch {
+	case e.Name == "":
+		v.diags.Errorf(file, 0, "%s has no name, so nothing can read its value", where)
+	case seen[e.Name]:
+		v.diags.Errorf(file, 0, "duplicate element name %q", e.Name)
+	}
+}
+
+// checkElementOptions checks how an element's choices are described.
+func (v *validator) checkElementOptions(file, where string, e *Element) {
+	if !e.Type.HasOptions() {
+		if e.OptionValue != "" || e.OptionLabel != "" {
+			v.diags.Warnf(file, 0, "%s is a %s, so option_value and option_label are ignored", where, e.Type)
+		}
+		return
+	}
+
+	if e.Options.IsZero() {
+		v.diags.Errorf(file, 0, "%s needs options", where)
+	}
+
+	// One without the other silently falls back to using the whole option as
+	// both, which is never what someone setting a single field meant.
+	if (e.OptionValue == "") != (e.OptionLabel == "") {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  where + " sets only one of option_value and option_label",
+			Detail:   "Set both when options are objects, or neither when they are plain values.",
+		})
+	}
+}
+
+// checkValidateRules enforces the one structural rule about validation: only the
+// first rule may carry constraint fields, because only the first is lifted into
+// HTML attributes. A later one would be silently dropped by the renderer.
+func (v *validator) checkValidateRules(file, where string, e *Element, scope *Scope) {
+	// A rule reads the element's own value, so its own name is in scope here
+	// even though it is not yet declared for later blocks.
+	local := scope.Clone()
+	if e.Name != "" {
+		local.Declare(e.Name, fromElement)
+	}
+
+	for i := range e.Validate {
+		rule := &e.Validate[i]
+
+		if i > 0 && rule.HasConstraints() {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary: fmt.Sprintf("%s validate rule %d sets %s",
+					where, i+1, strings.Join(rule.ConstraintNames(), ", ")),
+				Detail: "Only the first validate rule's constraints become HTML attributes.\n" +
+					"Setting them later has no effect on the browser.",
+				Hint: "Move them into the first rule, or use check instead.",
+			})
+		}
+
+		if rule.Check.IsZero() && !rule.HasConstraints() {
+			v.diags.Errorf(file, 0, "%s validate rule %d does nothing", where, i+1)
+		}
+
+		for _, f := range rule.Fields() {
+			at := where + " validate " + f.Name
+			if t := v.exprOf(file, at, f.Value); t != nil {
+				v.checkScope(file, at, t, local)
+			}
+		}
+		v.checkExprInScope(file, where+" validate "+FieldCheck, rule.Check, local)
+	}
+}
+
+// checkKlyft validates a klyft: steps and requests interleaved, then submit.
+func (v *validator) checkKlyft(k *Klyft) {
+	file := k.File
+	scope := NewScope()
+
+	for _, ref := range k.Blocks {
+		switch ref.Kind {
+		case BlockRequest:
+			if ref.Index < len(k.Request) {
+				v.checkUseRef(file, "request", &k.Request[ref.Index], scope)
+			}
+		case BlockStep:
+			if ref.Index < len(k.Step) {
+				v.checkStep(file, &k.Step[ref.Index], scope)
+			}
+		}
+	}
+
+	if len(k.Step) == 0 && len(k.Submit) == 0 {
+		v.diags.Errorf(file, 0, "klyft has neither steps nor submit, so it does nothing")
+	}
+
+	// Submit runs after every step, so it sees the final scope.
+	for i := range k.Submit {
+		v.checkUseRef(file, fmt.Sprintf("submit %d", i+1), &k.Submit[i], scope)
+	}
+}
+
+// checkStep validates one step and declares what its form exports.
+func (v *validator) checkStep(file string, s *Step, scope *Scope) {
+	where := fmt.Sprintf("step %q", s.Title)
+	if s.Title == "" {
+		where = "step"
+	}
+
+	form, ok := v.cfg.Form[s.Form]
+	switch {
+	case s.Form == "":
+		v.diags.Errorf(file, 0, "%s names no form", where)
+		return
+	case !ok:
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s uses form %q, which does not exist", where, s.Form),
+			Hint:     hintNearest(s.Form, sortedFormIDs(v.cfg)),
+		})
+		return
+	}
+
+	v.checkExprInScope(file, where+" disabled", s.Disabled, scope)
+	v.checkDeclaredInputs(file, where, formInputNames(form), s.Input, scope, form.File)
+
+	for _, name := range sortedMapKeys(form.Output) {
+		scope.Declare(name, fromStep+" "+s.Form)
+	}
+}
+
+// checkView validates a view: requests and widgets interleaved.
+func (v *validator) checkView(view *View) {
+	file := view.File
+
+	if view.GridScale < 0 {
+		v.diags.Errorf(file, 0, "grid_scale must be positive")
+	}
+	if s := view.ScrollOrDefault(); s != ScrollVertical && s != ScrollHorizontal {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("unknown scroll %q", view.Scroll),
+			Hint:     hintNearest(string(view.Scroll), []string{"vertical", "horizontal"}),
+		})
+	}
+
+	scope := NewScope()
+	for _, ref := range view.Blocks {
+		switch ref.Kind {
+		case BlockRequest:
+			if ref.Index < len(view.Request) {
+				v.checkViewRequest(view, &view.Request[ref.Index], scope)
+			}
+		case BlockWidget:
+			if ref.Index < len(view.Widget) {
+				v.checkWidget(view, &view.Widget[ref.Index], scope)
+			}
+		}
+	}
+
+	v.checkWidgetLayout(view)
+}
+
+// checkViewRequest validates a request that runs automatically on view load.
+//
+// Nothing is forbidden here: the config author is trusted, and a GET can leak
+// as thoroughly as a DELETE destroys. But a mutating request wired to fire on
+// page load is legal and almost always a mistake, so it warns.
+func (v *validator) checkViewRequest(view *View, ref *UseRef, scope *Scope) {
+	v.checkUseRef(view.File, "request", ref, scope)
+
+	target, ok := v.cfg.Request[ref.Use]
+	if !ok || target.IsSafe() {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityWarning,
+		File:     view.File,
+		Summary: fmt.Sprintf("request %q is a %s and runs automatically when this view loads",
+			ref.Use, target.MethodOrDefault()),
+		Detail: "Opening the page, refreshing it, or a browser restoring the tab\nwould all fire it.",
+		Hint:   "If that is deliberate, ignore this. Otherwise move it behind a button.",
+	})
+}
+
+// checkWidget validates one widget and its columns.
+func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
+	file := view.File
+	where := fmt.Sprintf("widget %s", w.Rect())
+
+	switch {
+	case w.Type == "":
+		v.diags.Errorf(file, 0, "%s has no type", where)
+	case !w.Type.IsValid():
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s has unknown type %q", where, w.Type),
+			Detail:   "Known types: " + joinWidgetTypes(),
+			Hint:     hintNearest(string(w.Type), widgetTypeNames()),
+		})
+	}
+
+	if w.From.IsZero() || w.To.IsZero() {
+		v.diags.Errorf(file, 0, "%s must set both from and to", where)
+	}
+	v.checkWidgetBounds(view, w, where)
+
+	v.checkExprInScope(file, where+" value", w.Value, scope)
+	v.checkExprInScope(file, where+" visible", w.Visible, scope)
+	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
+	v.checkExprInScope(file, where+" source", w.Source, scope)
+
+	if w.Type == WidgetTable && w.Source.IsZero() {
+		v.diags.Errorf(file, 0, "%s is a table but has no source to iterate", where)
+	}
+	if w.Type == WidgetButton {
+		v.checkAction(file, where, w.Action, scope)
+	}
+
+	// A column reads the current row rather than the view's scope, so row
+	// fields and the row builtins are what is available inside one.
+	for i := range w.Column {
+		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i])
+	}
+	if len(w.Column) > 0 && w.Type != WidgetTable {
+		v.diags.Errorf(file, 0, "%s has columns but is not a table", where)
+	}
+}
+
+// checkColumn validates one table column.
+//
+// Names are deliberately not checked here, which is why no scope is passed.
+// Column expressions read the fields of a row, and klyft cannot know what
+// fields a row has without running the request that produced it. That is also
+// what keeps a request like reboot-guest usable from a form and a table row
+// alike. Syntax is still checked.
+func (v *validator) checkColumn(file, where string, c *Column) {
+	if c.Type != "" && !c.Type.IsValid() {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s has unknown type %q", where, c.Type),
+			Hint:     hintNearest(string(c.Type), widgetTypeNames()),
+		})
+	}
+
+	v.exprOnly(file, where+" value", c.Value)
+	v.exprOnly(file, where+" visible", c.Visible)
+	v.exprOnly(file, where+" disabled", c.Disabled)
+
+	if c.IsSet() {
+		v.checkActionTargets(file, where, c.Action)
+	}
+}
+
+// checkAction validates a button's destination and wiring.
+func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
+	if !a.IsSet() {
+		v.diags.Errorf(file, 0, "%s is a button but names neither a request nor a klyft", where)
+		return
+	}
+	v.checkActionTargets(file, where, a)
+
+	if target, ok := v.cfg.Request[a.Request]; ok {
+		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
+	}
+	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
+		v.checkScope(file, where+" confirm", t, scope, BuiltinRow, BuiltinIndex)
+	}
+}
+
+// checkActionTargets makes sure a button points at exactly one real thing.
+func (v *validator) checkActionTargets(file, where string, a Action) {
+	if a.Request != "" && a.Klyft != "" {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  where + " names both a request and a klyft",
+			Detail:   "A button does one or the other.",
+		})
+		return
+	}
+
+	if a.Request != "" {
+		if _, ok := v.cfg.Request[a.Request]; !ok {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("%s uses request %q, which does not exist", where, a.Request),
+				Hint:     hintNearest(a.Request, sortedRequestIDs(v.cfg)),
+			})
+		}
+	}
+	if a.Klyft != "" {
+		if _, ok := v.cfg.Klyft[a.Klyft]; !ok {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("%s opens klyft %q, which does not exist", where, a.Klyft),
+				Hint:     hintNearest(a.Klyft, sortedKlyftIDs(v.cfg)),
+			})
+		}
+	}
+}
+
+// checkWidgetBounds keeps a widget inside the grid it was placed on.
+func (v *validator) checkWidgetBounds(view *View, w *Widget, where string) {
+	scale := view.GridScaleOrDefault()
+	rect := w.Rect().Normalized()
+
+	limit, axis := rect.To.Col, "columns"
+	if view.ScrollOrDefault() == ScrollHorizontal {
+		limit, axis = rect.To.Row, "rows"
+	}
+	if limit > scale {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     view.File,
+			Summary:  where + " runs past the grid",
+			Detail: fmt.Sprintf("The grid is %d %s wide and this reaches %d.",
+				scale, axis, limit),
+			Hint: fmt.Sprintf("Raise grid_scale, or move the widget back inside %d %s.", scale, axis),
+		})
+	}
+}
+
+// joinElementTypes and friends render the catalogs for diagnostics.
+func joinElementTypes() string { return strings.Join(elementTypeNames(), ", ") }
+func joinWidgetTypes() string  { return strings.Join(widgetTypeNames(), ", ") }
+
+func elementTypeNames() []string {
+	out := make([]string, 0, len(ElementTypes))
+	for _, t := range ElementTypes {
+		out = append(out, string(t))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func widgetTypeNames() []string {
+	out := make([]string, 0, len(WidgetTypes))
+	for _, t := range WidgetTypes {
+		out = append(out, string(t))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func formInputNames(f *Form) map[string]InputDecl       { return f.Input }
+func requestInputNames(r *Request) map[string]InputDecl { return r.Input }

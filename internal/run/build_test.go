@@ -495,14 +495,7 @@ full = true
 	}
 }
 
-// A view's row button renders its wiring into the button's query string when
-// the row is drawn, so by the time the click arrives the values are ordinary
-// names in scope and there is no wiring left to pass. Resolving a declared
-// input only from wiring made every such button a no-op: the request was
-// skipped for a missing input that was sitting in scope the whole time.
 // A name standing in the caller's scope is not a value the request was given.
-// Without this an unwired input silently took whatever the caller happened to
-// be holding under that name, which is the opposite of a declared interface.
 func TestAnUnwiredInputIsNotTakenFromScope(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
@@ -518,9 +511,6 @@ path = "/nodes/{{ node }}/status"
 	}
 }
 
-// An input naming an environment variable chose that branch whether or not the
-// variable existed, so the default below it was unreachable and an unset
-// variable sent an empty value.
 func TestAnUnsetEnvInputFallsToItsDefault(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
@@ -549,8 +539,6 @@ path = "/at/{{ region }}"
 	}
 }
 
-// The action endpoint is the one caller holding values rather than
-// expressions, because a row button's wiring was rendered when the row drew.
 func TestSuppliedInputsAreUsed(t *testing.T) {
 	req := decodeRequest(t, `
 [input]

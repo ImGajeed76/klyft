@@ -40,7 +40,7 @@ klyft debug           run on its own port, refusing writes
 klyft version         print the version
 ```
 
-Every command takes `-config <dir>`, defaulting to `/etc/klyft`.
+Every command except `version` takes `-config <dir>`, defaulting to `/etc/klyft`. `klyft help` prints the same summary as above.
 
 ## `klyft serve`
 
@@ -74,8 +74,8 @@ klyft verify -config /etc/klyft
       views/dashboard.toml                                    ✓ ok
 
       ! klyft.toml
-        the preset asks for style, font, which klyft does not have; the rest
-        of it applies
+        the preset asks for font, chart_color, which klyft does not have; the
+        rest of it applies
 
       5 files, 0 errors, 1 warning
     ```
@@ -95,12 +95,17 @@ Validates, then signals the running process to reload. If validation fails, noth
     ```text
       klyft apply  /etc/klyft
 
-      ✗ views/dashboard.toml:14
-        widget 2 reads "guests", which nothing above it produces
+      ✗ views/dashboard.toml
+        widget stat value reads "guests", which is not in scope here
 
-      5 files, 1 error, 0 warnings
+          Nothing is in scope at this point.
+
+      5 files, 1 error
       Not applying: the running config is untouched.
     ```
+
+!!! note "Diagnostics name a file, not a line"
+    Only a TOML syntax error carries a line number. Everything else, wiring and scope included, is found after the file has parsed, where the position of a block is no longer the useful thing to point at.
 
 That ordering is the point: a bad edit cannot take down a working instance. Reloading is a SIGHUP, which is also what `systemctl reload klyft` sends, so the two do exactly the same thing.
 
@@ -111,7 +116,7 @@ Installs the systemd service. Every step is idempotent, so running it twice is s
 !!! steps "What it does"
     1. Creates a system account for the service to run as, with no login shell and no home. klyft needs an identity to drop privileges to, not a user anyone signs in as.
 
-    2. Creates the config directory if it is absent, with a starter config.
+    2. Creates the config directory if it is absent. It is left empty; klyft writes no starter config.
 
     3. Copies this executable into place, written beside the target and renamed, because a partial copy over a running binary is how a service comes back broken.
 
@@ -140,7 +145,7 @@ Runs a second instance on its own port, so a debug instance can never be mistake
 | `-allow-write` | Permit write requests. |
 | `-port` | Override the debug port. |
 
-**Write requests are refused by default.** Anything that is not a `GET`, `HEAD` or `OPTIONS` is rejected:
+**Write requests are refused by default.** For an action, anything that is not a `GET`, `HEAD` or `OPTIONS` is rejected. A klyft submit is refused whatever its requests are, since submit is the write path by definition:
 
 !!! output { type=warning }
     ```text

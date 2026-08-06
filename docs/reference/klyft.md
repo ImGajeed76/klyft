@@ -81,8 +81,8 @@ One page of the klyft: a form, wired to the klyft's state.
 | `input` | table | Wires the form's declared inputs from the klyft's scope. |
 | `disabled` | expression | Skip this step when true. |
 
-!!! danger "Every declared input must be wired"
-    A step passes nothing it does not name. A form does not receive what an earlier step collected, even when the names match exactly, and klyft refuses to load a step that leaves a declared input unwired.
+!!! danger "A step passes nothing it does not name"
+    A form does not receive what an earlier step collected, even when the names match exactly. klyft refuses to load a step that leaves an input unwired unless that input supplies its own value through `default`, `value` or `env`.
 
     That is what makes a form portable: its `[input]` block is the complete list of what it needs. See [Wiring and scope](../concepts/wiring.md#nothing-is-inherited).
 

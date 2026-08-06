@@ -143,8 +143,8 @@ func post(
 // awaitSubmit blocks until the run a submit started has finished.
 //
 // A submit answers as soon as the run is recorded and does the work in a
-// detached goroutine, so asserting on what reached the upstream straight after
-// the post is a race the test wins only by luck.
+// detached goroutine, so asserting on the upstream right after the post is a
+// race.
 func awaitSubmit(t *testing.T, s *Server, body string) {
 	t.Helper()
 

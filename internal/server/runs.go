@@ -18,7 +18,7 @@ const runTTL = 15 * time.Minute
 
 // Run is one execution, identified by an unguessable id.
 //
-// The id is the capability: whoever holds it may fetch the result. At 122 bits
+// The id is the capability: whoever holds it may fetch the result. At 128 bits
 // there is nothing to guess, so klyft needs no notion of who a visitor is and
 // cannot leak one visitor's runs to another.
 type Run struct {

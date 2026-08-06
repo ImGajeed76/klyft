@@ -79,6 +79,10 @@
   {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
   {{if .Value}}
     <div class="k-stat-value k-truncate">{{.Value}}</div>
+  {{else if .Empty}}
+    {{/* The config's own sentence, in reading size: an authored empty state is
+         prose, not a number that happens to be missing. */}}
+    <div class="k-help">{{.Empty}}</div>
   {{else}}
     <div class="k-stat-value text-muted-foreground">&mdash;</div>
   {{end}}
@@ -154,7 +158,11 @@
 {{define "widget-text"}}
 <div class="k-card h-full px-4 py-3">
   {{if .Label}}<div class="k-stat-label mb-1">{{.Label}}</div>{{end}}
-  <div class="text-sm leading-normal">{{.Value}}</div>
+  {{if or .Value (not .Empty)}}
+    <div class="text-sm leading-normal">{{.Value}}</div>
+  {{else}}
+    <div class="k-help">{{.Empty}}</div>
+  {{end}}
 </div>
 {{end}}
 
@@ -162,7 +170,11 @@
 {{define "widget-badge"}}
 <div class="k-card flex h-full items-center gap-2 px-4 py-3">
   {{if .Label}}<span class="k-stat-label">{{.Label}}</span>{{end}}
-  <span class="k-badge {{.BadgeClass}}">{{.Value}}</span>
+  {{if or .Value (not .Empty)}}
+    <span class="k-badge {{.BadgeClass}}">{{.Value}}</span>
+  {{else}}
+    <span class="k-help">{{.Empty}}</span>
+  {{end}}
 </div>
 {{end}}
 

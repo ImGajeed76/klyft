@@ -60,7 +60,7 @@ value = "Bearer {{ credential.token }}" # (4)!
     - **`SameSite=Strict`**, so another site cannot cause your browser to use it.
     - **`Secure`** whenever klyft is served over TLS.
 
-    Nothing is written to disk. klyft has no database, so a credential lives in the visitor's browser and in memory, and a restart forgets it.
+    No credential is written to disk. klyft has no database, so one lives in the visitor's browser and in memory, and a restart forgets it.
 
 === "env = \"NAME\""
     The value is read from the process environment at run time and the visitor is never asked. This is the right choice for an instance that acts as one identity, and for anything running unattended.
@@ -120,10 +120,13 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
 
 !!! output "klyft verify" { type=danger }
     ```text
-    requests/reboot.toml:12  meta "title" reads a credential
-      Meta is shown in the run panel, sent in the run JSON and kept in the
-      browser's storage. A credential named here would outlive the run.
-      hint: Describe what the request did, not what it authenticated with.
+      ✗ requests/reboot.toml
+        meta "title" reads a credential
+
+          Meta is shown in the run panel, sent in the run JSON and kept in the
+          browser's storage. A credential named here would outlive the run.
+
+        → Describe what the request did, not what it authenticated with.
     ```
 
 ## See also

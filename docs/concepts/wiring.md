@@ -87,10 +87,10 @@ Leave it out and klyft refuses to load:
 
 !!! output "klyft verify" { type=danger }
     ```text
-    klyfts/provision.toml:4  step 2 does not wire input "node"
-      size-disk requires it, and a step passes nothing it does not name.
-      Add:  [step.input]
-            node = "{{ node }}"
+      ✗ klyfts/provision.toml
+        step does not supply required input "node"
+
+          forms/size-disk.toml takes:  node (required)
     ```
 
 The reason is portability. A unit's `[input]` block is the complete list of what it needs. You can read one file and know what it requires, move it into another klyft, and it will either wire up or fail at load. If scopes leaked, a form would work in one place and break in another for reasons visible in neither file.
@@ -138,7 +138,7 @@ A few names come from klyft rather than from your config. Each is available only
 
 | Name | Available in | What it holds |
 | ------------ | ------------------------------------------------------------ | ------------- |
-| `response`   | A request's `[output]`, `[meta]`, `success`, and poll wiring | The parsed body of the call that just ran. |
+| `response`   | A request's `[output]`, `[meta]`, `success`, and its whole poll block | The parsed body of the call that just ran. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
 | `row`        | A table column's expressions                                 | The current row. |
 | `index`      | A table column's expressions                                 | The current row's position. |

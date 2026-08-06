@@ -149,7 +149,7 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
        klyft serve -config . -port 55938
        ```
 
-       Open <http://localhost:55938>. Three stats across the top, then a table of repositories.
+       Open <http://localhost:55938>. Two stats across the top, then a table of repositories.
 
 You should end up with this:
 
@@ -208,7 +208,7 @@ The fastest way to get a feel for it:
 
     - **See what an empty result looks like**
 
-      Point `user` at an account with no public repositories. The table shows the sentence you wrote in `empty` rather than a blank rectangle. klyft never invents that sentence, because the right one depends on what the list is.
+      Point `user` at an account with no public repositories. The table shows the sentence you wrote in `empty`. Leave it out and you get klyft's flat "Nothing to show.", which is true and tells the reader nothing.
 
 ## What is not here
 

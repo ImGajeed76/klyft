@@ -150,7 +150,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 Every widget takes `label`, `visible`, `disabled`, and `empty`.
 
 !!! tip "`empty` is an authored empty state"
-    Shown in place of the widget when its data is missing or empty. Without it a table with no rows is a blank rectangle, which reads as broken rather than as empty. klyft will not invent the sentence for you, because the right sentence depends on what the list is.
+    Shown in place of the widget's value when there is none. Without it a table falls back to a flat "Nothing to show.", and a stat to a dash, which say only that klyft has nothing rather than what the reader should make of it. The right sentence depends on what the widget is, which is why writing it is worth the line.
 
 ## Table columns
 
@@ -158,7 +158,7 @@ Every widget takes `label`, `visible`, `disabled`, and `empty`.
 | ---------- | ---------- | ------- |
 | `label` | string | The column heading. |
 | `value` | expression | Evaluated per row, with `row` and `index` in scope. |
-| `type` | string | `badge` renders the cell as a status pill. |
+| `type` | string | `badge` renders the cell as a status pill, `button` as a per-row button. Omitted, the cell is text. |
 | `mono` | boolean | Set the column in tabular monospace. |
 | `visible` | expression | Show the column only when true. |
 | `disabled` | expression | For a button column, draw it inert. |
@@ -183,8 +183,8 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 
 ```toml
 [[widget.column]]
-label = ""
-value = "Reboot"
+type = "button"                                      # (1)!
+label = "Reboot"                                     # (2)!
 icon = "rotate-cw"
 style = "destructive"
 confirm = "Reboot {{ row.name }}? It will be interrupted."
@@ -194,6 +194,9 @@ request = "reboot-guest"
 node = "{{ row.node }}"
 vmid = "{{ row.vmid }}"
 ```
+
+1. Required. Without it the cell is text, whatever else the column declares, and the config still passes `klyft verify`.
+2. A button column's `label` is the button's text, not a heading, so the column's own header is left blank. `value` is not read.
 
 ### Styles
 
@@ -211,9 +214,13 @@ The names are shadcn's, so a design put together against their docs uses the sam
 
 !!! output "klyft verify" { type=warning }
     ```text
-    views/dashboard.toml:8  request "reboot-guest" is not a read
-      A view runs its requests on load, and on every refresh.
-      hint: Move it to a button, or to a klyft's submit.
+      ! views/dashboard.toml
+        request "reboot-guest" is a POST and runs automatically when this view loads
+
+          Opening the page, refreshing it, or a browser restoring the tab
+          would all fire it.
+
+        → If that is deliberate, ignore this. Otherwise move it behind a button.
     ```
 
 It is legal, and klyft will start. It is also almost always a mistake, since a view with `refresh` set would fire it on a timer forever.

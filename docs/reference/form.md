@@ -220,7 +220,7 @@ message = "{{ hostname }} is already taken on {{ node }}."
 !!! warning "Only the first rule's constraints become HTML attributes"
     Later rules carry `check` and `message` only. An element cannot have two different `max` attributes, so put your bounds in the first rule and use `check` for everything a bound cannot express, such as two fields that have to agree.
 
-Every rule is enforced on the server regardless. The HTML attributes are there so the browser can participate and the reader gets an answer without a round trip, not because they are the check.
+The HTML attributes are there so the browser can participate and the reader gets an answer without a round trip, not because they are the check: the server evaluates the rules too. One caveat worth knowing is that a `check` is skipped while the control is empty, so use `required` for "must have a value" rather than a check that assumes one.
 
 !!! tip "klyft ships no value vocabulary"
     There is no `format = "hostname"` or `format = "email"`. Validation is a native HTML constraint or an expr `check`, with nothing in between, because a klyft-defined idea of what a hostname is would be an opinion about somebody's API. `pattern` is available when you genuinely need one.

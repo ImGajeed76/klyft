@@ -426,10 +426,7 @@ func TestARequestWithNoBrowserHeadersIsAllowed(t *testing.T) {
 	}
 }
 
-// A step's wiring is the only way a value reaches its form. The browser posts
-// every collected value back on each interaction, and those were laid over the
-// wired scope afterwards, so anything sharing a name silently replaced what the
-// step said. That is the rule klyft is built on, inverted by a map write.
+// A step's wiring is the only way a value reaches its form.
 func TestPostedValuesCannotOverrideAStepsWiring(t *testing.T) {
 	up := newUpstream(t)
 
@@ -481,8 +478,6 @@ target = "{{ renamed }}"
 `
 	s := newServer(t, up, files)
 
-	// target is posted too, as a value some other step collected under that
-	// name. The step wired it from renamed, so that is what must win.
 	w := post(t, s, "/klyfts/flow", url.Values{
 		"_step":   {"1"},
 		"renamed": {"from-the-wiring"},
@@ -496,9 +491,8 @@ target = "{{ renamed }}"
 	if !strings.Contains(body, "wired to from-the-wiring") {
 		t.Error("the step's wiring did not reach the form")
 	}
-	// The posted value is still carried in a hidden input, which is how a
-	// half-finished klyft survives without a session. What it must not do is
-	// reach the form's scope.
+	// The posted value is still in a hidden input, so assert on the rendered
+	// help text rather than the bare value.
 	if strings.Contains(body, "wired to from-the-browser") {
 		t.Error("a posted value overrode what the step wired")
 	}

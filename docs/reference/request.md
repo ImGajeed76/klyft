@@ -80,7 +80,7 @@ format = { value = "json" }
 Values arrive from the call site, which maps its own names onto these. Nothing is inherited from a surrounding scope; see [Wiring and scope](../concepts/wiring.md).
 
 !!! warning "Precedence when more than one applies"
-    A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`.
+    A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
 
 ## `[send]`
 
@@ -93,7 +93,7 @@ The only part of a request that touches the network.
 | `timeout` | duration | the global `api.timeout`, else 30s | Bounds this single HTTP call. |
 | `tls_verify` | boolean | the global setting | Overrides certificate checking for this request. |
 | `credential` | list of names | see below | Which credentials attach. |
-| `success` | expression | status below 400 | Whether the response counts as working. |
+| `success` | expression | a 2xx or 3xx status | Whether the response counts as working. |
 
 And three tables of values:
 
@@ -114,7 +114,7 @@ name = "{{ hostname }}"  # (2)!
 
 ### `success`
 
-Defaults to an HTTP status below 400, which is almost always right and almost never written. It exists for APIs that answer `200` with an error in the body:
+Defaults to a status of at least 200 and below 400, which is almost always right and almost never written. It exists for APIs that answer `200` with an error in the body:
 
 ```toml
 [send]
@@ -163,7 +163,7 @@ nodes = "{{ map(response.data, .node) }}"
 count = "{{ len(response.data) }}"
 ```
 
-The name `response` holds the parsed body and is available only here, in `[meta]`, in `success`, and in poll wiring.
+The name `response` holds the parsed body. It is available here, in `[meta]`, in `success`, and throughout the poll block, both its `[input]` wiring and its conditions.
 
 !!! note "An output that resolves to nothing is not an error"
     It leaves the name unset. The problem surfaces where the value is used, which is where it means something.

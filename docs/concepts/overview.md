@@ -86,7 +86,7 @@ One `klyft.toml` for the instance, then a directory per kind. A file's name is i
 
 !!! cards { cols=2 }
     - **No database**{ type=note icon=database }
-      The upstream API is the only source of truth. Nothing is written to disk.
+      The upstream API is the only source of truth. Nothing but a pid file is written to disk.
 
     - **No background jobs**{ type=note icon=timer }
       The only recurring work is polling an operation still in flight and refreshing a view that asked for it. Both stop on their own.

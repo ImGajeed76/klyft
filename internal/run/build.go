@@ -94,8 +94,7 @@ func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope 
 // BuildSupplied renders a request whose inputs are already values.
 //
 // A row button's wiring is rendered into its query string when the row draws,
-// so by the time a click arrives there is nothing left to evaluate. Separate
-// from Build so that is said rather than left implied by names in a scope.
+// so by the time a click arrives there is nothing left to evaluate.
 func (b *Builder) BuildSupplied(r *config.Request, inputs eval.Scope) (*Built, error) {
 	return b.build(r, nil, inputs, inputs)
 }
@@ -195,9 +194,8 @@ func (b *Builder) resolveInputs(
 //
 // A fixed value beats the call site's wiring, which beats a value the caller
 // already resolved, which beats the environment, which beats the declared
-// default. Nothing reads the surrounding scope by name: a request is given what
-// it was wired, and an unwired input is undefined rather than picked up from
-// whatever the caller happened to have standing under that name.
+// default. Nothing reads the surrounding scope by name: an unwired input is
+// undefined.
 func (b *Builder) resolveInput(
 	name string, decl config.InputDecl, wired config.Expr, scope, supplied eval.Scope,
 ) (any, error) {
@@ -215,9 +213,8 @@ func (b *Builder) resolveInput(
 	case supplied != nil && supplied[name] != nil:
 		return supplied[name], nil
 
-	// Only when the variable is actually set. Selecting on Env alone made the
-	// default below unreachable for any input naming one, so an unset variable
-	// sent an empty value rather than the default the config wrote.
+	// An unset variable falls through to the default below; only required
+	// makes it an error.
 	case decl.Env != "":
 		if v, ok := os.LookupEnv(decl.Env); ok {
 			return v, nil

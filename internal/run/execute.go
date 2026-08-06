@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -122,8 +123,9 @@ func NewExecutor(
 		cache:     cache,
 		global:    global,
 		lookup:    lookup,
-		verifying: &http.Client{},
+		verifying: &http.Client{CheckRedirect: refuseCrossHostRedirect},
 		skipping: &http.Client{
+			CheckRedirect: refuseCrossHostRedirect,
 			Transport: &http.Transport{
 				// Only ever used for requests whose config explicitly turned
 				// verification off, which a homelab with a self-signed
@@ -134,6 +136,25 @@ func NewExecutor(
 		now:   time.Now,
 		sleep: sleepCtx,
 	}
+}
+
+// refuseCrossHostRedirect keeps a request on the host the builder approved.
+//
+// Credentials are attached only to requests resolving against the base URL, and
+// that is decided once at build time. A redirect is the only way the bytes can
+// leave. Go drops Authorization and Cookie across origins by itself, but
+// `attach = "header"` takes any name, and X-Api-Token is not on Go's list.
+func refuseCrossHostRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) == 0 {
+		return nil
+	}
+	from := via[0].URL.Host
+	if !strings.EqualFold(from, req.URL.Host) {
+		return fmt.Errorf(
+			"refused a redirect from %s to %s: klyft does not follow a redirect off the host it was pointed at",
+			from, req.URL.Host)
+	}
+	return nil
 }
 
 // Do runs one request to completion, polling if it is async.

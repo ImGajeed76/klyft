@@ -660,6 +660,71 @@ upstream = "{{ response.message }}"
 	}
 }
 
+// A custom header is the case Go's own cross-origin stripping does not cover.
+func TestRedirectOffHostIsRefusedAndCarriesNoCredential(t *testing.T) {
+	var leaked string
+	elsewhere := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		leaked = r.Header.Get("X-Api-Token")
+		writeJSON(w, http.StatusOK, map[string]any{"data": "reached the wrong host"})
+	})
+
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Redirect(w, &http.Request{}, elsewhere.URL+"/steal", http.StatusFound)
+	})
+
+	global := decodeGlobal(t, `
+[api]
+base_url = "`+up.URL+`"
+
+[[credential]]
+name = "token"
+input = true
+attach = "header"
+header = "X-Api-Token"
+value = "{{ credential.token }}"
+`)
+	e := NewExecutor(global, eval.NewCache(), map[string]string{"token": "s3cret"}, nil)
+	e.sleep = func(context.Context, time.Duration) error { return nil }
+
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/go\"\n"), nil, nil)
+
+	if leaked != "" {
+		t.Fatalf("the credential reached another host: %q", leaked)
+	}
+	if res.Outcome != OutcomeError {
+		t.Errorf("outcome: got %s, want %s", res.Outcome, OutcomeError)
+	}
+	if !containsSubstring(res.Message, "does not follow a redirect off the host") {
+		t.Errorf("the message should say what was refused, got %q", res.Message)
+	}
+}
+
+// Same-host redirects stay ordinary, so an https upgrade or a path rewrite
+// keeps working.
+func TestRedirectOnTheSameHostIsFollowed(t *testing.T) {
+	var up *fakeUpstream
+	up = newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/go" {
+			http.Redirect(w, r, up.URL+"/arrived", http.StatusFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": "arrived"})
+	})
+
+	global := decodeGlobal(t, "[api]\nbase_url = \""+up.URL+"\"\n")
+	e := NewExecutor(global, eval.NewCache(), nil, nil)
+
+	res := e.Do(t.Context(), decodeRequest(t,
+		"[send]\npath = \"/go\"\n\n[output]\nwhere = \"{{ response.data }}\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if res.Outputs["where"] != "arrived" {
+		t.Errorf("the redirect was not followed, got %#v", res.Outputs["where"])
+	}
+}
+
 // The common case: most requests say nothing, and the panel falls back to the
 // request id.
 func TestNoMetaLeavesTheRunUndescribed(t *testing.T) {

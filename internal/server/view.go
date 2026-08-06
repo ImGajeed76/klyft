@@ -194,9 +194,23 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 func (s *Server) buildTable(
 	view *config.View, w *config.Widget, scope eval.Scope,
 ) ([]web.ColumnView, []web.RowView) {
+	// Once per table, not per row: a column is either there or it is not, and a
+	// header with cells under only some rows would not line up.
+	shown := make([]bool, len(w.Column))
 	columns := make([]web.ColumnView, 0, len(w.Column))
 	for i := range w.Column {
 		c := &w.Column[i]
+		if !c.Visible.IsZero() {
+			visible, err := s.exprCache().EvalBool(string(c.Visible), scope)
+			if err != nil {
+				s.log.Warn("column visible", "view", view.ID, "error", err)
+			}
+			if !visible {
+				continue
+			}
+		}
+		shown[i] = true
+
 		// A button column's label is the button's text, not a heading. Repeating
 		// it above the column would read as a data heading for something that
 		// is not data.
@@ -220,12 +234,14 @@ func (s *Server) buildTable(
 
 	rows := make([]web.RowView, 0, len(items))
 	for i, item := range items {
-		rows = append(rows, web.RowView{Cells: s.buildCells(w, item, i, scope)})
+		rows = append(rows, web.RowView{Cells: s.buildCells(w, item, i, scope, shown)})
 	}
 	return columns, rows
 }
 
-func (s *Server) buildCells(w *config.Widget, item any, index int, parent eval.Scope) []web.CellView {
+func (s *Server) buildCells(
+	w *config.Widget, item any, index int, parent eval.Scope, shown []bool,
+) []web.CellView {
 	rowScope := make(eval.Scope, len(parent)+8)
 	for k, v := range parent {
 		rowScope[k] = v
@@ -247,6 +263,9 @@ func (s *Server) buildCells(w *config.Widget, item any, index int, parent eval.S
 
 	cells := make([]web.CellView, 0, len(w.Column))
 	for i := range w.Column {
+		if !shown[i] {
+			continue
+		}
 		cells = append(cells, s.buildCell(&w.Column[i], rowScope, fields))
 	}
 	return cells

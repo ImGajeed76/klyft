@@ -562,3 +562,47 @@ value = "hello"
 		t.Errorf("title after reload: got %q, want %q", got, "Renamed")
 	}
 }
+
+// A column's visible was validated and then never read, so a config could hide
+// a column and klyft would draw it anyway. Evaluated once per table, because a
+// header with cells under only some rows would not line up.
+func TestAHiddenColumnDropsItsHeaderAndItsCells(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+
+[[widget.column]]
+label = "Shown"
+value = "{{ row.id }}"
+
+[[widget.column]]
+label = "Hidden"
+value = "{{ row.id }}-secret"
+visible = "{{ false }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/views/dash", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "Shown") {
+		t.Error("the visible column is missing")
+	}
+	if strings.Contains(body, "Hidden") {
+		t.Error("a hidden column still drew its header")
+	}
+	if strings.Contains(body, "-secret") {
+		t.Error("a hidden column still drew its cells")
+	}
+}

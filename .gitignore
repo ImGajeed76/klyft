@@ -9,6 +9,10 @@
 # Internal notes, specs, and scratch. Never referenced from committed files.
 /tmp/
 
+# Claude Code session state: a pid and a session id, rewritten every run. It was
+# swept into a commit once by accident and dirtied every status since.
+/.claude/scheduled_tasks.lock
+
 # Local config used while developing
 /config/
 *.local.toml

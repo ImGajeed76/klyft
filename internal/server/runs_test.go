@@ -90,3 +90,47 @@ func TestRunStoreSingleRequestHasNoSteps(t *testing.T) {
 		t.Fatal("a just-started run reports itself done")
 	}
 }
+
+// Two things poll a run about once a second while it is still going, and the
+// goroutine executing it writes the whole time. Run with -race.
+func TestRunStoreGetIsSafeWhileTheRunIsWrittenTo(t *testing.T) {
+	s := NewRunStore()
+	s.Start("id", "flow", []string{"clone", "start"})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 200 {
+			s.Describe("id", "writing", []run.Detail{{Name: "n", Value: "v"}})
+			s.StepStarted("id", "clone")
+			s.StepFinished("id", RunStep{
+				Request: "clone",
+				Outcome: string(run.OutcomeOK),
+				Details: []run.Detail{{Name: "step", Value: "d"}},
+			})
+			if i%20 == 0 {
+				s.DropPending("id")
+			}
+		}
+	}()
+
+	for range 200 {
+		r, ok := s.Get("id")
+		if !ok {
+			continue
+		}
+		// Reading every field a poller renders, which is what a copy has to
+		// make safe.
+		_ = r.Title
+		for _, d := range r.Details {
+			_ = d.Name
+		}
+		for _, st := range r.Steps {
+			_ = st.Request + st.Outcome
+			for _, d := range st.Details {
+				_ = d.Value
+			}
+		}
+	}
+	<-done
+}

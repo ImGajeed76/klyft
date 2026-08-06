@@ -292,7 +292,7 @@ func klyftTitle(k *config.Klyft) string {
 func (s *Server) runKlyftPrefix(
 	ctx context.Context, k *config.Klyft, values formValues, step int, creds map[string]string,
 ) eval.Scope {
-	scope := scopeFromValues(values)
+	scope := scopeFromValues(values, s.collectedTypes(k))
 	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 
 	seen := 0
@@ -310,7 +310,7 @@ func (s *Server) runKlyftPrefix(
 		call := &k.Request[ref.Index]
 
 		target, ok := s.conf().Request[call.Use]
-		if !ok || !target.IsSafe() {
+		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
 			continue
 		}
 		res := exec.Do(ctx, target, call.Input, scope)
@@ -322,16 +322,31 @@ func (s *Server) runKlyftPrefix(
 }
 
 // scopeFromValues turns collected form values into an evaluation scope.
-// Each name enters the scope as its single effective value. A control that
-// collects several, a multiselect, replaces its own entry with the whole list
-// in buildElements, where the element's type is known. Guessing from the count
-// here would make one chosen option a string and two a list.
-func scopeFromValues(values formValues) eval.Scope {
+// types carries across which control collected each value, since a browser
+// posts them all as text and only the control says what shape a value has.
+func scopeFromValues(values formValues, types map[string]config.ElementType) eval.Scope {
 	scope := make(eval.Scope, len(values))
 	for name := range values {
-		scope[name] = values.One(name)
+		scope[name] = elementValue(types[name], values.All(name), values.One(name))
 	}
 	return scope
+}
+
+// collectedTypes maps each value a klyft's forms collect to the control that
+// collected it.
+func (s *Server) collectedTypes(k *config.Klyft) map[string]config.ElementType {
+	types := make(map[string]config.ElementType)
+	for _, step := range s.klyftSteps(k) {
+		if step.form == nil {
+			continue
+		}
+		for i := range step.form.Element {
+			if e := &step.form.Element[i]; e.Name != "" {
+				types[e.Name] = e.Type
+			}
+		}
+	}
+	return types
 }
 
 // hiddenValues carries values collected on earlier steps, skipping any the
@@ -517,10 +532,11 @@ func roundElapsed(d time.Duration) string {
 // rollback can fail too and a half-undone flow is harder to reason about than a
 // half-done one. The run panel says exactly which request failed.
 func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, creds map[string]string) {
-	ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
-	defer cancel()
+	// No deadline of its own: one ceiling here was the budget for the whole
+	// chain, so a slow first step left the second almost none.
+	ctx := context.Background()
 
-	scope := scopeFromValues(values)
+	scope := scopeFromValues(values, s.collectedTypes(k))
 	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 
 	// Requests declared before the steps produce values submit needs, such as
@@ -532,7 +548,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 		}
 		call := &k.Request[ref.Index]
 		target, ok := s.conf().Request[call.Use]
-		if !ok || !target.IsSafe() {
+		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
 			continue
 		}
 		res := exec.Do(ctx, target, call.Input, scope)
@@ -549,6 +565,17 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 
 		target, ok := s.conf().Request[call.Use]
 		if !ok {
+			continue
+		}
+		// Recorded as skipped rather than dropped. The plan named it, so a
+		// reader who saw it listed is owed an answer about what became of it.
+		if s.callDisabled(call, scope) {
+			s.runs.StepStarted(runID, call.Use)
+			s.runs.StepFinished(runID, RunStep{
+				Request: call.Use,
+				Outcome: string(run.OutcomeSkipped),
+				Message: "disabled",
+			})
 			continue
 		}
 		s.runs.StepStarted(runID, call.Use)

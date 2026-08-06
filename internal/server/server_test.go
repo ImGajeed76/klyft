@@ -211,6 +211,156 @@ func TestSubmitRefusesAnIncompleteFlow(t *testing.T) {
 	}
 }
 
+// A config that says "not this one" and is ignored is the worst shape a klyft
+// bug takes: behaviour written in a file that verifies clean, and never happens.
+func TestDisabledCallSiteDoesNotRun(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+disabled = "{{ true }}"
+
+[[widget]]
+type = "text"
+label = "Items"
+value = "nothing to see"
+`
+	s := newServer(t, up, files)
+
+	if w := get(t, s, "/views/dash", unlocked()); w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a disabled request still ran: %v", calls)
+	}
+}
+
+// The same expression the other way, so the test above cannot pass on a view
+// whose requests never run at all.
+func TestEnabledCallSiteStillRuns(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+disabled = "{{ false }}"
+
+[[widget]]
+type = "stat"
+label = "Items"
+value = "{{ len(items) }}"
+`
+	s := newServer(t, up, files)
+
+	if w := get(t, s, "/views/dash", unlocked()); w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 1 {
+		t.Errorf("upstream calls: got %v, want one", calls)
+	}
+}
+
+// A disabled submit is the case with teeth, because submit is the only place a
+// klyft writes. It is reported as skipped rather than dropped: the plan named
+// it, so a reader who saw it listed is owed an answer.
+func TestDisabledSubmitDoesNotWrite(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+title = "Pick"
+form = "pick"
+
+[[submit]]
+use = "write"
+disabled = "{{ target == 'skip' }}"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow/submit", url.Values{"target": {"skip"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a disabled submit still wrote upstream: %v", calls)
+	}
+}
+
+// The shape examples/proxmox uses: a toggle deciding whether the last submit
+// runs. A browser posts a toggle as text, so without the type crossing with it
+// `!start_now` fails on a string and the guest starts anyway.
+func TestAToggleCanDisableASubmit(t *testing.T) {
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+
+[[element.validate]]
+required = true
+
+[[element]]
+name = "start_now"
+type = "toggle"
+label = "Start after creating"
+
+[output]
+target = "{{ target }}"
+start_now = "{{ start_now }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+title = "Pick"
+form = "pick"
+
+[[submit]]
+use = "write"
+disabled = "{{ !start_now }}"
+
+[submit.input]
+target = "{{ target }}"
+`
+
+	for _, tc := range []struct {
+		name  string
+		on    string
+		calls int
+	}{
+		{"toggle off, submit skipped", "false", 0},
+		{"toggle on, submit runs", ToggleOn, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t)
+			s := newServer(t, up, files)
+
+			w := post(t, s, "/klyfts/flow/submit",
+				url.Values{"target": {"web-01"}, "start_now": {tc.on}}, unlocked())
+			if w.Code != http.StatusOK {
+				t.Fatalf("submit: got %d", w.Code)
+			}
+			if got := len(up.calls()); got != tc.calls {
+				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
+			}
+		})
+	}
+}
+
 // An id that names no run is a 404, never an empty run.
 func TestUnknownRunIsNotFound(t *testing.T) {
 	up := newUpstream(t)

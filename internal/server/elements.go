@@ -66,19 +66,30 @@ func (s *Server) buildElements(
 			// block can depend on it. It reads the scope from before this
 			// point, which is what stops a field referencing itself.
 			if e.Type.CollectsValue() && e.Name != "" {
-				// A multiselect is a list to an expression, so len() and `in`
-				// mean what a reader expects. Everything else is a single
-				// value. The element's type is known here, which is why the
-				// scope is corrected here rather than guessed at from a count.
-				if e.Type == config.ElementMultiselect {
-					local[e.Name] = anyList(view.Values)
-				} else {
-					local[e.Name] = valueOrDefault(values.One(e.Name), view.Value)
-				}
+				local[e.Name] = elementValue(e.Type, view.Values,
+					valueOrDefault(values.One(e.Name), view.Value))
 			}
 		}
 	}
 	return out
+}
+
+// ToggleOn is the value a checked toggle posts, set by the template.
+const ToggleOn = "true"
+
+// elementValue gives a collected value the shape an expression expects.
+//
+// A browser posts every control as text, so without this a toggle is a string
+// and `{{ !start_now }}` fails rather than reading false.
+func elementValue(t config.ElementType, all []string, single string) any {
+	switch t {
+	case config.ElementMultiselect:
+		return anyList(all)
+	case config.ElementToggle:
+		return single == ToggleOn
+	default:
+		return single
+	}
 }
 
 // runFormRequest executes one request block inside a form, merging its outputs
@@ -88,7 +99,7 @@ func (s *Server) runFormRequest(exec *run.Executor, call *config.UseRef, local e
 	// Only reads happen while a form is being drawn. A form is re-rendered on
 	// every keystroke, so anything with a side effect here would fire dozens of
 	// times.
-	if !ok || !target.IsSafe() {
+	if !ok || !target.IsSafe() || s.callDisabled(call, local) {
 		return
 	}
 

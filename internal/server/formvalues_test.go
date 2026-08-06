@@ -19,8 +19,8 @@ func TestFormValuesKeepsEveryValue(t *testing.T) {
 
 	// The toggle rule: a hidden companion is posted before the box, so the last
 	// value wins. Reading the first would make every toggle read as off.
-	v.Set("enabled", "", "true")
-	if got := v.One("enabled"); got != "true" {
+	v.Set("enabled", "", ToggleOn)
+	if got := v.One("enabled"); got != ToggleOn {
 		t.Errorf("One: got %q, want the box to beat its companion", got)
 	}
 }
@@ -70,12 +70,12 @@ func TestHiddenValuesCarriesEveryValue(t *testing.T) {
 // renders ", true". Only a multiselect joins.
 func TestReviewValuePerType(t *testing.T) {
 	v := formValues{}
-	v.Set("enabled", "", "true")
+	v.Set("enabled", "", ToggleOn)
 	v.Set("picked", "alpha", "beta")
 
 	toggle := &config.Element{Name: "enabled", Type: config.ElementToggle}
-	if got := reviewValue(toggle, v); got != "true" {
-		t.Errorf("toggle = %q, want %q", got, "true")
+	if got := reviewValue(toggle, v); got != ToggleOn {
+		t.Errorf("toggle = %q, want %q", got, ToggleOn)
 	}
 
 	multi := &config.Element{Name: "picked", Type: config.ElementMultiselect}

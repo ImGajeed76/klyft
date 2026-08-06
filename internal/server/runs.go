@@ -204,12 +204,25 @@ func (s *RunStore) Finish(id string, res *run.Result) {
 }
 
 // Get returns a run by id.
+// A copy: the running goroutine keeps writing through the methods above, and
+// DropPending compacts Steps in place under any reader still ranging it.
 func (s *RunStore) Get(id string) (*Run, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	r, ok := s.runs[id]
-	return r, ok
+	if !ok {
+		return nil, false
+	}
+
+	out := *r
+	out.Details = append([]run.Detail(nil), r.Details...)
+	out.Steps = make([]RunStep, len(r.Steps))
+	for i, st := range r.Steps {
+		out.Steps[i] = st
+		out.Steps[i].Details = append([]run.Detail(nil), st.Details...)
+	}
+	return &out, true
 }
 
 // sweepLocked drops finished runs after their TTL.
@@ -266,8 +279,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// call that started it, and cancelling because the browser moved on would
 	// abandon an operation already under way upstream.
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
-		defer cancel()
+		// No deadline of its own: send.timeout and poll.timeout already bound
+		// this, and a second ceiling overrode a config asking to wait longer.
+		ctx := context.Background()
 
 		exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
 		exec.Describe = func(title string, details []run.Detail) {

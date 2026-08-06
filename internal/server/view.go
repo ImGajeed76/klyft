@@ -77,7 +77,7 @@ func (s *Server) runViewChain(
 		call := &view.Request[ref.Index]
 
 		target, ok := s.conf().Request[call.Use]
-		if !ok {
+		if !ok || s.callDisabled(call, scope) {
 			continue
 		}
 
@@ -104,6 +104,18 @@ func (s *Server) lookupRequest(id string) *config.Request { return s.conf().Requ
 // executorFor builds an executor for one visitor's credentials.
 func (s *Server) executorFor(creds map[string]string) *run.Executor {
 	return run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+}
+
+// callDisabled reports whether a call site turned itself off. Separate from the
+// request file's own `disabled`: the same request is often wanted in one place
+// and not in another.
+func (s *Server) callDisabled(call *config.UseRef, scope eval.Scope) bool {
+	off, err := s.exprCache().EvalBool(string(call.Disabled), scope)
+	if err != nil {
+		s.log.Warn("call site disabled", "request", call.Use, "error", err)
+		return false
+	}
+	return off
 }
 
 // ctx bounds work that is not tied to an inbound request.

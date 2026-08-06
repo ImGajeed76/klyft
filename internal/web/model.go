@@ -95,10 +95,14 @@ type RunStepView struct {
 	Badge   string
 }
 
-// OutcomeRunning is the one outcome the renderer invents: a step that has
-// started and not reported yet. The rest come from the run package, so they
-// cannot drift from what the executor actually produces.
-const OutcomeRunning = "running"
+// Outcomes klyft adds around the executor's own.
+//
+// A request that has not run has no outcome the executor could produce, but a
+// screen showing progress has to say the work exists and is coming.
+const (
+	OutcomeRunning = "running"
+	OutcomePending = "pending"
+)
 
 // InFlight reports whether this step is still going.
 func (r RunStepView) InFlight() bool { return r.Outcome == OutcomeRunning }
@@ -118,6 +122,8 @@ func BadgeClassForOutcome(outcome string) string {
 	case run.OutcomeSkipped:
 		return BadgeIdle
 	default:
+		// Running is warm because something is happening. Pending, and anything
+		// unrecognised, is idle.
 		if outcome == OutcomeRunning {
 			return BadgeWarn
 		}

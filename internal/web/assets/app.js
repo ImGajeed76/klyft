@@ -139,14 +139,6 @@
     renderRuns();
   }
 
-  var OUTCOME_CLASS = {
-    ok: "k-badge-good",
-    failed: "k-badge-bad",
-    error: "k-badge-bad",
-    "timed out": "k-badge-warn",
-    skipped: "k-badge-idle",
-    running: "k-badge-warn",
-  };
 
   function renderRuns() {
     var p = panelParts();
@@ -185,10 +177,13 @@
     'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 
-  function badgeFor(outcome) {
+  // The class comes from the server alongside the outcome, so this is the same
+  // mapping the server-rendered badges use rather than a second copy to keep in
+  // step. The fallback covers a run recorded before the field existed.
+  function badgeFor(item) {
     var el = document.createElement("span");
-    el.className = "k-badge flex-none " + (OUTCOME_CLASS[outcome] || "k-badge-idle");
-    el.textContent = outcome || "running";
+    el.className = "k-badge flex-none " + (item.badge || "k-badge-idle");
+    el.textContent = item.outcome || "running";
     return el;
   }
 
@@ -212,7 +207,7 @@
       });
     }
 
-    head.appendChild(badgeFor(r.outcome));
+    head.appendChild(badgeFor(r));
 
     var name = document.createElement("span");
     name.className = "k-ident min-w-0 flex-1 truncate";
@@ -257,7 +252,7 @@
       var item = document.createElement("li");
       item.className = "flex items-start gap-3 py-1.5 pl-10 pr-4 text-sm md:pl-14 md:pr-6";
 
-      item.appendChild(badgeFor(s.outcome));
+      item.appendChild(badgeFor(s));
 
       var body = document.createElement("div");
       body.className = "min-w-0 flex-1";
@@ -321,19 +316,85 @@
 
   // --- Confirmations -------------------------------------------------------
   //
-  // A mutating button asks first. Intercepting in the capture phase means htmx
-  // never sees the click when the answer is no.
+  // A mutating button asks first.
+
+  // A real dialog rather than window.confirm. The browser's own is unstyleable,
+  // says "localhost:55938 says", and cannot distinguish a destructive action
+  // from a routine one, which is precisely the distinction that matters here.
+  function askConfirm(question, destructive) {
+    return new Promise(function (resolve) {
+      var dlg = document.createElement("dialog");
+      dlg.className = "k-dialog k-overlay";
+
+      var text = document.createElement("p");
+      text.className = "text-sm";
+      // textContent, because this question is built from upstream data.
+      text.textContent = question;
+      dlg.appendChild(text);
+
+      var actions = document.createElement("div");
+      actions.className = "mt-5 flex justify-end gap-2";
+
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "k-btn k-btn-quiet";
+      cancel.textContent = "Cancel";
+
+      var go = document.createElement("button");
+      go.type = "button";
+      go.className = "k-btn " + (destructive ? "k-btn-destructive" : "k-btn-primary");
+      go.textContent = destructive ? "Delete" : "Continue";
+
+      actions.appendChild(cancel);
+      actions.appendChild(go);
+      dlg.appendChild(actions);
+      document.body.appendChild(dlg);
+
+      function close(answer) {
+        dlg.close();
+        dlg.remove();
+        resolve(answer);
+      }
+      cancel.addEventListener("click", function () {
+        close(false);
+      });
+      go.addEventListener("click", function () {
+        close(true);
+      });
+      // Escape and the backdrop both mean no, the safe answer.
+      dlg.addEventListener("cancel", function (e) {
+        e.preventDefault();
+        close(false);
+      });
+      dlg.addEventListener("click", function (e) {
+        if (e.target === dlg) close(false);
+      });
+
+      dlg.showModal();
+      // Focus the safe option, so a stray Enter cancels rather than fires.
+      cancel.focus();
+    });
+  }
 
   function initConfirm() {
     document.addEventListener(
       "click",
       function (e) {
         var el = e.target.closest("[data-confirm]");
-        if (!el) return;
-        if (!window.confirm(el.getAttribute("data-confirm"))) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
+        if (!el || el.dataset.confirmed === "1") return;
+
+        // Capture phase and always intercepted: htmx only ever sees the
+        // replayed click, after the answer is known.
+        e.preventDefault();
+        e.stopPropagation();
+
+        var destructive = el.classList.contains("k-btn-destructive");
+        askConfirm(el.getAttribute("data-confirm"), destructive).then(function (ok) {
+          if (!ok) return;
+          el.dataset.confirmed = "1";
+          el.click();
+          delete el.dataset.confirmed;
+        });
       },
       true
     );

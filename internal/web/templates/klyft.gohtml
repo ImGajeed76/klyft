@@ -17,12 +17,6 @@
 
   {{template "klyft-steps" .}}
 
-  {{if .Error}}
-    <div class="k-card mb-5 border-destructive/40 px-4 py-3 text-sm text-destructive">
-      {{.Error}}
-    </div>
-  {{end}}
-
   <form id="klyft-form"
         method="post"
         action="/klyfts/{{.ID}}"
@@ -221,17 +215,25 @@
   <p class="k-help">{{.Text}}</p>
 {{else}}
 <div class="flex flex-col gap-2">
-  <label class="k-label" for="e-{{.Name}}">
-    {{.Label}}
-    {{if .Required}}<span class="text-destructive" aria-hidden="true">*</span>{{end}}
-  </label>
+  {{/* A toggle labels itself, so the switch comes first and the text sits
+       beside it; a stacked label above a lone switch reads as naming nothing. */}}
+  {{if eq .Kind "toggle"}}
+    {{template "control" .}}
+  {{else}}
+    <label class="k-label" for="e-{{.Name}}">
+      {{.Label}}
+      {{if .Required}}<span class="text-destructive" aria-hidden="true">*</span>{{end}}
+    </label>
 
-  {{template "control" .}}
+    {{template "control" .}}
+  {{end}}
 
+  {{/* One slot, whatever it holds, so a message replacing a hint changes no
+       heights. */}}
   {{if .Message}}
-    <p class="text-sm text-destructive" id="m-{{.Name}}">{{.Message}}</p>
+    <p class="k-note text-destructive" id="m-{{.Name}}">{{.Message}}</p>
   {{else if .Help}}
-    <p class="k-help" id="h-{{.Name}}">{{.Help}}</p>
+    <p class="k-note k-help" id="h-{{.Name}}">{{.Help}}</p>
   {{end}}
 </div>
 {{end}}
@@ -284,7 +286,7 @@
   <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="e-{{.Name}}">
     {{range $o := .Options}}
       <label class="flex items-center gap-2 text-sm">
-        <input type="radio" name="{{$.Name}}" value="{{$o.Value}}"
+        <input class="k-check" type="radio" name="{{$.Name}}" value="{{$o.Value}}"
                {{if $o.Selected}}checked{{end}}
                {{if $.Disabled}}disabled{{end}}
                hx-post="{{$.PostTo}}" hx-trigger="change"
@@ -301,15 +303,15 @@
        server reads the last posted value, so the checkbox overrides this when
        it is checked. */}}
   <input type="hidden" name="{{.Name}}" value="">
-  <label class="flex items-center gap-2 text-sm">
-    <input type="checkbox" name="{{.Name}}" value="true"
+  <label class="flex cursor-pointer items-center gap-2.5 text-sm">
+    <input class="k-switch" type="checkbox" name="{{.Name}}" value="true"
            id="e-{{.Name}}"
            {{if .Value}}checked{{end}}
            {{if .Disabled}}disabled{{end}}
            hx-post="{{.PostTo}}" hx-trigger="change"
            hx-include="#klyft-form" hx-target="#content" hx-select="#content"
            hx-swap="outerHTML">
-    <span class="k-help">{{.Help}}</span>
+    <span>{{.Label}}</span>
   </label>
 
 {{else}}

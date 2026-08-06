@@ -238,6 +238,13 @@
     color: var(--color-muted-foreground);
   }
 
+  /* The line under a control, holding either its hint or its complaint. Same
+     metrics either way, so swapping one for the other moves nothing. */
+  .k-note {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
   /* Identifiers: tabular so columns of them line up, monospace so they can be
      compared character by character. */
   .k-ident {
@@ -507,6 +514,135 @@
     text-align: center;
     color: var(--color-muted-foreground);
     font-size: 0.875rem;
+  }
+
+  /* Dialogs ---------------------------------------------------------------- */
+  .k-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 1.25rem;
+    color: var(--color-foreground);
+    /* The browser centres a modal dialog with margin: auto, and preflight
+       zeroes margin on everything. Without this the dialog opens in the corner
+       looking like a rendering fault. */
+    margin: auto;
+  }
+
+  .k-dialog::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+
+  /* Checkbox and radio ------------------------------------------------------ */
+  /* The browser's own marks do not follow the theme and vary by platform, so
+     they are replaced. The input keeps its real type, so keyboard behaviour,
+     form submission and screen readers are all unchanged. */
+  .k-check {
+    appearance: none;
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1px solid var(--color-input);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    cursor: pointer;
+    display: inline-grid;
+    place-content: center;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  .k-check[type="radio"] {
+    border-radius: 999px;
+  }
+
+  .k-check::before {
+    content: "";
+    width: 0.625rem;
+    height: 0.625rem;
+    transform: scale(0);
+    transition: transform 120ms ease;
+    background-color: var(--color-primary-foreground);
+    /* Clipped rather than an image, so the tick takes the theme colour. */
+    clip-path: polygon(
+      14% 44%,
+      0 65%,
+      50% 100%,
+      100% 16%,
+      80% 0%,
+      43% 62%
+    );
+  }
+
+  .k-check[type="radio"]::before {
+    clip-path: none;
+    border-radius: 999px;
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  .k-check:checked {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  .k-check:checked::before {
+    transform: scale(1);
+  }
+
+  .k-check:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    border-style: dashed;
+  }
+
+  /* Toggle ------------------------------------------------------------------ */
+  /* A switch reads as a state you are setting, where a checkbox reads as an
+     item you are ticking. "Start after creation" is a state. */
+  .k-switch {
+    appearance: none;
+    flex: none;
+    position: relative;
+    width: 2.25rem;
+    height: 1.25rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-input);
+    background-color: var(--color-muted);
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  .k-switch::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0.1875rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 999px;
+    background-color: var(--color-muted-foreground);
+    transform: translateY(-50%);
+    /* Overshoot on the spatial move: the knob settles rather than stopping
+       dead, which is what makes it feel physical. */
+    transition:
+      transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 150ms ease;
+  }
+
+  .k-switch:checked {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  .k-switch:checked::before {
+    transform: translateY(-50%) translateX(1rem);
+    background-color: var(--color-primary-foreground);
+  }
+
+  .k-switch:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   /* Motion ----------------------------------------------------------------- */

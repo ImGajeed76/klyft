@@ -47,11 +47,15 @@ func (s *Server) formState(r *http.Request) (map[string]string, int) {
 	if err := r.ParseForm(); err != nil {
 		return values, step
 	}
-	for name := range r.Form {
-		if name == stepField {
+	for name, posted := range r.Form {
+		if name == stepField || len(posted) == 0 {
 			continue
 		}
-		values[name] = r.Form.Get(name)
+		// The last value, not the first. A checkbox is posted as a hidden
+		// companion followed by the box itself, so the box has to win when it
+		// is checked. Form.Get would take the companion and every toggle would
+		// read as off.
+		values[name] = posted[len(posted)-1]
 	}
 	if v := r.Form.Get(stepField); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
@@ -87,7 +91,6 @@ func (s *Server) renderKlyft(
 		ID:        k.ID,
 		Title:     klyftTitle(k),
 		Current:   step,
-		Values:    hiddenValues(values),
 		Error:     formErr,
 		CanSubmit: true,
 	}
@@ -99,6 +102,12 @@ func (s *Server) renderKlyft(
 		})
 	}
 
+	// onScreen names the values this step renders a control for. Those must not
+	// also be carried as hidden inputs: a form with two controls of the same
+	// name posts both, the stale hidden one is read first, and the visible
+	// control can then never change anything.
+	onScreen := make(map[string]bool)
+
 	if steps[step].review {
 		view.IsReview = true
 		view.Review = s.reviewItems(k, values)
@@ -106,11 +115,15 @@ func (s *Server) renderKlyft(
 		view.Elements = s.buildElements(steps[step].form, values, scope, creds)
 		for i := range view.Elements {
 			view.Elements[i].SetPostTo("/klyfts/" + k.ID)
+			if view.Elements[i].Name != "" {
+				onScreen[view.Elements[i].Name] = true
+			}
 			if view.Elements[i].Required && view.Elements[i].Value == "" {
 				view.CanSubmit = false
 			}
 		}
 	}
+	view.Values = hiddenValues(values, onScreen)
 
 	page := s.page(r, view.Title, "/klyfts/"+k.ID)
 	page.Klyft = view
@@ -205,11 +218,17 @@ func scopeFromValues(values map[string]string) eval.Scope {
 	return scope
 }
 
-// hiddenValues renders collected values as hidden inputs, sorted so the markup
-// is stable between renders and a diff of two pages means something.
-func hiddenValues(values map[string]string) []web.HiddenValue {
+// hiddenValues carries values collected on earlier steps, skipping any the
+// current step renders a control for.
+//
+// Sorted so the markup is stable between renders and a diff of two pages means
+// something.
+func hiddenValues(values map[string]string, onScreen map[string]bool) []web.HiddenValue {
 	names := make([]string, 0, len(values))
 	for name := range values {
+		if onScreen[name] {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)

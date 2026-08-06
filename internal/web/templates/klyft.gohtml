@@ -216,6 +216,11 @@
   </div>
 
 {{else if eq .Kind "toggle"}}
+  {{/* An unchecked box posts nothing at all, so without this companion the
+       value would vanish and revert to its default on the next render. The
+       server reads the last posted value, so the checkbox overrides this when
+       it is checked. */}}
+  <input type="hidden" name="{{.Name}}" value="">
   <label class="flex items-center gap-2 text-sm">
     <input type="checkbox" name="{{.Name}}" value="true"
            id="e-{{.Name}}"

@@ -104,16 +104,11 @@ func cmdVerify(args []string) int {
 	root := resolveDir(*dir)
 	r.Header("verify", root)
 
-	cfg, diags, err := config.Load(root)
+	cfg, diags, err := config.LoadAndValidate(root)
 	if err != nil {
 		r.Errorf("%v", err)
 		return 1
 	}
-
-	// Validation only runs on what parsed. A file that failed to load is not in
-	// cfg, so checking references into it would produce a second, confusing
-	// error about something the reader already knows is broken.
-	diags = append(diags, config.Validate(cfg)...)
 
 	seen := reportPerFile(r, cfg, diags)
 	r.Diagnostics(diags)
@@ -232,12 +227,11 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	r.Banner()
 	r.Header(name, root)
 
-	cfg, diags, err := config.Load(root)
+	cfg, diags, err := config.LoadAndValidate(root)
 	if err != nil {
 		r.Errorf("%v", err)
 		return 1
 	}
-	diags = append(diags, config.Validate(cfg)...)
 
 	if diags.HasErrors() {
 		r.Diagnostics(diags)
@@ -325,12 +319,11 @@ func cmdApply(args []string) int {
 	root := resolveDir(*dir)
 	r.Header("apply", root)
 
-	cfg, diags, err := config.Load(root)
+	cfg, diags, err := config.LoadAndValidate(root)
 	if err != nil {
 		r.Errorf("%v", err)
 		return 1
 	}
-	diags = append(diags, config.Validate(cfg)...)
 
 	if diags.HasErrors() {
 		r.Diagnostics(diags)

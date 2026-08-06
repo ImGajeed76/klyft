@@ -44,12 +44,11 @@ func (l *live) Swap(cfg *config.Config) {
 // config is worse than one that never happens: the server was working a moment
 // ago, and now it is not, for a reason nobody asked for.
 func (s *Server) Reload() error {
-	cfg, diags, err := config.Load(s.root)
+	cfg, diags, err := config.LoadAndValidate(s.root)
 	if err != nil {
 		s.log.Error("reload: cannot read the config", "error", err)
 		return err
 	}
-	diags = append(diags, config.Validate(cfg)...)
 
 	if diags.HasErrors() {
 		errs, _ := diags.Counts()

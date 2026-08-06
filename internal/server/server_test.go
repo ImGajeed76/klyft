@@ -1,0 +1,277 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A locked instance must refuse every surface that can reach the upstream. The
+// call count is asserted too, because refusing after the call went out still
+// leaks.
+//
+// Deliberately not every route: the favicon, the theme cookie and the two run
+// endpoints serve while locked. A run id is the capability to read that run,
+// and an icon that only appears after unlocking looks like a broken instance.
+func TestLockedInstanceServesNothingAndCallsNothing(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, probe := range []struct {
+		method, path string
+		wantStatus   int
+		// wantLocation matters because the index redirects either way: to the
+		// unlock screen when locked, and to the first sidebar entry when not.
+		// Only the destination tells those apart.
+		wantLocation string
+	}{
+		{http.MethodGet, "/", http.StatusSeeOther, "/unlock"},
+		{http.MethodGet, "/views/dash", http.StatusSeeOther, "/unlock"},
+		{http.MethodGet, "/klyfts/flow", http.StatusSeeOther, "/unlock"},
+		{http.MethodPost, "/klyfts/flow/submit", http.StatusUnauthorized, ""},
+		{http.MethodPost, "/actions/read", http.StatusUnauthorized, ""},
+	} {
+		var w *httptest.ResponseRecorder
+		if probe.method == http.MethodGet {
+			w = get(t, s, probe.path)
+		} else {
+			w = post(t, s, probe.path, nil)
+		}
+		if w.Code != probe.wantStatus {
+			t.Errorf("%s %s: got %d, want %d", probe.method, probe.path, w.Code, probe.wantStatus)
+		}
+		if got := w.Header().Get("Location"); got != probe.wantLocation {
+			t.Errorf("%s %s: sent to %q, want %q", probe.method, probe.path, got, probe.wantLocation)
+		}
+	}
+
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a locked instance reached the upstream: %v", calls)
+	}
+}
+
+// The cookie flags are the whole protection for a token klyft was handed.
+func TestUnlockStoresACredentialPageScriptCannotRead(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/unlock", url.Values{"token": {suppliedToken}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("unlock: got %d, want %d", w.Code, http.StatusSeeOther)
+	}
+
+	cookies := w.Result().Cookies()
+	var got *http.Cookie
+	for _, c := range cookies {
+		if c.Name == credentialCookiePrefix+"token" {
+			got = c
+		}
+	}
+	if got == nil {
+		t.Fatalf("no credential cookie was set, got %v", cookies)
+	}
+	if got.Value != suppliedToken {
+		t.Errorf("value: got %q", got.Value)
+	}
+	if !got.HttpOnly {
+		t.Error("the cookie is readable by page JavaScript")
+	}
+	if got.SameSite != http.SameSiteStrictMode {
+		t.Errorf("SameSite: got %v, want Strict", got.SameSite)
+	}
+}
+
+// An empty field must not be stored as a credential.
+func TestUnlockRefusesAnEmptyField(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/unlock", url.Values{"token": {""}})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status: got %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == credentialCookiePrefix+"token" && c.Value != "" {
+			t.Errorf("an empty submission stored a credential: %q", c.Value)
+		}
+	}
+}
+
+func TestForgetExpiresTheCredential(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/forget", nil, unlocked())
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("forget: got %d, want %d", w.Code, http.StatusSeeOther)
+	}
+
+	for _, c := range w.Result().Cookies() {
+		if c.Name != credentialCookiePrefix+"token" {
+			continue
+		}
+		if c.Value != "" || c.MaxAge >= 0 {
+			t.Errorf("the credential was not expired: value %q, MaxAge %d", c.Value, c.MaxAge)
+		}
+		return
+	}
+	t.Error("forget cleared nothing")
+}
+
+// An unlocked instance actually works, and the credential reaches the upstream
+// wrapped the way the config asked. The refusal tests would all pass on a
+// server that refuses everything, so this is what rules that out.
+func TestUnlockedInstanceCallsTheUpstreamWithTheCredential(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := get(t, s, "/views/dash", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 1 || calls[0] != "/items" {
+		t.Fatalf("upstream calls: got %v, want [/items]", calls)
+	}
+	if got, want := up.lastAuth(), "Bearer "+suppliedToken; got != want {
+		t.Errorf("Authorization: got %q, want %q", got, want)
+	}
+	// The fake returns two items, so a stat rendering 2 proves the whole chain
+	// ran rather than the page merely being served.
+	if body := w.Body.String(); !strings.Contains(body, ">2<") {
+		t.Error("the view did not render the request's output")
+	}
+}
+
+func TestDebugRefusesWrites(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture(), func(o *Options) { o.Debug = true })
+
+	w := post(t, s, "/actions/write?target=a", nil, unlocked())
+	if w.Code != http.StatusForbidden {
+		t.Errorf("write action: got %d, want %d", w.Code, http.StatusForbidden)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a refused write still reached the upstream: %v", calls)
+	}
+
+	// A read is still allowed, or debug mode would be useless for looking at
+	// anything.
+	if w := post(t, s, "/actions/read", nil, unlocked()); w.Code != http.StatusAccepted {
+		t.Errorf("read action in debug: got %d, want %d", w.Code, http.StatusAccepted)
+	}
+}
+
+// Submit is a write whatever the requests behind it do, so debug refuses it
+// without reasoning about the chain.
+func TestDebugRefusesSubmit(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture(), func(o *Options) { o.Debug = true })
+
+	w := post(t, s, "/klyfts/flow/submit", url.Values{"target": {"a"}}, unlocked())
+	if w.Code != http.StatusForbidden {
+		t.Errorf("submit: got %d, want %d", w.Code, http.StatusForbidden)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a refused submit still reached the upstream: %v", calls)
+	}
+}
+
+// -allow-write is the deliberate opt-out from the refusal above.
+func TestDebugWithAllowWritePermitsThem(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture(), func(o *Options) {
+		o.Debug = true
+		o.AllowWrite = true
+	})
+
+	if w := post(t, s, "/actions/write?target=a", nil, unlocked()); w.Code != http.StatusAccepted {
+		t.Errorf("write action: got %d, want %d", w.Code, http.StatusAccepted)
+	}
+}
+
+// Submitting without walking the flow must not work. Any caller can post
+// straight to submit, so the check runs there rather than relying on the steps.
+func TestSubmitRefusesAnIncompleteFlow(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/klyfts/flow/submit", nil, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d, want the step re-rendered", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("an incomplete flow still wrote upstream: %v", calls)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "is required") {
+		t.Error("the re-rendered step does not say what is missing")
+	}
+}
+
+// An id that names no run is a 404, never an empty run.
+func TestUnknownRunIsNotFound(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	if w := get(t, s, "/runs/0123456789abcdef", unlocked()); w.Code != http.StatusNotFound {
+		t.Errorf("got %d, want %d", w.Code, http.StatusNotFound)
+	}
+}
+
+// Validation runs before the swap, so a broken edit leaves the running config
+// alone and the server carries on serving it.
+func TestReloadRefusesABrokenConfigAndKeepsServing(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	before := s.conf()
+
+	// A view reading a name nothing produces, which the validator rejects.
+	broken := filepath.Join(s.root, "views", "dash.toml")
+	if err := os.WriteFile(broken, []byte(`
+title = "Dash"
+
+[[widget]]
+type = "stat"
+value = "{{ nothing_produces_this }}"
+`), 0o600); err != nil {
+		t.Fatalf("editing the fixture: %v", err)
+	}
+
+	if err := s.Reload(); err == nil {
+		t.Fatal("reload accepted a config the validator rejects")
+	}
+	if s.conf() != before {
+		t.Error("a refused reload replaced the running config")
+	}
+	if w := get(t, s, "/views/dash", unlocked()); w.Code != http.StatusOK {
+		t.Errorf("the server stopped serving after a refused reload: got %d", w.Code)
+	}
+}
+
+// A sound edit does land, so TestReloadRefusesABrokenConfigAndKeepsServing is
+// not just passing because reload never works at all.
+func TestReloadInstallsASoundConfig(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	if err := os.WriteFile(filepath.Join(s.root, "views", "dash.toml"), []byte(`
+title = "Renamed"
+
+[[widget]]
+type = "text"
+value = "hello"
+`), 0o600); err != nil {
+		t.Fatalf("editing the fixture: %v", err)
+	}
+
+	if err := s.Reload(); err != nil {
+		t.Fatalf("reload refused a sound config: %v", err)
+	}
+	if got := s.conf().View["dash"].Title; got != "Renamed" {
+		t.Errorf("title after reload: got %q, want %q", got, "Renamed")
+	}
+}

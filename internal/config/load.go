@@ -28,11 +28,31 @@ const (
 // unitDirs lists the recognised top-level directories.
 var unitDirs = []string{DirRequests, DirForms, DirKlyfts, DirViews}
 
+// LoadAndValidate reads a configuration directory and checks what it read.
+//
+// The two steps are always taken together, and in this order: validation only
+// runs on what parsed. A file that failed to load is not in the returned Config,
+// so checking references into it would produce a second, confusing error about
+// something the reader already knows is broken.
+//
+// Callers differ only in how they report the diagnostics, so they share this and
+// keep their own reporting.
+func LoadAndValidate(root string) (*Config, Diagnostics, error) {
+	cfg, diags, err := Load(root)
+	if err != nil {
+		return nil, diags, err
+	}
+	return cfg, append(diags, Validate(cfg)...), nil
+}
+
 // Load reads a configuration directory.
 //
 // It returns whatever it could parse along with every problem it found, rather
 // than stopping at the first. A config with five mistakes should take one round
 // trip to fix, not five.
+//
+// Prefer [LoadAndValidate] unless you genuinely want the parse without the
+// checks.
 //
 // The returned error covers only problems reading the directory at all. Problems
 // with the configuration itself arrive as Diagnostics, and the caller decides

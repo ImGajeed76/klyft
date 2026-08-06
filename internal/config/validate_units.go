@@ -403,6 +403,7 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 
 	if c.IsSet() {
 		v.checkActionTargets(file, where, c.Action)
+		v.checkDestructiveHasConfirm(file, where, c.Action)
 	}
 }
 
@@ -413,6 +414,7 @@ func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
 		return
 	}
 	v.checkActionTargets(file, where, a)
+	v.checkDestructiveHasConfirm(file, where, a)
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
@@ -420,6 +422,26 @@ func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
 	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
 		v.checkScope(file, where+" confirm", t, scope, BuiltinRow, BuiltinIndex)
 	}
+}
+
+// checkDestructiveHasConfirm refuses an irreversible action with nothing asked
+// before it.
+//
+// Caught at load rather than left to the author's judgment, because this is the
+// one mistake in a config that cannot be undone by fixing the config. A button
+// marked destructive is one klyft has been told will destroy something, and a
+// row of them a mouse-width apart is a misclick away from the wrong guest.
+func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
+	if !a.Destructive || !a.Confirm.IsZero() {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  where + " is destructive but asks nothing first",
+		Detail:   "A destructive action cannot be undone by editing the config afterwards.",
+		Hint:     `Add a confirm, such as confirm = "Delete {{ name }}?"`,
+	})
 }
 
 // checkActionTargets makes sure a button points at exactly one real thing.

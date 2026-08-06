@@ -41,6 +41,14 @@ type Action struct {
 	// Confirm is the question asked before the action fires. A mutating button
 	// without one is a misclick away from damage.
 	Confirm Value `toml:"confirm"`
+
+	// Destructive marks an action that cannot be undone, so it is drawn in the
+	// destructive colour and its confirmation offers a heavier answer.
+	//
+	// Declared rather than guessed from the method. A DELETE that removes a
+	// finished task is routine and a POST that reinstalls a node is not, and
+	// klyft cannot tell which is which by looking at the verb.
+	Destructive bool `toml:"destructive"`
 }
 
 // IsSet reports whether this action names a destination.

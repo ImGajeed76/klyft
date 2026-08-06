@@ -433,3 +433,51 @@ func maps(base, extra map[string]string) map[string]string {
 	}
 	return out
 }
+
+// The one mistake in a config that cannot be undone by fixing the config.
+func TestDestructiveNeedsConfirm(t *testing.T) {
+	widget := func(extra string) map[string]string {
+		return map[string]string{
+			"klyft.toml":      minimalGlobal,
+			"requests/d.toml": "[send]\nmethod = \"DELETE\"\npath = \"/x\"\n",
+			"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "button"
+label = "Delete"
+request = "d"
+destructive = true
+` + extra,
+		}
+	}
+
+	wantError(t, loadAndValidate(t, widget("")), "asks nothing first")
+
+	ds := loadAndValidate(t, widget("confirm = \"Delete it?\"\n"))
+	if ds.HasErrors() {
+		t.Fatalf("a destructive action with a confirm must be valid:\n%s", ds.Error())
+	}
+}
+
+// A column button is the dangerous one: a row of them a mouse-width apart.
+func TestDestructiveColumnNeedsConfirm(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/d.toml": "[send]\nmethod = \"DELETE\"\npath = \"/x\"\n",
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+
+  [[widget.column]]
+  type = "button"
+  label = "Delete"
+  request = "d"
+  destructive = true
+`,
+	})
+	wantError(t, ds, "asks nothing first")
+}

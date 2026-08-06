@@ -420,3 +420,17 @@ func messagePage() Page {
 	p.Message = &Message{Title: "No such klyft", Body: "There is no klyft called nope.", Hint: "Check the sidebar."}
 	return p
 }
+
+// A Delete button and a Reboot button looking identical is how the wrong guest
+// gets destroyed, so destructive has to reach the markup rather than stopping
+// at the config.
+func TestDestructiveButtonLooksDifferent(t *testing.T) {
+	page := samplePage()
+	page.Widgets[2].Rows[0].Cells[4].Destructive = true
+
+	html := renderSample(t, page)
+
+	if !strings.Contains(html, "k-btn-destructive") {
+		t.Error("a destructive row button must not look like a routine one")
+	}
+}

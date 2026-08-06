@@ -139,13 +139,14 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 
 func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Scope) web.WidgetView {
 	out := web.WidgetView{
-		Type:      string(w.Type),
-		Label:     w.Label,
-		Span:      w.SpanOrDefault(),
-		MaxHeight: w.MaxHeight,
-		Icon:      w.Request,
-		Confirm:   s.text(w.Confirm, scope),
-		Empty:     s.text(w.Empty, scope),
+		Type:        string(w.Type),
+		Label:       w.Label,
+		Span:        w.SpanOrDefault(),
+		MaxHeight:   w.MaxHeight,
+		Icon:        w.Request,
+		Confirm:     s.text(w.Confirm, scope),
+		Destructive: w.Destructive,
+		Empty:       s.text(w.Empty, scope),
 	}
 
 	if !w.Value.IsZero() {
@@ -251,6 +252,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
 		cell.Confirm = s.text(c.Confirm, rowScope)
+		cell.Destructive = c.Destructive
 		cell.RowName = rowLabel(fields)
 		switch {
 		case c.Klyft != "":
@@ -258,7 +260,12 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 			cell.Icon = "chevron-right"
 		case c.Request != "":
 			cell.Post = "/actions/" + c.Request + "?" + encodeInputs(c.Input, rowScope, s)
+			// trash rather than the generic play, since the button says it is
+			// about to destroy something and the icon should agree.
 			cell.Icon = "rotate-cw"
+			if c.Destructive {
+				cell.Icon = "trash-2"
+			}
 		}
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:

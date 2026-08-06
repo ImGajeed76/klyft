@@ -22,11 +22,13 @@ import (
 // The chain never blocks. A request missing a value it needs is skipped, its
 // outputs stay unset, and the elements below simply render with nothing. That
 // is why a select can be empty rather than the page refusing to draw.
+// It also returns the form's scope after every block, which is what [output]
+// is evaluated over.
 func (s *Server) buildElements(
 	form *config.Form, values formValues, scope eval.Scope, creds map[string]string,
-) []web.ElementView {
+) ([]web.ElementView, eval.Scope) {
 	if form == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Only what the step wired: a value another step posted must not stand in
@@ -62,15 +64,15 @@ func (s *Server) buildElements(
 			out = append(out, view)
 
 			// An element contributes its value to what follows, so a later
-			// block can depend on it. It reads the scope from before this
-			// point, which is what stops a field referencing itself.
+			// block can depend on it, and reads the scope from before this
+			// point.
 			if e.Type.CollectsValue() && e.Name != "" {
 				local[e.Name] = elementValue(e.Type, view.Values,
 					valueOrDefault(values.One(e.Name), view.Value))
 			}
 		}
 	}
-	return out
+	return out, local
 }
 
 // ToggleOn is the value a checked toggle posts, set by the template.
@@ -183,9 +185,25 @@ func (s *Server) buildElement(
 		}
 		view.Options = s.buildOptions(e, selected, scope)
 	}
-	s.applyValidation(&view, e, scope)
+	s.applyValidation(&view, e, withOwnValue(scope, e, &view))
 
 	return view, true
+}
+
+// withOwnValue copies a scope with the element's own value added.
+//
+// A copy: an element above this one must not see the value, and one below
+// reads it only after this point.
+func withOwnValue(scope eval.Scope, e *config.Element, view *web.ElementView) eval.Scope {
+	if !e.Type.CollectsValue() || e.Name == "" {
+		return scope
+	}
+	out := make(eval.Scope, len(scope)+1)
+	for k, v := range scope {
+		out[k] = v
+	}
+	out[e.Name] = elementValue(e.Type, view.Values, view.Value)
+	return out
 }
 
 // buildOptions evaluates an element's choices.

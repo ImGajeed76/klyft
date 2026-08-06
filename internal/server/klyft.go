@@ -101,27 +101,11 @@ var noComplaint = complaint{Step: -1}
 // not ready to be left.
 //
 // htmx posts rather than submitting natively, and anything can post here, so
-// the browser's attributes are not a check. Re-running each step's prefix is
-// the cost of holding no server state; it is paid on Next and submit, not on
-// every keystroke.
+// the browser's attributes are not a check.
 func (s *Server) firstIncompleteStep(
 	r *http.Request, k *config.Klyft, values formValues, limit int,
 ) complaint {
-	steps := s.klyftSteps(k)
-	creds := s.credentials(r)
-
-	for i := 0; i <= limit && i < len(steps); i++ {
-		if steps[i].review {
-			continue
-		}
-		scope := s.runKlyftPrefix(r.Context(), k, values, i, creds)
-		for _, e := range s.buildElements(steps[i].form, values, scope, creds) {
-			if why := elementComplaint(&e); why != "" {
-				return complaint{Step: i, Field: e.Name, Why: why}
-			}
-		}
-	}
-	return noComplaint
+	return s.walkKlyft(r.Context(), k, values, limit, s.credentials(r)).bad
 }
 
 // elementComplaint says what is wrong with one control, or nothing.
@@ -157,8 +141,7 @@ func (s *Server) renderKlyft(
 		step = 0
 	}
 
-	creds := s.credentials(r)
-	scope := s.runKlyftPrefix(r.Context(), k, values, step, creds)
+	walked := s.walkKlyft(r.Context(), k, values, step, s.credentials(r))
 
 	view := &web.KlyftView{
 		ID:        k.ID,
@@ -184,7 +167,7 @@ func (s *Server) renderKlyft(
 		view.IsReview = true
 		view.Review = s.reviewItems(k, values)
 	} else {
-		view.Elements = s.buildElements(steps[step].form, values, s.stepScope(steps[step], scope), creds)
+		view.Elements = walked.elements
 		for i := range view.Elements {
 			e := &view.Elements[i]
 			e.SetPostTo("/klyfts/" + k.ID)
@@ -284,69 +267,105 @@ func klyftTitle(k *config.Klyft) string {
 	return k.ID
 }
 
-// runKlyftPrefix executes the klyft's request blocks that come before the
-// current step, so a select's options are populated by the time it is drawn.
+// klyftState is what one pass over a klyft produced.
+type klyftState struct {
+	// scope is what the klyft has collected: the outputs of the steps behind
+	// the limit, and of every request block the walk reached.
+	scope eval.Scope
+	// elements are the controls of the step the walk stopped at.
+	elements []web.ElementView
+	// bad is the earliest step not ready to be left, or noComplaint.
+	bad complaint
+}
+
+// walkKlyft runs a klyft's blocks in document order, up to and including the
+// step at limit.
 //
-// Only GET-shaped work happens here. Writes live in submit, which is what keeps
-// re-rendering a step free of side effects however many times it happens.
-func (s *Server) runKlyftPrefix(
-	ctx context.Context, k *config.Klyft, values formValues, step int, creds map[string]string,
-) eval.Scope {
-	scope := scopeFromValues(values, s.collectedTypes(k))
-	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+// Only reads happen here. Writes live in submit.
+func (s *Server) walkKlyft(
+	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
+) klyftState {
+	state := klyftState{scope: eval.Scope{}, bad: noComplaint}
+	steps := s.klyftSteps(k)
+	exec := s.executorFor(creds)
 
 	seen := 0
 	for _, ref := range k.Blocks {
-		if ref.Kind == config.BlockStep {
+		switch ref.Kind {
+		case config.BlockRequest:
+			if ref.Index >= len(k.Request) {
+				continue
+			}
+			call := &k.Request[ref.Index]
+			target, ok := s.conf().Request[call.Use]
+			if !ok || !target.IsSafe() || s.callDisabled(call, state.scope) {
+				continue
+			}
+			res := exec.Do(ctx, target, call.Input, state.scope)
+			for name, v := range res.Outputs {
+				state.scope[name] = v
+			}
+
+		case config.BlockStep:
+			if seen > limit || seen >= len(steps) {
+				return state
+			}
+			s.walkStep(steps[seen], seen, limit, values, creds, &state)
+			// Stop at the step, not after it. A request block below it is
+			// declared for the steps that follow, and running it here would
+			// fetch on a value nobody has chosen yet.
+			if seen == limit {
+				return state
+			}
 			seen++
-			if seen > step {
+		}
+	}
+	return state
+}
+
+// walkStep builds one step's controls and folds what its form hands back into
+// the klyft's state.
+func (s *Server) walkStep(
+	st klyftStep, index, limit int, values formValues, creds map[string]string, state *klyftState,
+) {
+	elements, local := s.buildElements(st.form, values, s.stepScope(st, state.scope), creds)
+
+	if index == limit {
+		state.elements = elements
+	}
+	if state.bad.Step < 0 {
+		for i := range elements {
+			if why := elementComplaint(&elements[i]); why != "" {
+				state.bad = complaint{Step: index, Field: elements[i].Name, Why: why}
 				break
 			}
-			continue
-		}
-		if ref.Kind != config.BlockRequest || ref.Index >= len(k.Request) {
-			continue
-		}
-		call := &k.Request[ref.Index]
-
-		target, ok := s.conf().Request[call.Use]
-		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
-			continue
-		}
-		res := exec.Do(ctx, target, call.Input, scope)
-		for name, v := range res.Outputs {
-			scope[name] = v
 		}
 	}
-	return scope
+
+	// Not the step at limit: it is still being filled in, so it has not handed
+	// anything back yet.
+	if index < limit {
+		for name, v := range s.formOutputs(st.form, local) {
+			state.scope[name] = v
+		}
+	}
 }
 
-// scopeFromValues turns collected form values into an evaluation scope.
-// types carries across which control collected each value, since a browser
-// posts them all as text and only the control says what shape a value has.
-func scopeFromValues(values formValues, types map[string]config.ElementType) eval.Scope {
-	scope := make(eval.Scope, len(values))
-	for name := range values {
-		scope[name] = elementValue(types[name], values.All(name), values.One(name))
+// formOutputs evaluates what a form hands back to its klyft.
+func (s *Server) formOutputs(form *config.Form, local eval.Scope) eval.Scope {
+	if form == nil {
+		return nil
 	}
-	return scope
-}
-
-// collectedTypes maps each value a klyft's forms collect to the control that
-// collected it.
-func (s *Server) collectedTypes(k *config.Klyft) map[string]config.ElementType {
-	types := make(map[string]config.ElementType)
-	for _, step := range s.klyftSteps(k) {
-		if step.form == nil {
+	out := make(eval.Scope, len(form.Output))
+	for name, expr := range form.Output {
+		v, err := s.exprCache().Eval(string(expr), local)
+		if err != nil {
+			s.log.Warn("form output", "form", form.ID, "output", name, "error", err)
 			continue
 		}
-		for i := range step.form.Element {
-			if e := &step.form.Element[i]; e.Name != "" {
-				types[e.Name] = e.Type
-			}
-		}
+		out[name] = v
 	}
-	return types
+	return out
 }
 
 // hiddenValues carries values collected on earlier steps, skipping any the
@@ -536,28 +555,10 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	// chain, so a slow first step left the second almost none.
 	ctx := context.Background()
 
-	scope := scopeFromValues(values, s.collectedTypes(k))
-	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
-
-	// Requests declared before the steps produce values submit needs, such as
-	// the next free id, so the prefix runs again here rather than trusting what
-	// the browser posted back.
-	for _, ref := range k.Blocks {
-		if ref.Kind != config.BlockRequest || ref.Index >= len(k.Request) {
-			continue
-		}
-		call := &k.Request[ref.Index]
-		target, ok := s.conf().Request[call.Use]
-		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
-			continue
-		}
-		res := exec.Do(ctx, target, call.Input, scope)
-		for name, v := range res.Outputs {
-			if _, collected := values[name]; !collected {
-				scope[name] = v
-			}
-		}
-	}
+	// Request blocks run again rather than trusting what the browser posted
+	// back: a next free id is only true at the moment it is asked for.
+	scope := s.walkKlyft(ctx, k, values, len(k.Step), creds).scope
+	exec := s.executorFor(creds)
 
 	last := &run.Result{Outcome: run.OutcomeOK}
 	for i := range k.Submit {

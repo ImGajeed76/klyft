@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -604,5 +605,175 @@ visible = "{{ false }}"
 	}
 	if strings.Contains(body, "-secret") {
 		t.Error("a hidden column still drew its cells")
+	}
+}
+
+// Pins two things at once: a check reads its own value, and the earlier step's
+// output arrives under the name [step.input] wired.
+func TestACheckSeesItsOwnValueAndTheStepsBehindIt(t *testing.T) {
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "name"
+type = "text"
+label = "Name"
+
+[[element.validate]]
+required = true
+
+[output]
+name = "{{ name }}"
+`
+	files["forms/second.toml"] = `
+[input]
+first = {}
+
+[[element]]
+name = "again"
+type = "text"
+label = "Again"
+
+  [[element.validate]]
+  required = true
+  check = "{{ again == first }}"
+  message = "Must match the first step"
+
+[output]
+again = "{{ again }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[step]]
+form = "second"
+
+  [step.input]
+  first = "{{ name }}"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ again }}"
+`
+
+	for _, tc := range []struct {
+		name  string
+		again string
+		calls int
+	}{
+		{"matching passes the check", "web-01", 1},
+		{"a mismatch is refused", "other", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t)
+			s := newServer(t, up, files)
+
+			w := post(t, s, "/klyfts/flow/submit",
+				url.Values{"name": {"web-01"}, "again": {tc.again}}, unlocked())
+			if w.Code != http.StatusOK {
+				t.Fatalf("submit: got %d", w.Code)
+			}
+			if tc.calls > 0 {
+				awaitSubmit(t, s, w.Body.String())
+			}
+			if got := len(up.calls()); got != tc.calls {
+				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
+			}
+		})
+	}
+}
+
+func TestOnlyDeclaredOutputsCrossIntoTheKlyft(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+
+[[element.validate]]
+required = true
+
+[[element]]
+name = "scratch"
+type = "text"
+label = "Scratch"
+
+[output]
+target = "{{ target }}-declared"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{"target": {"web-01"}, "scratch": {"local-only"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	awaitSubmit(t, s, w.Body.String())
+
+	// The output is not the identity, so a klyft passing the raw posted value
+	// through would send "web-01" and this would say so.
+	if calls := up.calls(); len(calls) != 1 || calls[0] != "/touch/web-01-declared" {
+		t.Errorf("upstream calls: got %v, want [/touch/web-01-declared]", calls)
+	}
+}
+
+// A request block below the step on screen belongs to the steps that follow.
+// Running it early fetches on a value nobody has chosen yet, and costs the
+// upstream a call on every render.
+func TestARequestBelowTheCurrentStepDoesNotRun(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["requests/later.toml"] = `
+[send]
+path = "/later"
+
+[output]
+later = "{{ response.data }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[request]]
+use = "read"
+
+[[step]]
+form = "pick"
+
+[[request]]
+use = "later"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	if w := get(t, s, "/klyfts/flow", unlocked()); w.Code != http.StatusOK {
+		t.Fatalf("klyft: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 1 || calls[0] != "/items" {
+		t.Errorf("rendering step 1: got %v, want only the request above it", calls)
+	}
+
+	// Submit is after every step, so by then it is due.
+	up2 := newUpstream(t)
+	s2 := newServer(t, up2, files)
+	w := post(t, s2, "/klyfts/flow/submit", url.Values{"target": {"a"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	awaitSubmit(t, s2, w.Body.String())
+	if !slices.Contains(up2.calls(), "/later") {
+		t.Errorf("submit should run it: got %v", up2.calls())
 	}
 }

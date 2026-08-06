@@ -426,7 +426,7 @@ func messagePage() Page {
 // at the config.
 func TestDestructiveButtonLooksDifferent(t *testing.T) {
 	page := samplePage()
-	page.Widgets[2].Rows[0].Cells[4].Destructive = true
+	page.Widgets[2].Rows[0].Cells[4].ButtonClass = ButtonDestructive
 
 	html := renderSample(t, page)
 

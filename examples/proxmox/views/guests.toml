@@ -57,6 +57,8 @@ empty = "No guests yet."
   [[widget.column]]
   label = "Reboot"
   type = "button"
+  icon = "rotate-cw"
+  style = "outline"
   request = "reboot-guest"
   confirm = "Reboot {{ name }}?"
 

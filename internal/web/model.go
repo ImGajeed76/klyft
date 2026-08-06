@@ -186,7 +186,13 @@ type ElementView struct {
 	Label string
 	Help  string
 
-	Value       string
+	Value string
+
+	// Values is every value collected for this control, for the ones that take
+	// more than one. A multiselect keeping only its last option was what made
+	// it look broken; Value alone cannot express three choices.
+	Values []string
+
 	Placeholder string
 	Text        string
 
@@ -295,12 +301,15 @@ type WidgetView struct {
 	Rows    []RowView
 
 	// Action fields, set when the widget is a button.
-	Icon        string
-	Post        string
-	Href        string
-	Confirm     string
-	Disabled    bool
-	Destructive bool
+	Icon     string
+	Post     string
+	Href     string
+	Confirm  string
+	Disabled bool
+
+	// ButtonClass is the style modifier, chosen in Go so the mapping from a
+	// config word to a class lives in one testable place.
+	ButtonClass string
 }
 
 // ColumnView is a table header.
@@ -327,13 +336,16 @@ type CellView struct {
 	// RowName identifies which row a button acts on, so its accessible label
 	// says "Reboot web-01" rather than just "Reboot". During an incident that
 	// is the difference between restarting the right guest and the wrong one.
-	RowName     string
-	Icon        string
-	Post        string
-	Href        string
-	Confirm     string
-	Disabled    bool
-	Destructive bool
+	RowName  string
+	Icon     string
+	Post     string
+	Href     string
+	Confirm  string
+	Disabled bool
+
+	// ButtonClass is the style modifier, chosen in Go so the mapping from a
+	// config word to a class lives in one testable place.
+	ButtonClass string
 }
 
 // Theme values for [Page.Theme].
@@ -386,4 +398,37 @@ func normalizeStatus(v string) string {
 		}
 	}
 	return string(out)
+}
+
+// Button style classes, one per shadcn variant.
+const (
+	ButtonDefault     = "k-btn-primary"
+	ButtonSecondary   = "k-btn-secondary"
+	ButtonDestructive = "k-btn-destructive"
+	ButtonOutline     = "k-btn-quiet"
+	ButtonGhost       = "k-btn-ghost"
+	ButtonLink        = "k-btn-link"
+)
+
+// ButtonClassFor maps a config's style word onto a class.
+//
+// In Go rather than in the template, so the mapping is one testable thing and a
+// template cannot quietly render an unstyled button by misspelling a branch.
+// An unknown word falls back to the default, which loading has already
+// rejected; this only guards a view built without validation.
+func ButtonClassFor(style string) string {
+	switch style {
+	case "secondary":
+		return ButtonSecondary
+	case "destructive":
+		return ButtonDestructive
+	case "outline":
+		return ButtonOutline
+	case "ghost":
+		return ButtonGhost
+	case "link":
+		return ButtonLink
+	default:
+		return ButtonDefault
+	}
 }

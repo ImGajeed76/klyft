@@ -3,6 +3,7 @@ package server
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -22,7 +23,7 @@ import (
 // outputs stay unset, and the elements below simply render with nothing. That
 // is why a select can be empty rather than the page refusing to draw.
 func (s *Server) buildElements(
-	form *config.Form, values map[string]string, scope eval.Scope, creds map[string]string,
+	form *config.Form, values formValues, scope eval.Scope, creds map[string]string,
 ) []web.ElementView {
 	if form == nil {
 		return nil
@@ -32,8 +33,8 @@ func (s *Server) buildElements(
 	for name, v := range scope {
 		local[name] = v
 	}
-	for name, v := range values {
-		local[name] = v
+	for name := range values {
+		local[name] = values.One(name)
 	}
 
 	// The visitor's credentials, not none: a form's requests go to the same
@@ -65,7 +66,15 @@ func (s *Server) buildElements(
 			// block can depend on it. It reads the scope from before this
 			// point, which is what stops a field referencing itself.
 			if e.Type.CollectsValue() && e.Name != "" {
-				local[e.Name] = valueOrDefault(values[e.Name], view.Value)
+				// A multiselect is a list to an expression, so len() and `in`
+				// mean what a reader expects. Everything else is a single
+				// value. The element's type is known here, which is why the
+				// scope is corrected here rather than guessed at from a count.
+				if e.Type == config.ElementMultiselect {
+					local[e.Name] = anyList(view.Values)
+				} else {
+					local[e.Name] = valueOrDefault(values.One(e.Name), view.Value)
+				}
 			}
 		}
 	}
@@ -103,6 +112,16 @@ func (s *Server) runFormRequest(exec *run.Executor, call *config.UseRef, local e
 	}
 }
 
+// anyList widens a slice of strings for the expression engine, which works in
+// terms of any.
+func anyList(in []string) []any {
+	out := make([]any, 0, len(in))
+	for _, v := range in {
+		out = append(out, v)
+	}
+	return out
+}
+
 func valueOrDefault(posted, rendered string) string {
 	if posted != "" {
 		return posted
@@ -113,7 +132,7 @@ func valueOrDefault(posted, rendered string) string {
 // buildElement evaluates one control. The second return is whether it renders
 // at all.
 func (s *Server) buildElement(
-	e *config.Element, values map[string]string, scope eval.Scope,
+	e *config.Element, values formValues, scope eval.Scope,
 ) (web.ElementView, bool) {
 	if !e.Visible.IsZero() {
 		visible, err := s.exprCache().EvalBool(string(e.Visible), scope)
@@ -129,7 +148,7 @@ func (s *Server) buildElement(
 		Kind:        string(e.Type),
 		Name:        e.Name,
 		Label:       e.Label,
-		Help:        e.Help,
+		Help:        s.text(e.Help, scope),
 		Placeholder: e.Placeholder,
 		Text:        s.text(e.Text, scope),
 	}
@@ -140,14 +159,19 @@ func (s *Server) buildElement(
 
 	// A posted value wins over a default: the default is what to start from,
 	// not what to keep reverting to.
-	if posted, ok := values[e.Name]; ok {
-		view.Value = posted
+	view.Values = values.All(e.Name)
+	if values.Has(e.Name) {
+		view.Value = values.One(e.Name)
 	} else if !e.Default.IsZero() {
 		view.Value = s.text(e.Default, scope)
 	}
 
 	if e.Type.HasOptions() {
-		view.Options = s.buildOptions(e, view.Value, scope)
+		selected := view.Values
+		if len(selected) == 0 && view.Value != "" {
+			selected = []string{view.Value}
+		}
+		view.Options = s.buildOptions(e, selected, scope)
 	}
 	s.applyValidation(&view, e, scope)
 
@@ -159,7 +183,7 @@ func (s *Server) buildElement(
 // An option is either a plain value, in which case it is both the stored value
 // and the visible label, or an object whose fields the config names. klyft does
 // not guess which field is which, because it cannot.
-func (s *Server) buildOptions(e *config.Element, selected string, scope eval.Scope) []web.OptionView {
+func (s *Server) buildOptions(e *config.Element, selected []string, scope eval.Scope) []web.OptionView {
 	raw, err := s.exprCache().Eval(string(e.Options), scope)
 	if err != nil {
 		s.log.Warn("element options", "element", e.Name, "error", err)
@@ -192,7 +216,7 @@ func (s *Server) buildOptions(e *config.Element, selected string, scope eval.Sco
 		if opt.Label == "" {
 			opt.Label = opt.Value
 		}
-		opt.Selected = opt.Value == selected
+		opt.Selected = slices.Contains(selected, opt.Value)
 		out = append(out, opt)
 	}
 	return out

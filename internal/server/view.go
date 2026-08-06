@@ -142,9 +142,9 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		Label:       w.Label,
 		Span:        w.SpanOrDefault(),
 		MaxHeight:   w.MaxHeight,
-		Icon:        w.Request,
+		Icon:        w.Icon,
+		ButtonClass: web.ButtonClassFor(w.Style),
 		Confirm:     s.text(w.Confirm, scope),
-		Destructive: w.Destructive,
 		Empty:       s.text(w.Empty, scope),
 	}
 
@@ -158,13 +158,14 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		out.Disabled = disabled
 	}
 
+	// Where it goes, and nothing about what it looks like. klyft has no idea
+	// what a request does, so it picks no icon: the config says or it stays
+	// bare.
 	switch {
 	case w.Klyft != "":
 		out.Href = "/klyfts/" + w.Klyft
-		out.Icon = "chevron-right"
 	case w.Request != "":
 		out.Post = "/actions/" + w.Request
-		out.Icon = "play"
 	}
 
 	if w.Type == config.WidgetTable {
@@ -251,20 +252,14 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
 		cell.Confirm = s.text(c.Confirm, rowScope)
-		cell.Destructive = c.Destructive
+		cell.ButtonClass = web.ButtonClassFor(c.Style)
+		cell.Icon = c.Icon
 		cell.RowName = rowLabel(fields)
 		switch {
 		case c.Klyft != "":
 			cell.Href = "/klyfts/" + c.Klyft
-			cell.Icon = "chevron-right"
 		case c.Request != "":
 			cell.Post = "/actions/" + c.Request + "?" + encodeInputs(c.Input, rowScope, s)
-			// trash rather than the generic play, since the button says it is
-			// about to destroy something and the icon should agree.
-			cell.Icon = "rotate-cw"
-			if c.Destructive {
-				cell.Icon = "trash-2"
-			}
 		}
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:

@@ -88,6 +88,9 @@ func Default() Theme {
 
 // The default, spelled once. These are preset b3Z38FSGjA.
 const (
+	// radiusNone is the one radius with special handling, so it is named.
+	radiusNone = "none"
+
 	defaultBase   = "zinc"
 	defaultAccent = "blue"
 	defaultRadius = "small"
@@ -172,6 +175,14 @@ func (t Theme) CSS() string {
 	b.WriteString(":root{")
 	if rem, found := radiusRem[t.Radius]; found {
 		fmt.Fprintf(&b, "--radius:%s;", rem)
+
+		// The derived steps are calc(--radius ± 4px), so "none" would still
+		// leave cards at 4px. shadcn does the same, but a config that says none
+		// and gets rounded corners is a config that lied, so the whole scale is
+		// flattened here. Every other size keeps their arithmetic.
+		if t.Radius == radiusNone {
+			b.WriteString("--radius-sm:0px;--radius-md:0px;--radius-lg:0px;--radius-xl:0px;")
+		}
 	}
 	writeTokens(&b, base.Light, accent.Light)
 	b.WriteString("}.dark{")
@@ -269,9 +280,9 @@ func (t Theme) BackgroundDark() string {
 //
 //nolint:goconst // a lookup table reads as a table, not as named constants
 var radiusRem = map[string]string{
-	"none":    "0rem",
-	"small":   "0.45rem",
-	"default": "0.5rem",
-	"medium":  "0.625rem",
-	"large":   "0.875rem",
+	radiusNone: "0rem",
+	"small":    "0.45rem",
+	"default":  "0.5rem",
+	"medium":   "0.625rem",
+	"large":    "0.875rem",
 }

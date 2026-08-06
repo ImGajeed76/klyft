@@ -50,9 +50,16 @@
     <div class="flex min-w-0 flex-1 flex-col">
       {{template "topbar" .}}
 
-      <main id="content" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
-        {{block "main" .}}{{end}}
-      </main>
+      {{/* The scroll lives on this wrapper, not on #content. Every control
+           posts with hx-swap="outerHTML" on #content, so #content is destroyed
+           and rebuilt on each keystroke; if it were also the scroll container,
+           the page would jump to the top every time someone typed. The wrapper
+           is never a swap target, so the position survives. */}}
+      <div id="scroller" class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main id="content" class="px-4 py-5 md:px-6">
+          {{block "main" .}}{{end}}
+        </main>
+      </div>
     </div>
   </div>
 

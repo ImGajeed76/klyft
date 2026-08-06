@@ -214,19 +214,19 @@
     name.textContent = r.request;
     head.appendChild(name);
 
-    var when = document.createElement("span");
-    when.className = "k-help flex-none";
-    when.textContent = r.elapsed || timeOf(r.started);
-    head.appendChild(when);
+    head.appendChild(timeCell(r));
 
+    // The chevron's slot exists whether or not there is a chevron in it, so a
+    // run with no steps lines up with one that has them. Reserving the space is
+    // what stops the whole column shifting as runs come and go.
+    var chev = document.createElement("span");
+    chev.className = "w-3.5 flex-none text-muted-foreground";
     if (steps.length) {
-      var chev = document.createElement("span");
-      chev.className = "flex-none text-muted-foreground";
       // Points where it will go: right when closed, down when open.
       chev.style.transform = open ? "rotate(90deg)" : "";
       chev.innerHTML = CHEVRON;
-      head.appendChild(chev);
     }
+    head.appendChild(chev);
     li.appendChild(head);
 
     // A failure on a run with no steps has nowhere else to go, and it is the
@@ -270,21 +270,62 @@
       }
       item.appendChild(body);
 
-      var when = document.createElement("span");
-      when.className = "k-help flex-none";
-      when.textContent = s.elapsed || "";
-      item.appendChild(when);
+      item.appendChild(timeCell(s));
+
+      // The parent row ends with a chevron slot, so a step row needs the same
+      // empty slot or its time column sits a chevron's width further right and
+      // the two stop lining up.
+      var pad = document.createElement("span");
+      pad.className = "w-3.5 flex-none";
+      item.appendChild(pad);
 
       ul.appendChild(item);
     });
     return ul;
   }
 
-  function timeOf(iso) {
-    if (!iso) return "";
-    var d = new Date(iso);
-    return isNaN(d.getTime()) ? "" : d.toLocaleTimeString();
+  // timeCell renders how long something took, or how long it has been going.
+  //
+  // A fixed-width tabular column so every row's time lands in the same place:
+  // ragged times at the end of variable-width names are unreadable as a set,
+  // and the whole point of showing them is comparing them.
+  //
+  // Deliberately not a start time. "Started at 18:04:11" makes a reader do the
+  // arithmetic against a clock they cannot see; a counter answers the actual
+  // question, which is how long this has been going.
+  function timeCell(r) {
+    var el = document.createElement("span");
+    el.className = "k-help w-14 flex-none text-right tabular-nums";
+
+    if (r.elapsed) {
+      // Finished: the server's own measurement, to the millisecond.
+      el.textContent = r.elapsed;
+      return el;
+    }
+    if (r.started) {
+      el.dataset.since = r.started;
+      el.textContent = secondsSince(r.started);
+    }
+    return el;
   }
+
+  // secondsSince renders whole seconds, which is all a running counter needs.
+  // Milliseconds ticking here would be movement without information.
+  function secondsSince(iso) {
+    var start = new Date(iso).getTime();
+    if (isNaN(start)) return "";
+    return Math.max(0, Math.round((Date.now() - start) / 1000)) + "s";
+  }
+
+  // One timer for the whole panel rather than one per row, so the counters stay
+  // in step with each other and nothing has to be cancelled when a row is
+  // replaced: re-rendering simply drops the old elements and this finds the new
+  // ones.
+  setInterval(function () {
+    document.querySelectorAll("[data-since]").forEach(function (el) {
+      el.textContent = secondsSince(el.dataset.since);
+    });
+  }, 1000);
 
   // Poll a run until it finishes. The id is the capability: holding it is what
   // permits fetching the result, so nothing else needs to be sent.
@@ -400,9 +441,29 @@
     );
   }
 
+  // --- Scroll ----------------------------------------------------------------
+  //
+  // The scroll container is #scroller, which htmx never swaps, so editing a
+  // field leaves the position alone by construction rather than by restoring it
+  // afterwards. What is left is the opposite problem: some swaps really are a
+  // new surface, and arriving at one already scrolled halfway down is wrong.
+  //
+  // Which ones those are is declared by the markup, not guessed at here. A
+  // control carrying data-scroll-top is saying "this changes where you are".
+  function initScroll() {
+    document.body.addEventListener("htmx:afterSwap", function (e) {
+      var trigger = e.detail && e.detail.requestConfig && e.detail.requestConfig.elt;
+      if (!trigger || !trigger.closest("[data-scroll-top]")) return;
+
+      var scroller = document.getElementById("scroller");
+      if (scroller) scroller.scrollTop = 0;
+    });
+  }
+
   // --- Wiring --------------------------------------------------------------
 
   function init() {
+    initScroll();
     initTheme();
     initDrawer();
     initRunPanel();

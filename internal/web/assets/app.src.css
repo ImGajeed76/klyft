@@ -399,6 +399,44 @@
   }
 
   /* shadcn's sm: h-7, px-2.5, and a hair under text-sm. */
+  /* shadcn's remaining variants, so a config can name any of them. */
+  .k-btn-secondary {
+    background-color: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+  }
+
+  .k-btn-secondary:hover {
+    background-color: color-mix(in oklab, var(--color-secondary) 80%, transparent);
+  }
+
+  .k-btn-ghost {
+    background-color: transparent;
+    color: var(--color-foreground);
+  }
+
+  .k-btn-ghost:hover {
+    background-color: var(--color-muted);
+  }
+
+  .dark .k-btn-ghost:hover {
+    background-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
+  }
+
+  /* A link is a button that has given up looking like one: no height, no
+     padding, no background. Anything that reads as a control here would fight
+     the text it sits in. */
+  .k-btn-link {
+    height: auto;
+    padding-inline: 0;
+    background-color: transparent;
+    color: var(--color-primary);
+    text-underline-offset: 4px;
+  }
+
+  .k-btn-link:hover {
+    text-decoration: underline;
+  }
+
   .k-btn-sm {
     height: 1.75rem;
     padding-inline: 0.625rem;
@@ -452,6 +490,59 @@
   select.k-control {
     appearance: none;
     padding-inline-end: 2.25rem;
+  }
+
+  /* The popup a select opens is drawn by the browser, not by this stylesheet,
+     and it is the one part of the control CSS cannot reach. color-scheme gets
+     the panel roughly right, but on Linux the option rows keep the system
+     colours, which is how a dark page ends up with a white list and an
+     unreadable highlight.
+
+     Setting the colours on the options themselves is what actually lands.
+     Deliberately not a JavaScript combobox: shadcn's Select is one, but a
+     select that stops working without JavaScript is a worse trade than a popup
+     that is merely close. */
+  .k-control option,
+  .k-control optgroup {
+    background-color: var(--color-popover);
+    color: var(--color-popover-foreground);
+  }
+
+  /* A multiselect renders its options inline rather than in a popup, so the
+     selected rows are visible on the page and have to carry the theme. */
+  select[multiple].k-control option:checked {
+    background-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  /* appearance: base-select lets the popup be styled like any other element,
+     with no JavaScript at all. Chrome has it, the rest do not yet, so it is
+     applied where supported and everything above stays as the floor. */
+  @supports (appearance: base-select) {
+    select.k-control,
+    select.k-control::picker(select) {
+      appearance: base-select;
+    }
+
+    select.k-control::picker(select) {
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      background-color: var(--color-popover);
+      color: var(--color-popover-foreground);
+      padding: 0.25rem;
+    }
+
+    select.k-control option {
+      border-radius: var(--radius-md);
+      padding: 0.375rem 0.5rem;
+      font-size: 0.875rem;
+    }
+
+    select.k-control option:hover,
+    select.k-control option:focus {
+      background-color: var(--color-accent);
+      color: var(--color-accent-foreground);
+    }
   }
 
   .k-select {

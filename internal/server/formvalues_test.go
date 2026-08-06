@@ -1,0 +1,65 @@
+package server
+
+import (
+	"slices"
+	"testing"
+)
+
+// Two controls want different things from the same map, which is the whole
+// reason a name holds a slice.
+func TestFormValuesKeepsEveryValue(t *testing.T) {
+	v := formValues{}
+	v.Set("picked", "alpha", "beta", "gamma")
+
+	if got := v.All("picked"); !slices.Equal(got, []string{"alpha", "beta", "gamma"}) {
+		t.Errorf("All: got %v, want all three", got)
+	}
+
+	// The toggle rule: a hidden companion is posted before the box, so the last
+	// value wins. Reading the first would make every toggle read as off.
+	v.Set("enabled", "", "true")
+	if got := v.One("enabled"); got != "true" {
+		t.Errorf("One: got %q, want the box to beat its companion", got)
+	}
+}
+
+// A name posted with nothing in it is different from a name never posted, which
+// is how an emptied field is told apart from an absent one.
+func TestFormValuesHas(t *testing.T) {
+	v := formValues{}
+	v.Set("cleared", "")
+
+	if !v.Has("cleared") {
+		t.Error("an emptied field must still count as posted")
+	}
+	if v.Has("never") {
+		t.Error("a name nobody posted must not count as posted")
+	}
+	if got := v.One("never"); got != "" {
+		t.Errorf("One on an absent name = %q, want empty", got)
+	}
+}
+
+// Every value has to survive into the next step. A multiselect carrying three
+// choices needs three hidden inputs; one per name would silently drop two.
+func TestHiddenValuesCarriesEveryValue(t *testing.T) {
+	v := formValues{}
+	v.Set("picked", "alpha", "beta", "gamma")
+	v.Set("name", "web-01")
+	v.Set("onscreen", "ignored")
+
+	out := hiddenValues(v, map[string]bool{"onscreen": true})
+
+	var picked []string
+	for _, h := range out {
+		if h.Name == "onscreen" {
+			t.Error("a value the step renders a control for must not also be hidden")
+		}
+		if h.Name == "picked" {
+			picked = append(picked, h.Value)
+		}
+	}
+	if !slices.Equal(picked, []string{"alpha", "beta", "gamma"}) {
+		t.Errorf("picked survived as %v, want all three", picked)
+	}
+}

@@ -432,3 +432,73 @@ func indexOf(haystack, needle string) int {
 	}
 	return -1
 }
+
+// A request declares what it reads. Its poll block is part of that request, so
+// the poll's wiring must see those declared inputs rather than only whatever
+// the caller happened to have in scope.
+//
+// Written after the showcase config failed with `building poll request:
+// required input not set: "node"`. The Proxmox example worked only because a
+// view row put "node" in the caller's scope under the same name; a klyft submit
+// passed it as wiring, and the poll could not see it. That is coupling nobody
+// declared, and it fails on whichever caller names things differently.
+func TestPollSeesTheRequestsOwnInputs(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/nodes/panther/reboot" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0007"})
+			return
+		}
+		// The poll must have reached this node-scoped path, which it can only do
+		// by reading the outer request's declared input.
+		if r.URL.Path != "/nodes/panther/tasks/UPID:panther:0007/status" {
+			t.Errorf("poll asked for %q", r.URL.Path)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{"status": "stopped", "exitstatus": "OK"},
+		})
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+node = { required = true }
+upid = { required = true }
+
+[send]
+path = "/nodes/{{ node }}/tasks/{{ upid }}/status"
+
+[output]
+status = "{{ response.data.status }}"
+exitstatus = "{{ response.data.exitstatus }}"
+`)
+
+	rebootReq := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/reboot"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+timeout = "30s"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+
+[send.poll.input]
+node = "{{ node }}"
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+
+	// The caller supplies node as wiring only. Nothing called "node" exists in
+	// the scope, which is exactly the klyft-submit case.
+	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
+	res := e.Do(t.Context(), rebootReq, wiring, eval.Scope{"chosen": "panther"})
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+}

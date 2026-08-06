@@ -50,6 +50,14 @@ type Built struct {
 	Header http.Header
 	Body   []byte
 
+	// Inputs is what the request's declared inputs resolved to.
+	//
+	// Returned because a request's poll block is part of that request and has to
+	// see them. Without this the poll's wiring resolves against the caller's
+	// scope alone, so {{ node }} works only when the caller happened to use the
+	// same name, which is coupling nobody declared.
+	Inputs eval.Scope
+
 	// TLSVerify is the effective setting after per-request override.
 	TLSVerify bool
 	// Credentials names the credentials attached, for display. Values are
@@ -117,6 +125,7 @@ func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope 
 		URL:       target.String(),
 		Header:    header,
 		Body:      body,
+		Inputs:    local,
 		TLSVerify: b.tlsVerify(r),
 	}
 

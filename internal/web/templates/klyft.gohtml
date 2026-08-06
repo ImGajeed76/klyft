@@ -173,7 +173,7 @@
     {{/* Going back discards this step's scope, which is the model applied
          consistently rather than an exception made for convenience. */}}
     <button type="submit" name="_step" value="{{sub .Current 1}}"
-            class="k-btn k-btn-quiet" formnovalidate>
+            class="k-btn k-btn-quiet" formnovalidate data-scroll-top>
       Back
     </button>
   {{else}}
@@ -188,13 +188,14 @@
             class="k-btn k-btn-primary"
             hx-post="/klyfts/{{.ID}}/submit"
             hx-include="#klyft-form"
-            hx-target="#content" hx-select="#content" hx-swap="outerHTML">
+            hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+            data-scroll-top>
       {{icon "play" 15}}
       <span>Run</span>
     </button>
   {{else}}
     <button type="submit" name="_step" value="{{add .Current 1}}"
-            class="k-btn k-btn-primary">
+            class="k-btn k-btn-primary" data-scroll-top>
       <span>Next</span>
       {{icon "chevron-right" 15}}
     </button>

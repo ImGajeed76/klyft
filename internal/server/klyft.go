@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 	"net/http"
-	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -53,8 +53,8 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 //
 // from is where the browser is, to is where Next or Back is asking to go. The
 // direction of travel is what lets a step be checked before it is left.
-func (s *Server) formState(r *http.Request) (values map[string]string, from, to int) {
-	values = make(map[string]string)
+func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
+	values = make(formValues)
 
 	if err := r.ParseForm(); err != nil {
 		return values, 0, 0
@@ -63,11 +63,9 @@ func (s *Server) formState(r *http.Request) (values map[string]string, from, to 
 		if name == stepField || len(posted) == 0 {
 			continue
 		}
-		// The last value, not the first. A checkbox is posted as a hidden
-		// companion followed by the box itself, so the box has to win when it
-		// is checked. Form.Get would take the companion and every toggle would
-		// read as off.
-		values[name] = posted[len(posted)-1]
+		// Every value, not one. Which of them matters is the control's
+		// business, not this loop's: see formValues.
+		values.Set(name, posted...)
 	}
 	// The hidden input is posted before the button, so the first _step is where
 	// the browser is and the last is where it wants to go. On the very first GET
@@ -78,8 +76,8 @@ func (s *Server) formState(r *http.Request) (values map[string]string, from, to 
 	}
 	// A row button opening a klyft passes context in the query string.
 	for name := range r.URL.Query() {
-		if _, taken := values[name]; !taken {
-			values[name] = r.URL.Query().Get(name)
+		if !values.Has(name) {
+			values.Set(name, r.URL.Query().Get(name))
 		}
 	}
 	return values, from, to
@@ -107,7 +105,7 @@ var noComplaint = complaint{Step: -1}
 // the cost of holding no server state; it is paid on Next and submit, not on
 // every keystroke.
 func (s *Server) firstIncompleteStep(
-	r *http.Request, k *config.Klyft, values map[string]string, limit int,
+	r *http.Request, k *config.Klyft, values formValues, limit int,
 ) complaint {
 	steps := s.klyftSteps(k)
 	creds := s.credentials(r)
@@ -149,7 +147,7 @@ func elementComplaint(e *web.ElementView) string {
 // renderKlyft draws one step of a klyft.
 func (s *Server) renderKlyft(
 	w http.ResponseWriter, r *http.Request,
-	k *config.Klyft, values map[string]string, step int, bad complaint,
+	k *config.Klyft, values formValues, step int, bad complaint,
 ) {
 	steps := s.klyftSteps(k)
 	if step >= len(steps) {
@@ -186,7 +184,7 @@ func (s *Server) renderKlyft(
 		view.IsReview = true
 		view.Review = s.reviewItems(k, values)
 	} else {
-		view.Elements = s.buildElements(steps[step].form, values, scope, creds)
+		view.Elements = s.buildElements(steps[step].form, values, s.stepScope(steps[step], scope), creds)
 		for i := range view.Elements {
 			e := &view.Elements[i]
 			e.SetPostTo("/klyfts/" + k.ID)
@@ -217,11 +215,40 @@ func (s *Server) renderKlyft(
 	}
 }
 
+// stepScope is everything a step's form may read.
+//
+// Only what the step wired, never the klyft's whole scope. A form declares an
+// [input] block, and that block is a parameter list: if a step does not pass a
+// name, the form does not have it, the same way a request does not receive an
+// input nobody supplied.
+//
+// The alternative, letting a form see whatever earlier steps happened to
+// collect, makes a form depend on names it never declared. It works until
+// someone reuses the form from another klyft, or renames a field two steps
+// back, and then it fails somewhere else entirely with nothing pointing at the
+// cause.
+func (s *Server) stepScope(step klyftStep, outer eval.Scope) eval.Scope {
+	scope := make(eval.Scope, len(step.wiring))
+	for name, expr := range step.wiring {
+		v, err := s.exprCache().Eval(string(expr), outer)
+		if err != nil {
+			s.log.Warn("step input", "input", name, "error", err)
+			continue
+		}
+		scope[name] = v
+	}
+	return scope
+}
+
 // klyftStep is one page of the flow, either a form or the generated review.
 type klyftStep struct {
 	title  string
 	form   *config.Form
 	review bool
+
+	// wiring is the step's [step.input] block: the only way a value reaches
+	// this form. Nothing is inherited from the surrounding scope.
+	wiring map[string]config.Expr
 }
 
 // klyftSteps expands a klyft's declared steps, appending the generated review.
@@ -232,8 +259,9 @@ func (s *Server) klyftSteps(k *config.Klyft) []klyftStep {
 	out := make([]klyftStep, 0, len(k.Step)+1)
 	for i := range k.Step {
 		out = append(out, klyftStep{
-			title: stepTitle(&k.Step[i], i),
-			form:  s.conf().Form[k.Step[i].Form],
+			title:  stepTitle(&k.Step[i], i),
+			form:   s.conf().Form[k.Step[i].Form],
+			wiring: k.Step[i].Input,
 		})
 	}
 	if k.ShowsReview() || len(out) == 0 {
@@ -262,7 +290,7 @@ func klyftTitle(k *config.Klyft) string {
 // Only GET-shaped work happens here. Writes live in submit, which is what keeps
 // re-rendering a step free of side effects however many times it happens.
 func (s *Server) runKlyftPrefix(
-	ctx context.Context, k *config.Klyft, values map[string]string, step int, creds map[string]string,
+	ctx context.Context, k *config.Klyft, values formValues, step int, creds map[string]string,
 ) eval.Scope {
 	scope := scopeFromValues(values)
 	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
@@ -294,10 +322,14 @@ func (s *Server) runKlyftPrefix(
 }
 
 // scopeFromValues turns collected form values into an evaluation scope.
-func scopeFromValues(values map[string]string) eval.Scope {
+// Each name enters the scope as its single effective value. A control that
+// collects several, a multiselect, replaces its own entry with the whole list
+// in buildElements, where the element's type is known. Guessing from the count
+// here would make one chosen option a string and two a list.
+func scopeFromValues(values formValues) eval.Scope {
 	scope := make(eval.Scope, len(values))
-	for k, v := range values {
-		scope[k] = v
+	for name := range values {
+		scope[name] = values.One(name)
 	}
 	return scope
 }
@@ -307,19 +339,18 @@ func scopeFromValues(values map[string]string) eval.Scope {
 //
 // Sorted so the markup is stable between renders and a diff of two pages means
 // something.
-func hiddenValues(values map[string]string, onScreen map[string]bool) []web.HiddenValue {
-	names := make([]string, 0, len(values))
-	for name := range values {
+func hiddenValues(values formValues, onScreen map[string]bool) []web.HiddenValue {
+	var out []web.HiddenValue
+	for _, name := range values.Names() {
 		if onScreen[name] {
 			continue
 		}
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	out := make([]web.HiddenValue, 0, len(names))
-	for _, name := range names {
-		out = append(out, web.HiddenValue{Name: name, Value: values[name]})
+		// One input per value, not per name. A multiselect carrying three
+		// choices needs three hidden inputs, or two of them are dropped the
+		// moment the flow moves to the next step.
+		for _, v := range values.All(name) {
+			out = append(out, web.HiddenValue{Name: name, Value: v})
+		}
 	}
 	return out
 }
@@ -328,7 +359,7 @@ func hiddenValues(values map[string]string, onScreen map[string]bool) []web.Hidd
 //
 // Secret elements are marked rather than shown, so a token pasted three steps
 // ago does not appear in plain text on the confirmation screen.
-func (s *Server) reviewItems(k *config.Klyft, values map[string]string) []web.ReviewItem {
+func (s *Server) reviewItems(k *config.Klyft, values formValues) []web.ReviewItem {
 	var out []web.ReviewItem
 
 	for i := range k.Step {
@@ -350,7 +381,7 @@ func (s *Server) reviewItems(k *config.Klyft, values map[string]string) []web.Re
 			}
 			out = append(out, web.ReviewItem{
 				Label:  label,
-				Value:  values[e.Name],
+				Value:  strings.Join(values.All(e.Name), ", "),
 				Secret: e.Type == config.ElementSecret,
 			})
 		}
@@ -483,7 +514,7 @@ func roundElapsed(d time.Duration) string {
 // Whatever was created stays. klyft does not attempt to undo, because a
 // rollback can fail too and a half-undone flow is harder to reason about than a
 // half-done one. The run panel says exactly which request failed.
-func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]string, creds map[string]string) {
+func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, creds map[string]string) {
 	ctx, cancel := context.WithTimeout(context.Background(), run.DefaultPollTimeout)
 	defer cancel()
 

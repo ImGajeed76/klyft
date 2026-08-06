@@ -147,7 +147,15 @@ type Element struct {
 	Type ElementType `toml:"type"`
 
 	Label string `toml:"label"`
-	Help  string `toml:"help"`
+
+	// Help is the line under the control. A Value, so it can name state: an
+	// explanation is often about what has been chosen so far, and "must match
+	// {{ name }}" is worth more than a sentence that cannot say which name.
+	//
+	// Label and Placeholder stay plain. A label that changed as you typed would
+	// move the ground under a reader, and a placeholder is a format example
+	// rather than a reading of anything.
+	Help Value `toml:"help"`
 
 	// Text is the content of a label element.
 	Text Value `toml:"text"`

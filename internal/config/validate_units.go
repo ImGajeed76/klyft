@@ -2,8 +2,11 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/icons"
 )
 
 // checkRequest validates one request file.
@@ -138,6 +141,13 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 	if t := v.exprOf(file, where+" text", e.Text); t != nil {
 		v.checkScope(file, where+" text", t, scope)
 	}
+	if t := v.exprOf(file, where+" help", e.Help); t != nil {
+		v.checkScope(file, where+" help", t, scope)
+	}
+	v.checkPlainText(file, where, map[string]string{
+		"label":       e.Label,
+		"placeholder": e.Placeholder,
+	})
 	if t := v.exprOf(file, where+" default", e.Default); t != nil {
 		v.checkScope(file, where+" default", t, scope)
 	}
@@ -147,6 +157,65 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 	if e.Type.CollectsValue() && e.Name != "" {
 		seen[e.Name] = true
 		scope.Declare(e.Name, fromElement)
+	}
+}
+
+// checkStepWiresEverything makes a form's inputs a parameter list.
+//
+// Every declared input must be wired by the step, required or not. klyft used
+// to pass a form the whole accumulated scope, so an unwired input arrived
+// anyway if an earlier step happened to collect that name. That made a form
+// depend on names it never declared: it worked until someone reused the form
+// from another klyft or renamed a field two steps back, and then it broke
+// somewhere else with nothing pointing at the cause.
+//
+// An input nobody wires is now simply absent, so this says so at load rather
+// than letting the form render with an empty value.
+func (v *validator) checkStepWiresEverything(file, where string, form *Form, s *Step) {
+	for _, name := range sortedMapKeys(form.Input) {
+		if _, wired := s.Input[name]; wired {
+			continue
+		}
+		decl := form.Input[name]
+		// A default, a fixed value or an environment variable is the form
+		// answering its own question, so the step has nothing to supply.
+		if !decl.Default.IsZero() || !decl.Value.IsZero() || decl.Env != "" {
+			continue
+		}
+		// Required inputs are already reported, with a better message.
+		if decl.Required {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s does not supply input %q", where, name),
+			Detail: fmt.Sprintf("%s declares it, and a form only receives what its step wires.\n"+
+				"Nothing is inherited from earlier steps.", form.File),
+			Hint: fmt.Sprintf("Wire it with: %s = \"{{ %s }}\"", name, name),
+		})
+	}
+}
+
+// checkPlainText rejects an expression written into a field that never
+// evaluates one.
+//
+// Without this klyft prints the braces. Someone writes help = "{{ name }}",
+// sees {{ name }} on the page, and has nothing to tell them whether the
+// expression is wrong or the field simply does not take one. Saying so at load
+// is the difference between a typo and a mystery.
+func (v *validator) checkPlainText(file, where string, fields map[string]string) {
+	for _, name := range sortedMapKeys(fields) {
+		if !strings.Contains(fields[name], exprOpen) {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s %s contains an expression, which it cannot evaluate", where, name),
+			Detail:   "It would be printed literally, braces and all.",
+			Hint:     "Use help for text that reads state, or write it out in full here.",
+		})
 	}
 }
 
@@ -293,6 +362,7 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 
 	v.checkExprInScope(file, where+" disabled", s.Disabled, scope)
 	v.checkDeclaredInputs(file, where, formInputNames(form), s.Input, scope, form.File)
+	v.checkStepWiresEverything(file, where, form, s)
 
 	for _, name := range sortedMapKeys(form.Output) {
 		scope.Declare(name, fromStep+" "+s.Form)
@@ -404,6 +474,7 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	if c.IsSet() {
 		v.checkActionTargets(file, where, c.Action)
 		v.checkDestructiveHasConfirm(file, where, c.Action)
+		v.checkActionLook(file, where, c.Action)
 	}
 }
 
@@ -415,6 +486,7 @@ func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
 	}
 	v.checkActionTargets(file, where, a)
 	v.checkDestructiveHasConfirm(file, where, a)
+	v.checkActionLook(file, where, a)
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
@@ -432,7 +504,7 @@ func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
 // marked destructive is one klyft has been told will destroy something, and a
 // row of them a mouse-width apart is a misclick away from the wrong guest.
 func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
-	if !a.Destructive || !a.Confirm.IsZero() {
+	if !a.IsDestructive() || !a.Confirm.IsZero() {
 		return
 	}
 	v.diags.Add(Diagnostic{
@@ -442,6 +514,33 @@ func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
 		Detail:   "A destructive action cannot be undone by editing the config afterwards.",
 		Hint:     `Add a confirm, such as confirm = "Delete {{ name }}?"`,
 	})
+}
+
+// checkActionLook validates how a button is drawn.
+//
+// An unknown style would render as an unstyled button, which looks like a
+// styling bug rather than a typo. An unknown icon is a warning rather than an
+// error, matching sidebar entries: the button still works, it just draws a
+// fallback nobody asked for.
+func (v *validator) checkActionLook(file, where string, a Action) {
+	if a.Style != "" && !slices.Contains(ButtonStyles, a.Style) {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s has unknown style %q", where, a.Style),
+			Detail:   "Known styles: " + strings.Join(ButtonStyles, ", "),
+			Hint:     hintNearest(a.Style, ButtonStyles),
+		})
+	}
+	if a.Icon != "" && !icons.Has(a.Icon) {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityWarning,
+			File:     file,
+			Summary:  fmt.Sprintf("%s uses icon %q, which does not exist", where, a.Icon),
+			Detail:   fmt.Sprintf("klyft ships %d Lucide icons; unknown names fall back to a box.", icons.Count()),
+			Hint:     hintNearest(a.Icon, icons.Names()),
+		})
+	}
 }
 
 // checkActionTargets makes sure a button points at exactly one real thing.

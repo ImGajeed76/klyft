@@ -139,7 +139,7 @@
      which guest is about to be restarted. */}}
 {{define "row-button"}}
 <button type="button"
-        class="k-btn k-btn-sm {{if .Destructive}}k-btn-destructive{{else}}k-btn-quiet{{end}}"
+        class="k-btn k-btn-sm {{.ButtonClass}}"
         {{if .Disabled}}disabled{{end}}
         {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}
         {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}
@@ -170,7 +170,7 @@
 {{define "widget-button"}}
 <div class="flex h-full items-center">
   <button type="button"
-          class="k-btn {{if .Destructive}}k-btn-destructive{{else}}k-btn-primary{{end}} w-full"
+          class="k-btn {{.ButtonClass}} w-full"
           {{if .Disabled}}disabled{{end}}
           {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}
           {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}

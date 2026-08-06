@@ -151,6 +151,17 @@ func (e *Executor) Do(
 	local := cloneScope(scope)
 	local[config.BuiltinResponse] = responseValue(body, status)
 
+	// The request's own declared inputs, laid over the caller's scope. A request
+	// says what it reads; its success condition, its outputs and its poll block
+	// are all part of it, so they see those names rather than having to hope the
+	// caller spelled them the same way.
+	for name, v := range built.Inputs {
+		if name == config.BuiltinCredential {
+			continue
+		}
+		local[name] = v
+	}
+
 	ok, err := e.succeeded(r.Send.Success, local, status)
 	if err != nil {
 		return e.fail(res, start, "%v", err)

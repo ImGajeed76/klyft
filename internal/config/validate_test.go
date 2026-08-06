@@ -447,7 +447,7 @@ title = "V"
 type = "button"
 label = "Delete"
 request = "d"
-destructive = true
+style = "destructive"
 ` + extra,
 		}
 	}
@@ -476,8 +476,176 @@ source = "{{ [] }}"
   type = "button"
   label = "Delete"
   request = "d"
-  destructive = true
+  style = "destructive"
 `,
 	})
 	wantError(t, ds, "asks nothing first")
+}
+
+// An unknown style would render as an unstyled button, which reads as a styling
+// bug rather than the typo it is.
+func TestUnknownButtonStyleIsRejected(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/d.toml": "[send]\npath = \"/x\"\n",
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "button"
+label = "Go"
+request = "d"
+style = "dangerous"
+`,
+	})
+	wantError(t, ds, "unknown style")
+}
+
+// An unknown icon still renders a fallback and the button works, so it warns
+// rather than failing, matching how sidebar entries already behave.
+func TestUnknownButtonIconWarns(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/d.toml": "[send]\npath = \"/x\"\n",
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "button"
+label = "Go"
+request = "d"
+icon = "rotate-cwx"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("an unknown icon must warn, not fail:\n%s", ds.Error())
+	}
+	if !hasSummaryContaining(ds, "which does not exist") {
+		t.Errorf("want a warning about the icon, got %v", summaries(ds))
+	}
+}
+
+// help reads state, because an explanation is often about what has already been
+// chosen. Label and placeholder do not, and writing one there must fail rather
+// than print the braces.
+func TestExpressionsInPlainTextFieldsAreRejected(t *testing.T) {
+	for _, field := range []string{"label", "placeholder"} {
+		t.Run(field, func(t *testing.T) {
+			ds := loadAndValidate(t, map[string]string{
+				"klyft.toml": minimalGlobal,
+				"forms/f.toml": `
+[[element]]
+name = "a"
+type = "text"
+` + field + ` = "{{ a }}"
+`,
+			})
+			wantError(t, ds, "cannot evaluate")
+		})
+	}
+}
+
+func TestHelpMayReadState(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/f.toml": `
+[[element]]
+name = "first"
+type = "text"
+label = "First"
+
+[[element]]
+name = "second"
+type = "text"
+label = "Second"
+help = "Must match {{ first }}"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("help must be allowed to read state:\n%s", ds.Error())
+	}
+}
+
+// And it is still scope-checked: an expression naming something that does not
+// exist yet is caught here rather than rendering empty.
+func TestHelpIsScopeChecked(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/f.toml": `
+[[element]]
+name = "a"
+type = "text"
+help = "{{ nothing_declares_this }}"
+`,
+	})
+	wantError(t, ds, "not in scope")
+}
+
+// A form's [input] is a parameter list. Every declared name must be wired by
+// the step, required or not: klyft used to hand a form the whole accumulated
+// scope, so an unwired input arrived anyway whenever an earlier step happened
+// to collect that name.
+func TestStepMustWireEveryFormInput(t *testing.T) {
+	config := map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/one.toml": `
+[[element]]
+name = "picked"
+type = "text"
+
+[output]
+picked = "{{ picked }}"
+`,
+		"forms/two.toml": `
+[input]
+picked = {}
+
+[[element]]
+name = "note"
+type = "text"
+help = "about {{ picked }}"
+`,
+		"klyfts/k.toml": `
+[[step]]
+form = "one"
+
+[[step]]
+form = "two"
+`,
+	}
+	wantError(t, loadAndValidate(t, config), `does not supply input "picked"`)
+
+	// Wiring it explicitly is what makes it valid.
+	config["klyfts/k.toml"] = `
+[[step]]
+form = "one"
+
+[[step]]
+form = "two"
+
+  [step.input]
+  picked = "{{ picked }}"
+`
+	if ds := loadAndValidate(t, config); ds.HasErrors() {
+		t.Fatalf("an explicitly wired input must be valid:\n%s", ds.Error())
+	}
+}
+
+// A form that answers its own question needs nothing from the step.
+func TestStepNeedNotWireAnInputWithADefault(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/f.toml": `
+[input]
+size = { default = "medium" }
+
+[[element]]
+name = "a"
+type = "text"
+`,
+		"klyfts/k.toml": "[[step]]\nform = \"f\"\n",
+	})
+	if ds.HasErrors() {
+		t.Fatalf("an input with a default needs no wiring:\n%s", ds.Error())
+	}
 }

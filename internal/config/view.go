@@ -42,14 +42,51 @@ type Action struct {
 	// without one is a misclick away from damage.
 	Confirm Value `toml:"confirm"`
 
-	// Destructive marks an action that cannot be undone, so it is drawn in the
-	// destructive colour and its confirmation offers a heavier answer.
+	// Style names how the button looks, using shadcn's variant names.
 	//
-	// Declared rather than guessed from the method. A DELETE that removes a
-	// finished task is routine and a POST that reinstalls a node is not, and
-	// klyft cannot tell which is which by looking at the verb.
-	Destructive bool `toml:"destructive"`
+	// A style rather than a set of booleans, because "destructive" is one
+	// appearance among several and a flag per appearance does not compose. It
+	// is also the only thing that tells klyft an action is irreversible: klyft
+	// has no idea what a request does, and a DELETE that clears a finished task
+	// is routine where a POST that reinstalls a node is not.
+	Style string `toml:"style"`
+
+	// Icon is a Lucide name drawn before the label.
+	//
+	// Declared, never inferred. klyft used to pick a rotate icon for any request
+	// button and a trash for a destructive one, which only makes sense if the
+	// upstream happens to be the one it was written against. No icon means no
+	// icon.
+	Icon string `toml:"icon"`
 }
+
+// Button styles, taken from shadcn so a config author reading their docs finds
+// the same words here.
+const (
+	StyleDefault     = "default"
+	StyleSecondary   = "secondary"
+	StyleDestructive = "destructive"
+	StyleOutline     = "outline"
+	StyleGhost       = "ghost"
+	StyleLink        = "link"
+)
+
+// ButtonStyles lists every style, for validation and diagnostics.
+var ButtonStyles = []string{
+	StyleDefault, StyleDestructive, StyleGhost, StyleLink, StyleOutline, StyleSecondary,
+}
+
+// StyleOrDefault returns the style, defaulting to shadcn's own default.
+func (a Action) StyleOrDefault() string {
+	if a.Style == "" {
+		return StyleDefault
+	}
+	return a.Style
+}
+
+// IsDestructive reports whether this action is drawn as irreversible, which is
+// also what makes a confirmation compulsory.
+func (a Action) IsDestructive() bool { return a.Style == StyleDestructive }
 
 // IsSet reports whether this action names a destination.
 func (a Action) IsSet() bool { return a.Request != "" || a.Klyft != "" }

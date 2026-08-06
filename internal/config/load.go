@@ -218,10 +218,7 @@ func loadUnitDir(fsys fs.FS, unit string, cfg *Config, diags *Diagnostics) {
 func decodeUnit(unit, id, file, src string, cfg *Config, diags *Diagnostics) {
 	switch unit {
 	case DirRequests:
-		// A request has no interleaved arrays of tables, so unlike the other
-		// three kinds it needs no block order recovered.
-		v := &Request{ID: id, File: file}
-		md, err := toml.Decode(src, v)
+		v, md, err := DecodeRequest(id, file, src)
 		if err != nil {
 			addTOMLError(diags, file, err)
 			return

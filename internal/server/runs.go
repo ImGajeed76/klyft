@@ -31,6 +31,11 @@ type Run struct {
 	Status   int
 	Polls    int
 
+	// Title and Details come from the request's meta block. Title is empty when
+	// the config said nothing, and the panel falls back to the request id.
+	Title   string
+	Details []run.Detail
+
 	// Steps is the whole plan, each entry filled in as its request runs.
 	//
 	// A submit is several requests, and one outcome for the lot tells someone
@@ -46,6 +51,9 @@ type RunStep struct {
 	Message string
 	Polls   int
 	Elapsed time.Duration
+
+	Title   string
+	Details []run.Detail
 }
 
 // Done reports whether the run has finished.
@@ -97,6 +105,38 @@ func (s *RunStore) StepStarted(id, request string) {
 	for i := range r.Steps {
 		if r.Steps[i].Request == request && r.Steps[i].Outcome == web.OutcomePending {
 			r.Steps[i].Outcome = web.OutcomeRunning
+			return
+		}
+	}
+}
+
+// Describe records what a run is, while it is still running.
+func (s *RunStore) Describe(id, title string, details []run.Detail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if r, ok := s.runs[id]; ok {
+		r.Title = title
+		r.Details = details
+	}
+}
+
+// DescribeStep records what the running step is, while it is still running.
+//
+// Matched by request id against the step already marked running, so a plan that
+// names the same request twice describes the one actually in flight.
+func (s *RunStore) DescribeStep(id, request, title string, details []run.Detail) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[id]
+	if !ok {
+		return
+	}
+	for i := range r.Steps {
+		if r.Steps[i].Request == request && r.Steps[i].Outcome == web.OutcomeRunning {
+			r.Steps[i].Title = title
+			r.Steps[i].Details = details
 			return
 		}
 	}
@@ -159,6 +199,8 @@ func (s *RunStore) Finish(id string, res *run.Result) {
 	r.Message = res.Message
 	r.Status = res.Status
 	r.Polls = res.Polls
+	r.Title = res.Title
+	r.Details = res.Details
 }
 
 // Get returns a run by id.
@@ -228,6 +270,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 
 		exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+		exec.Describe = func(title string, details []run.Detail) {
+			s.runs.Describe(id, title, details)
+		}
 		res := exec.Do(ctx, target, nil, scope)
 		s.runs.Finish(id, res)
 
@@ -245,6 +290,8 @@ const (
 	fieldID      = "id"
 	fieldRequest = "request"
 	fieldBadge   = "badge"
+	fieldTitle   = "title"
+	fieldDetails = "details"
 )
 
 // writeRunStarted answers a started run.
@@ -278,6 +325,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{
 		fieldID:      run.ID,
 		fieldRequest: run.Request,
+		fieldTitle:   run.Title,
+		fieldDetails: run.Details,
 		"outcome":    run.Outcome,
 		fieldBadge:   web.BadgeClassForOutcome(run.Outcome),
 		"done":       run.Done(),
@@ -297,6 +346,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		for _, st := range run.Steps {
 			step := map[string]any{
 				fieldRequest: st.Request,
+				fieldTitle:   st.Title,
+				fieldDetails: st.Details,
 				"outcome":    st.Outcome,
 				fieldBadge:   web.BadgeClassForOutcome(st.Outcome),
 			}

@@ -13,12 +13,12 @@ import (
 	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
-// decodeRequest parses a request file the way the loader would, so these tests
+// decodeRequest parses a request file the way the loader does, so these tests
 // exercise the same shapes a real config produces.
 func decodeRequest(t *testing.T, src string) *config.Request {
 	t.Helper()
-	r := &config.Request{ID: "test", File: "requests/test.toml"}
-	if _, err := toml.Decode(src, r); err != nil {
+	r, _, err := config.DecodeRequest("test", "requests/test.toml", src)
+	if err != nil {
 		t.Fatalf("decoding request: %v", err)
 	}
 	return r

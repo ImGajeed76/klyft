@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ nodes = "{{ map(response.data, .node) }}"
 // and the answer was no, which is different from being unable to ask.
 func TestHTTPErrorIsFailureNotError(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusInternalServerError, map[string]any{
-		"message": "storage 'flash' does not support resize",
+		upstreamFieldMessage: "storage 'flash' does not support resize",
 	}))
 
 	res := newExecutor(t, up.URL, nil).Do(t.Context(),
@@ -500,5 +501,174 @@ upid = "{{ response.data }}"
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+}
+
+// The pairs are written zebra-first on purpose: a Details slice that came out
+// sorted or shuffled fails here rather than in front of a reader.
+func TestMetaDescribesTheRun(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
+		"data": "UPID:panther:0000A1B2",
+	}))
+
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/reboot"
+
+[meta]
+title = "Reboot {{ node }}"
+zebra = "{{ node }}"
+alpha = "{{ response.data }}"
+`)
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if want := "Reboot panther"; res.Title != want {
+		t.Errorf("title: got %q, want %q", res.Title, want)
+	}
+	want := []Detail{
+		{Name: "zebra", Value: "panther"},
+		{Name: "alpha", Value: "UPID:panther:0000A1B2"},
+	}
+	if !reflect.DeepEqual(res.Details, want) {
+		t.Errorf("details: got %#v, want %#v", res.Details, want)
+	}
+}
+
+// Meta is a description, not a result: the request succeeded upstream, so a
+// pair that will not render is dropped and the outcome stands.
+func TestMetaNeverFailsTheRun(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "ok"}))
+
+	req := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/reboot"
+
+[meta]
+title = "{{ nothing.at.all }}"
+broken = "{{ nothing.at.all }}"
+blank = "{{ '' }}"
+sound = "{{ response.data }}"
+`)
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("meta must not decide the outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if res.Title != "" {
+		t.Errorf("a title that would not render should stay empty, got %q", res.Title)
+	}
+	// An empty pair is dropped, not shown blank: a blank row reads as missing
+	// data rather than as a config that declined to say.
+	if want := []Detail{{Name: "sound", Value: "ok"}}; !reflect.DeepEqual(res.Details, want) {
+		t.Errorf("details: got %#v, want %#v", res.Details, want)
+	}
+}
+
+// A run is labelled while it is still running, not once it is over. The
+// upstream here does not answer until the test lets it, which is the only way
+// to prove the title existed before the response did.
+func TestMetaDescribesARunBeforeItFinishes(t *testing.T) {
+	answer := make(chan struct{})
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		<-answer
+		writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:1"})
+	})
+
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/reboot"
+
+[meta]
+title = "Reboot {{ node }}"
+task = "{{ response.data }}"
+`)
+
+	described := make(chan string, 4)
+	e := newExecutor(t, up.URL, nil)
+	e.Describe = func(title string, _ []Detail) { described <- title }
+
+	done := make(chan *Result, 1)
+	go func() {
+		done <- e.Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+	}()
+
+	// Blocks until something is described. If meta were only collected after
+	// the response, this would deadlock against the upstream below.
+	if got := <-described; got != "Reboot panther" {
+		t.Errorf("title before the response: got %q", got)
+	}
+
+	close(answer)
+	res := <-done
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	// The pair that needed the response is filled in by the second pass, and
+	// the title the first pass earned survives it.
+	if res.Title != "Reboot panther" {
+		t.Errorf("title after the response: got %q", res.Title)
+	}
+	if want := []Detail{{Name: "task", Value: "UPID:panther:1"}}; !reflect.DeepEqual(res.Details, want) {
+		t.Errorf("details: got %#v, want %#v", res.Details, want)
+	}
+}
+
+// A run that failed is the one somebody most wants named, so meta is rendered
+// before the outcome is decided rather than only on the way out of a success.
+func TestMetaDescribesAFailedRun(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusInternalServerError, map[string]any{
+		upstreamFieldMessage: "guest is locked",
+	}))
+
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/reboot"
+
+[meta]
+title = "Reboot {{ node }}"
+upstream = "{{ response.message }}"
+`)
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, eval.Scope{"node": "panther"})
+
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("outcome: got %s", res.Outcome)
+	}
+	if res.Title != "Reboot panther" {
+		t.Errorf("a failed run is still described, got title %q", res.Title)
+	}
+	if want := []Detail{{Name: "upstream", Value: "guest is locked"}}; !reflect.DeepEqual(res.Details, want) {
+		t.Errorf("details: got %#v, want %#v", res.Details, want)
+	}
+}
+
+// The common case: most requests say nothing, and the panel falls back to the
+// request id.
+func TestNoMetaLeavesTheRunUndescribed(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "ok"}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(),
+		decodeRequest(t, "[send]\npath = \"/nodes\"\n"), nil, nil)
+
+	if res.Title != "" || res.Details != nil {
+		t.Errorf("a request with no meta describes nothing, got %q %#v", res.Title, res.Details)
 	}
 }

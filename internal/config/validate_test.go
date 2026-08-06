@@ -649,3 +649,52 @@ type = "text"
 		t.Fatalf("an input with a default needs no wiring:\n%s", ds.Error())
 	}
 }
+
+func TestMetaMayNotReadACredential(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[send]
+path = "/x"
+
+[meta]
+title = "Called with {{ credential.token }}"
+`,
+	})
+	wantError(t, ds, "reads a credential")
+}
+
+func TestMetaReadsInputsAndResponse(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[input]
+node = { required = true }
+
+[send]
+path = "/nodes/{{ node }}"
+
+[meta]
+title = "Rebooted {{ node }}"
+task = "{{ response.data }}"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("meta must read inputs and the response:\n%s", ds.Error())
+	}
+}
+
+// A name nothing declares is a typo that would otherwise render empty.
+func TestMetaIsScopeChecked(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/r.toml": `
+[send]
+path = "/x"
+
+[meta]
+title = "{{ nothing_declares_this }}"
+`,
+	})
+	wantError(t, ds, "not in scope")
+}

@@ -60,3 +60,18 @@ func BlockOrder(md toml.MetaData, kinds ...string) []BlockRef {
 
 	return order
 }
+
+// TableKeys returns the keys written under a top-level table, in document
+// order.
+//
+// Relies on MetaData.Keys reporting a nested key as [table, key] in document
+// order, pinned by TestTableKeys.
+func TableKeys(md toml.MetaData, table string) []string {
+	var out []string
+	for _, key := range md.Keys() {
+		if len(key) == 2 && key[0] == table {
+			out = append(out, key[1])
+		}
+	}
+	return out
+}

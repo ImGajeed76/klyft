@@ -243,3 +243,49 @@ use = "req-b"
 		}
 	}
 }
+
+// TestTableKeys pins the other library behaviour klyft leans on: that a key
+// written inside a table arrives as a two-element path, parent first, in
+// document order.
+//
+// A decoder that stopped reporting the parent key would return nothing here
+// rather than fail, so [meta] would quietly stop rendering.
+func TestTableKeys(t *testing.T) {
+	var doc struct {
+		Meta  map[string]string `toml:"meta"`
+		Other map[string]string `toml:"other"`
+	}
+	md, err := toml.Decode(`
+title = "not in a table"
+
+[meta]
+zebra = "z"
+alpha = "a"
+title = "t"
+
+[other]
+ignored = "x"
+`, &doc)
+	if err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+
+	// Written out of alphabetical order on purpose: a sorted result passes a
+	// test whose keys happen to be sorted, and proves nothing. The bare `title`
+	// above is not a key in the table, and neither are [other]'s.
+	got := TableKeys(md, "meta")
+	want := []string{"zebra", "alpha", "title"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+
+	// A table nobody wrote has no keys.
+	if got := TableKeys(md, "missing"); got != nil {
+		t.Errorf("a table nobody wrote has no keys, got %v", got)
+	}
+}

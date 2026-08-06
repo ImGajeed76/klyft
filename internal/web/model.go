@@ -119,6 +119,15 @@ type RunStepView struct {
 	Polls   int
 	Elapsed string
 	Badge   string
+
+	// Title is what the request's meta block called this run, empty when it
+	// said nothing. Details are the rest of the pairs.
+	//
+	// run.Detail rather than a view type of our own: it is two strings the
+	// template prints, so a second definition would only be a copy to keep in
+	// step. This package already renders run.Outcome the same way.
+	Title   string
+	Details []run.Detail
 }
 
 // Outcomes klyft adds around the executor's own.

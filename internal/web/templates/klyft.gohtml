@@ -84,7 +84,15 @@
           <span class="k-badge {{.Badge}}">{{.Outcome}}</span>
         </span>
         <div class="min-w-0 flex-1">
-          <div class="k-ident">{{.Request}}</div>
+          {{if .Title}}
+            <div class="text-sm font-medium">{{.Title}}</div>
+            <div class="k-ident k-help">{{.Request}}</div>
+          {{else}}
+            <div class="k-ident">{{.Request}}</div>
+          {{end}}
+          {{range .Details}}
+            <div class="k-help mt-1"><span class="k-label">{{.Name}}</span> {{.Value}}</div>
+          {{end}}
           {{if .Message}}
             <div class="k-help mt-1">{{.Message}}</div>
           {{end}}

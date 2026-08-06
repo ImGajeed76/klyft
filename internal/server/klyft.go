@@ -490,6 +490,8 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 				Polls:   st.Polls,
 				Elapsed: roundElapsed(st.Elapsed),
 				Badge:   web.BadgeClassForOutcome(st.Outcome),
+				Title:   st.Title,
+				Details: st.Details,
 			})
 		}
 	}
@@ -550,6 +552,9 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 			continue
 		}
 		s.runs.StepStarted(runID, call.Use)
+		exec.Describe = func(title string, details []run.Detail) {
+			s.runs.DescribeStep(runID, call.Use, title, details)
+		}
 
 		res := exec.Do(ctx, target, call.Input, scope)
 		last = res
@@ -560,6 +565,8 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 			Message: res.Message,
 			Polls:   res.Polls,
 			Elapsed: res.Elapsed,
+			Title:   res.Title,
+			Details: res.Details,
 		})
 		s.log.Info("submit step",
 			"klyft", k.ID, "run", runID, "request", call.Use,

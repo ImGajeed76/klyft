@@ -48,8 +48,39 @@ func (v *validator) checkRequest(r *Request) {
 		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
 	}
 
+	v.checkMeta(r, scope)
+
 	if r.Send.Poll != nil {
 		v.checkPoll(r, scope)
+	}
+}
+
+// checkMeta scope-checks meta the same way as an output, against the request's
+// inputs and its response. A credential is rejected outright.
+func (v *validator) checkMeta(r *Request, scope *Scope) {
+	for _, name := range r.MetaOrder {
+		expr, ok := r.Meta[name]
+		if !ok {
+			continue
+		}
+		where := fmt.Sprintf("meta %q", name)
+
+		t := v.exprOf(r.File, where, Value{Expr: expr})
+		if t == nil {
+			continue
+		}
+		if slices.Contains(t.Deps(), BuiltinCredential) {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     r.File,
+				Summary:  where + " reads a credential",
+				Detail: "Meta is shown in the run panel, sent in the run JSON and kept in the\n" +
+					"browser's storage. A credential named here would outlive the run.",
+				Hint: "Describe what the request did, not what it authenticated with.",
+			})
+			continue
+		}
+		v.checkScope(r.File, where, t, scope, BuiltinResponse)
 	}
 }
 

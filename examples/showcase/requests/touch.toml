@@ -17,3 +17,11 @@ success = "{{ poll.exitstatus == 'OK' }}"
 [send.poll.input]
 node = "{{ node }}"
 upid = "{{ response.data }}"
+
+# Describes this run in the run panel. "title" labels the row; the other keys
+# show as details when it is opened.
+[meta]
+title = "Reboot guest {{ vmid }}"
+node = "{{ node }}"
+guest = "{{ vmid }}"
+task = "{{ response.data }}"

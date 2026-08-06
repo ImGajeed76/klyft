@@ -66,6 +66,21 @@ type Result struct {
 	Polls int
 	// Elapsed is how long the whole thing took, polling included.
 	Elapsed time.Duration
+
+	// Title is what to call this run, from the request's meta block. Empty when
+	// the config said nothing, and the caller falls back to the request id.
+	Title string
+	// Details are the rest of the meta pairs, in the order the config wrote them.
+	Details []Detail
+}
+
+// Detail is one thing a config chose to record about a run.
+//
+// Tagged because it goes to the browser as-is. A slice rather than an object,
+// so the config's order survives: encoding/json sorts a map's keys.
+type Detail struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Executor performs built requests against an upstream.
@@ -84,6 +99,16 @@ type Executor struct {
 	// now and sleep are injectable so tests need no real clock.
 	now   func() time.Time
 	sleep func(context.Context, time.Duration) error
+
+	// Describe, when set, receives a run's meta as soon as it renders, and again
+	// once the response adds to it.
+	//
+	// Without it the description only arrives in the returned Result, so a
+	// long-running request stays labelled with its id until it finishes.
+	//
+	// Called from the goroutine running the request, never concurrently with
+	// itself for one executor.
+	Describe func(title string, details []Detail)
 }
 
 // NewExecutor builds an executor. lookup resolves a request id, which is how a
@@ -142,25 +167,34 @@ func (e *Executor) Do(
 		return e.fail(res, start, "%v", err)
 	}
 
-	body, status, err := e.send(ctx, built, r.Send.Timeout.Or(e.defaultTimeout()))
-	if err != nil {
-		return e.fail(res, start, "%v", err)
-	}
-	res.Status = status
-
-	local := cloneScope(scope)
-	local[config.BuiltinResponse] = responseValue(body, status)
-
 	// The request's own declared inputs, laid over the caller's scope. A request
 	// says what it reads; its success condition, its outputs and its poll block
 	// are all part of it, so they see those names rather than having to hope the
 	// caller spelled them the same way.
+	local := cloneScope(scope)
 	for name, v := range built.Inputs {
 		if name == config.BuiltinCredential {
 			continue
 		}
 		local[name] = v
 	}
+
+	// Described before the request is sent, so a run is labelled while it is
+	// still running rather than only once it is over. Anything reading the
+	// response cannot render yet and is filled in by the second pass below.
+	e.describe(r, local, res)
+
+	body, status, err := e.send(ctx, built, r.Send.Timeout.Or(e.defaultTimeout()))
+	if err != nil {
+		return e.fail(res, start, "%v", err)
+	}
+	res.Status = status
+
+	local[config.BuiltinResponse] = responseValue(body, status)
+
+	// Described again now the response is in scope, and before the failure
+	// paths below: a run that went wrong is the one somebody most wants named.
+	e.describe(r, local, res)
 
 	ok, err := e.succeeded(r.Send.Success, local, status)
 	if err != nil {
@@ -285,6 +319,45 @@ func pollValue(target *config.Request, body []byte, status int, cache *eval.Cach
 	return out
 }
 
+// describe renders the request's meta into res and tells whoever is watching.
+//
+// Called once before the request is sent and once with the response in scope,
+// so a pair reading only inputs shows immediately and one reading the response
+// fills in when it can. The second scope contains the first, so the second pass
+// can only render more; it starts from nothing rather than adding to what the
+// first left, the way re-running any block in klyft replaces its output.
+func (e *Executor) describe(r *config.Request, scope eval.Scope, res *Result) {
+	if len(r.Meta) == 0 {
+		return
+	}
+
+	res.Title, res.Details = "", nil
+	e.collectMeta(r, scope, res)
+
+	if e.Describe != nil {
+		e.Describe(res.Title, res.Details)
+	}
+}
+
+// collectMeta renders what the request said is worth knowing about this run.
+//
+// A pair that will not evaluate is dropped: a description that fails to render
+// must not fail the run.
+func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result) {
+	if expr, ok := r.Meta[config.MetaTitle]; ok {
+		if v, err := e.cache.EvalString(string(expr), scope); err == nil {
+			res.Title = v
+		}
+	}
+	for _, name := range r.MetaKeys() {
+		v, err := e.cache.EvalString(string(r.Meta[name]), scope)
+		if err != nil || v == "" {
+			continue
+		}
+		res.Details = append(res.Details, Detail{Name: name, Value: v})
+	}
+}
+
 // collectOutputs evaluates a request's declared outputs.
 //
 // An output whose expression resolves to nothing leaves the name unset rather
@@ -390,6 +463,10 @@ func responseValue(body []byte, status int) any {
 	return string(body)
 }
 
+// upstreamFieldMessage is the key an API most often puts its error in. Named
+// because the tests build fixtures around the same field.
+const upstreamFieldMessage = "message"
+
 // upstreamMessage extracts something worth showing from a failed response.
 //
 // Upstream errors name the exact permission or constraint that failed, which is
@@ -398,7 +475,7 @@ func responseValue(body []byte, status int) any {
 func upstreamMessage(body []byte, status int) string {
 	var decoded map[string]any
 	if err := json.Unmarshal(body, &decoded); err == nil {
-		for _, key := range []string{"message", "error", "errors", "detail"} {
+		for _, key := range []string{upstreamFieldMessage, "error", "errors", "detail"} {
 			if v, ok := decoded[key]; ok && v != nil {
 				return fmt.Sprintf("%d: %s", status, eval.Stringify(v))
 			}

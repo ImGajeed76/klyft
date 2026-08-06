@@ -1,5 +1,7 @@
 package config
 
+import "github.com/BurntSushi/toml"
+
 // InputDecl declares one value a unit requires from its caller.
 //
 // This is half of an interface; the other half is the call site, which maps
@@ -124,6 +126,54 @@ type Request struct {
 	// Disabled skips the request entirely when it evaluates true. A disabled
 	// request does not run and produces no outputs.
 	Disabled Expr `toml:"disabled"`
+
+	// Meta describes a run of this request in human terms, for the run panel.
+	//
+	// Any key is allowed, because klyft cannot know what matters about an API it
+	// was pointed at. MetaTitle is reserved and becomes the run's label; without
+	// it the run is labelled with the request id.
+	Meta map[string]Expr `toml:"meta"`
+
+	// MetaOrder is the order the meta keys were written in.
+	//
+	// Ranging a Go map shuffles, and the run panel re-renders on every poll, so
+	// the detail list would reorder itself once a second while someone reads it.
+	MetaOrder []string `toml:"-"`
+}
+
+// MetaTable is the block meta lives in, and MetaTitle the one reserved key
+// inside it: the line a run is labelled with.
+const (
+	MetaTable = "meta"
+	MetaTitle = "title"
+)
+
+// DecodeRequest parses one request file.
+//
+// Exported so a test builds a request exactly as the loader does. A request has
+// no interleaved arrays of tables, so unlike the other three kinds it needs no
+// block order; only its [meta] keys are order-sensitive, and the decoder does
+// not put that on the struct.
+func DecodeRequest(id, file, src string) (*Request, toml.MetaData, error) {
+	r := &Request{ID: id, File: file}
+	md, err := toml.Decode(src, r)
+	if err != nil {
+		return nil, md, err
+	}
+	r.MetaOrder = TableKeys(md, MetaTable)
+	return r, md, nil
+}
+
+// MetaKeys returns the meta keys in the order the file wrote them, with title
+// omitted because it is rendered as the label rather than as a detail.
+func (r *Request) MetaKeys() []string {
+	out := make([]string, 0, len(r.MetaOrder))
+	for _, k := range r.MetaOrder {
+		if k != MetaTitle {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // IsAsync reports whether this request waits for an operation to finish.

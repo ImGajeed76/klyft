@@ -72,6 +72,39 @@
     });
   }
 
+  // --- Dialogs ---------------------------------------------------------------
+
+  // openDialog creates a modal and dismisses it on Escape or a backdrop click.
+  //
+  // One helper rather than a dialog per caller: every way out has to agree on
+  // what dismissal does, and a second hand-wired copy is where they stop
+  // agreeing.
+  //
+  // onDismiss gets false for a dismissal and true only when a caller closes
+  // deliberately, so a question dialog treats every escape hatch as the safe
+  // answer.
+  function openDialog(onDismiss) {
+    var dlg = document.createElement("dialog");
+    dlg.className = "k-dialog k-overlay";
+
+    function close(answer) {
+      dlg.close();
+      dlg.remove();
+      if (onDismiss) onDismiss(answer === true);
+    }
+
+    dlg.addEventListener("cancel", function (e) {
+      e.preventDefault();
+      close(false);
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg) close(false);
+    });
+
+    document.body.appendChild(dlg);
+    return { el: dlg, close: close };
+  }
+
   // --- Run panel -----------------------------------------------------------
 
   function panelParts() {
@@ -164,12 +197,6 @@
     });
   }
 
-  // Built with DOM calls rather than innerHTML: an upstream error message
-  // reaches this panel verbatim, and it is not trusted markup.
-  // Which runs the reader has opened. In memory rather than storage: it is view
-  // state for this page, not something worth remembering.
-  var expanded = {};
-
   // The Lucide chevron, matching the set the server renders from, so the panel
   // does not introduce a second visual vocabulary.
   var CHEVRON =
@@ -196,102 +223,66 @@
     return slot;
   }
 
+  // What to call a run or one of its steps: what its config named it, or the
+  // request id when it named nothing. Applies to both, which is why it takes
+  // neither.
+  function runLabel(item) {
+    return item.title || item.request;
+  }
+
+  // Whether a run has anything worth opening. The elapsed time is deliberately
+  // not counted: the row already shows it, so a button that opened a dialog to
+  // repeat it would be a button that leads nowhere.
+  function hasRunDetails(r) {
+    return (r.steps || []).length > 0 || (r.details || []).length > 0 || !!r.message;
+  }
+
   function runRow(r) {
     var li = document.createElement("li");
-    var steps = r.steps || [];
-    var open = !!expanded[r.id];
 
-    // Only a run with steps is a disclosure. A single-request run has nothing
-    // to reveal, and a control that opens to nothing is worse than none.
-    var head = document.createElement(steps.length ? "button" : "div");
+    var hasDetails = hasRunDetails(r);
+
+    var head = document.createElement(hasDetails ? "button" : "div");
     head.className = "flex w-full items-center gap-3 px-4 py-2 text-left text-sm md:px-6";
 
-    if (steps.length) {
+    if (hasDetails) {
       head.type = "button";
       head.className += " hover:bg-muted";
-      head.setAttribute("aria-expanded", open ? "true" : "false");
       head.addEventListener("click", function () {
-        expanded[r.id] = !expanded[r.id];
-        renderRuns();
+        showRunDetails(r);
       });
     }
 
     head.appendChild(badgeFor(r));
 
     var name = document.createElement("span");
-    name.className = "k-ident min-w-0 flex-1 truncate";
-    name.textContent = r.request;
+    name.className = "min-w-0 flex-1 truncate " + (r.title ? "" : "k-ident");
+    name.textContent = runLabel(r);
     head.appendChild(name);
 
     head.appendChild(timeCell(r));
 
     // The chevron's slot exists whether or not there is a chevron in it, so a
-    // run with no steps lines up with one that has them. Reserving the space is
-    // what stops the whole column shifting as runs come and go.
+    // run with nothing to open lines up with one that has something. Reserving
+    // the space is what stops the column shifting as runs come and go.
     var chev = document.createElement("span");
     chev.className = "w-3.5 flex-none text-muted-foreground";
-    if (steps.length) {
-      // Points where it will go: right when closed, down when open.
-      chev.style.transform = open ? "rotate(90deg)" : "";
-      chev.innerHTML = CHEVRON;
-    }
+    if (hasDetails) chev.innerHTML = CHEVRON;
     head.appendChild(chev);
     li.appendChild(head);
 
-    // A failure on a run with no steps has nowhere else to go, and it is the
-    // reason someone looked, so it stays visible rather than hidden.
-    if (r.message && !steps.length) {
+    // A failure is the reason someone looked, so it stays on the row rather
+    // than only inside the dialog.
+    if (r.message) {
       var msg = document.createElement("div");
       msg.className = "k-help px-4 pb-2 md:px-6";
       msg.textContent = r.message;
       li.appendChild(msg);
     }
-
-    if (open && steps.length) {
-      li.appendChild(stepList(steps));
-    }
     return li;
   }
 
-  function stepList(steps) {
-    var ul = document.createElement("ul");
-    ul.className = "border-t border-border";
 
-    steps.forEach(function (s) {
-      var item = document.createElement("li");
-      item.className = "flex items-start gap-3 py-1.5 pl-10 pr-4 text-sm md:pl-14 md:pr-6";
-
-      item.appendChild(badgeFor(s));
-
-      var body = document.createElement("div");
-      body.className = "min-w-0 flex-1";
-
-      var name = document.createElement("div");
-      name.className = "k-ident truncate";
-      name.textContent = s.request;
-      body.appendChild(name);
-
-      if (s.message) {
-        var msg = document.createElement("div");
-        msg.className = "k-help mt-0.5";
-        msg.textContent = s.message;
-        body.appendChild(msg);
-      }
-      item.appendChild(body);
-
-      item.appendChild(timeCell(s));
-
-      // The parent row ends with a chevron slot, so a step row needs the same
-      // empty slot or its time column sits a chevron's width further right and
-      // the two stop lining up.
-      var pad = document.createElement("span");
-      pad.className = "w-3.5 flex-none";
-      item.appendChild(pad);
-
-      ul.appendChild(item);
-    });
-    return ul;
-  }
 
   // timeCell renders how long something took, or how long it has been going.
   //
@@ -316,6 +307,119 @@
       el.textContent = secondsSince(r.started);
     }
     return el;
+  }
+
+  // detailPairs is what a run or one of its steps did.
+  //
+  // The message joins the config's own pairs rather than getting a shape of its
+  // own: to a reader they are all just facts about what happened. The elapsed
+  // time does not, because a step already shows it in its own column and only
+  // the run needs it added back.
+  function detailPairs(item) {
+    var pairs = (item.details || []).slice();
+    if (item.message) pairs.push({ name: "message", value: item.message });
+    return pairs;
+  }
+
+  // pairList draws them, the same way at both levels so a step's facts read as
+  // the same kind of thing as the run's.
+  function pairList(pairs) {
+    var list = document.createElement("dl");
+    list.className = "divide-y divide-border text-sm";
+
+    pairs.forEach(function (d) {
+      var row = document.createElement("div");
+      row.className = "flex items-start justify-between gap-4 py-2";
+
+      var dt = document.createElement("dt");
+      dt.className = "k-label flex-none text-muted-foreground";
+      dt.textContent = d.name;
+
+      // wrap-anywhere, because these are upstream identifiers. A task id runs
+      // past the dialog's edge and gets clipped otherwise, and the end of it is
+      // the part that distinguishes one run from another.
+      var dd = document.createElement("dd");
+      dd.className = "k-ident min-w-0 text-right wrap-anywhere";
+      dd.textContent = d.value;
+
+      row.appendChild(dt);
+      row.appendChild(dd);
+      list.appendChild(row);
+    });
+    return list;
+  }
+
+  // showRunDetails opens what the config chose to record about a run.
+  //
+  // A dialog rather than an inline disclosure: the panel is a strip at the
+  // bottom of the viewport, so expanding arbitrary pairs there pushes the list
+  // around and leaves a couple of hundred pixels to read in.
+  //
+  // Built with DOM calls, never innerHTML: every value here came from an
+  // upstream response and is not trusted markup.
+  function showRunDetails(r) {
+    var modal = openDialog();
+    var dlg = modal.el;
+
+    var head = document.createElement("div");
+    head.className = "mb-4 flex items-start gap-3";
+    head.appendChild(badgeFor(r));
+
+    var name = document.createElement("div");
+    name.className = "min-w-0 flex-1";
+    var title = document.createElement("div");
+    title.className = "font-medium";
+    title.textContent = runLabel(r);
+    name.appendChild(title);
+    // The request id stays visible even when a title replaced it in the row:
+    // when something fails, which definition to open is what a reader needs.
+    if (r.title) {
+      var id = document.createElement("div");
+      id.className = "k-ident k-help";
+      id.textContent = r.request;
+      name.appendChild(id);
+    }
+    head.appendChild(name);
+    dlg.appendChild(head);
+
+    // The header shows no time of its own, unlike a step row, so the run's goes
+    // in with the rest of what it did.
+    var pairs = detailPairs(r);
+    if (r.elapsed) pairs.push({ name: "took", value: r.elapsed });
+    if (pairs.length) dlg.appendChild(pairList(pairs));
+
+    (r.steps || []).forEach(function (s) {
+      var row = document.createElement("div");
+      row.className = "mt-3 flex items-start gap-3 border-t border-border pt-3 text-sm";
+      row.appendChild(badgeFor(s));
+
+      var body = document.createElement("div");
+      body.className = "min-w-0 flex-1";
+      var t = document.createElement("div");
+      t.textContent = runLabel(s);
+      body.appendChild(t);
+
+      var stepPairs = detailPairs(s);
+      if (stepPairs.length) body.appendChild(pairList(stepPairs));
+      row.appendChild(body);
+      row.appendChild(timeCell(s));
+      dlg.appendChild(row);
+    });
+
+    var actions = document.createElement("div");
+    actions.className = "mt-5 flex justify-end";
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "k-btn k-btn-quiet";
+    close.textContent = "Close";
+    close.addEventListener("click", function () {
+      modal.close();
+    });
+    actions.appendChild(close);
+    dlg.appendChild(actions);
+
+    dlg.showModal();
+    close.focus();
   }
 
   // markLost closes out a run whose outcome the server can no longer supply.
@@ -407,8 +511,10 @@
   // from a routine one, which is precisely the distinction that matters here.
   function askConfirm(question, destructive) {
     return new Promise(function (resolve) {
-      var dlg = document.createElement("dialog");
-      dlg.className = "k-dialog k-overlay";
+      // Escape and the backdrop resolve false through the helper, so the safe
+      // answer is the one that needs no wiring here.
+      var modal = openDialog(resolve);
+      var dlg = modal.el;
 
       var text = document.createElement("p");
       text.className = "text-sm";
@@ -432,26 +538,12 @@
       actions.appendChild(cancel);
       actions.appendChild(go);
       dlg.appendChild(actions);
-      document.body.appendChild(dlg);
 
-      function close(answer) {
-        dlg.close();
-        dlg.remove();
-        resolve(answer);
-      }
       cancel.addEventListener("click", function () {
-        close(false);
+        modal.close(false);
       });
       go.addEventListener("click", function () {
-        close(true);
-      });
-      // Escape and the backdrop both mean no, the safe answer.
-      dlg.addEventListener("cancel", function (e) {
-        e.preventDefault();
-        close(false);
-      });
-      dlg.addEventListener("click", function (e) {
-        if (e.target === dlg) close(false);
+        modal.close(true);
       });
 
       dlg.showModal();

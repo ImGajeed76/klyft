@@ -32,7 +32,7 @@ Stack & conventions:
 - **Frontend:** server-rendered HTML with `html/template`. All evaluation happens server-side; the browser posts changes and swaps in returned markup.
 - **Styling:** Tailwind CSS, built with the standalone Tailwind CLI. No Node toolchain in the build.
 - **Components:** none. Hand-written templates; there is no component library.
-- **Interactivity:** Alpine.js, kept to sending changes and swapping markup. Business logic never lives in the browser.
+- **Interactivity:** htmx. The browser posts a change and swaps in the HTML the server returns; that is the whole interaction model, and htmx expresses it in attributes (`hx-post`, `hx-trigger="change"`, `hx-target`, and `delay:` for the per-input debounce). Do not add a client-state library: there is no client state by design, and business logic never lives in the browser.
 - **Icons:** Lucide.
 - **i18n:** none. Do not add one without asking.
 - **Theme:** light and dark.

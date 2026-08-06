@@ -343,8 +343,8 @@ func cmdApply(args []string) int {
 		r.Diagnostics(diags)
 	}
 
-	// A short bound: reloading is a signal, not work. If systemctl has not
-	// answered in ten seconds something is wrong with systemd, not with klyft.
+	// A short bound: reloading is a signal, not work. Only the systemctl
+	// fallback can block long enough to need it.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

@@ -82,15 +82,14 @@ var ErrNotRunning = errors.New("no running klyft found")
 
 // Reload asks a running klyft to re-read its config.
 //
-// systemd first, because that is how klyft is normally run and systemctl knows
-// which process is the service. The PID file is the fallback for a klyft
-// started by hand or inside a container, which is the case the systemd path
-// cannot cover and the one people actually develop against.
+// The pid file first: signalling a process we own needs no authority. systemctl
+// is the fallback, because acting on a system unit as a non-root user goes
+// through polkit, which on a desktop means a password prompt.
 func Reload(ctx context.Context) error {
-	if err := systemctlRun(ctx, "reload", "klyft.service"); err == nil {
+	if err := reloadViaPIDFile(); err == nil {
 		return nil
 	}
-	return reloadViaPIDFile()
+	return systemctlRun(ctx, "reload", "klyft.service")
 }
 
 // systemctlRun invokes systemctl with fixed arguments.
@@ -155,7 +154,7 @@ func reloadViaPIDFile() error {
 		}
 	}
 	if readErr != nil {
-		return fmt.Errorf("%w: no systemd service and no pid file in %s",
+		return fmt.Errorf("%w: no pid file in %s",
 			ErrNotRunning, strings.Join(PIDFiles(), " or "))
 	}
 

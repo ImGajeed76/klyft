@@ -62,9 +62,6 @@ type SidebarEntry struct {
 	Divider bool `toml:"divider"`
 }
 
-// IsDivider reports whether this entry is a separator.
-func (s *SidebarEntry) IsDivider() bool { return s.Divider }
-
 // ServerConfig covers how klyft listens.
 type ServerConfig struct {
 	Port int `toml:"port"`
@@ -119,9 +116,10 @@ func (g *Global) DebugPortOrDefault() int {
 	return g.PortOrDefault() + 1
 }
 
-// VerifyTLS reports whether upstream certificates are checked by default.
-func (g *Global) VerifyTLS() bool {
-	return g.API.TLSVerify == nil || *g.API.TLSVerify
+// TLSVerifyOrDefault reports whether upstream certificates are checked by
+// default. Requests may override it individually.
+func (g *Global) TLSVerifyOrDefault() bool {
+	return boolOr(g.API.TLSVerify, true)
 }
 
 // TitleOrDefault returns the instance title, defaulting to the product name.

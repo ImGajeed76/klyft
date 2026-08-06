@@ -17,8 +17,8 @@ const (
 // evaluated against is known.
 type Expr string
 
-// IsEmpty reports whether the expression was omitted.
-func (e Expr) IsEmpty() bool { return strings.TrimSpace(string(e)) == "" }
+// IsZero reports whether the expression was omitted.
+func (e Expr) IsZero() bool { return strings.TrimSpace(string(e)) == "" }
 
 // String returns the expression as written.
 func (e Expr) String() string { return string(e) }
@@ -38,10 +38,10 @@ type Value struct {
 }
 
 // IsExpr reports whether this value must be evaluated before use.
-func (v Value) IsExpr() bool { return !v.Expr.IsEmpty() }
+func (v Value) IsExpr() bool { return !v.Expr.IsZero() }
 
 // IsZero reports whether the value was omitted entirely.
-func (v Value) IsZero() bool { return v.Expr.IsEmpty() && v.Literal == nil }
+func (v Value) IsZero() bool { return v.Expr.IsZero() && v.Literal == nil }
 
 // UnmarshalTOML accepts either a plain TOML value or a string containing an
 // expression.
@@ -71,6 +71,18 @@ func (v Value) String() string {
 		return ""
 	}
 	return fmt.Sprint(v.Literal)
+}
+
+// boolOr resolves an optional config boolean.
+//
+// A *bool is how TOML expresses three states: set true, set false, and omitted.
+// Several settings need that distinction, most importantly tls_verify, where
+// omitted must mean inherit rather than false.
+func boolOr(v *bool, fallback bool) bool {
+	if v == nil {
+		return fallback
+	}
+	return *v
 }
 
 // Duration is a time.Duration written in config as a string such as "10s".

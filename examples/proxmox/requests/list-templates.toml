@@ -1,0 +1,12 @@
+# Templates cannot be cloned across nodes, because the cluster has no shared
+# storage. That is why this is scoped to a node rather than listing everything.
+
+[input]
+node = { required = true }
+
+[send]
+method = "GET"
+path = "/nodes/{{ node }}/qemu"
+
+[output]
+templates = "{{ filter(response.data, .template == 1) }}"

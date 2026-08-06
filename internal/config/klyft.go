@@ -45,4 +45,4 @@ type Klyft struct {
 }
 
 // ShowsReview reports whether the generated review section is rendered.
-func (k *Klyft) ShowsReview() bool { return k.Review == nil || *k.Review }
+func (k *Klyft) ShowsReview() bool { return boolOr(k.Review, true) }

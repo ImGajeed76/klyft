@@ -24,12 +24,25 @@ var ElementTypes = []ElementType{
 	ElementMultiselect, ElementToggle, ElementRadio, ElementSecret, ElementLabel,
 }
 
+// IsValid reports whether t names an element klyft knows how to render.
+func (t ElementType) IsValid() bool {
+	for _, known := range ElementTypes {
+		if t == known {
+			return true
+		}
+	}
+	return false
+}
+
 // CollectsValue reports whether this element contributes a value to state.
 // A label displays and collects nothing.
 func (t ElementType) CollectsValue() bool { return t != ElementLabel }
 
-// TakesOptions reports whether this element renders a set of choices.
-func (t ElementType) TakesOptions() bool {
+// HasOptions reports whether this element renders a set of choices.
+//
+// Every case is listed rather than falling through to default, so the
+// exhaustive linter forces a decision here when a new element type is added.
+func (t ElementType) HasOptions() bool {
 	switch t {
 	case ElementSelect, ElementMultiselect, ElementRadio:
 		return true
@@ -42,19 +55,9 @@ func (t ElementType) TakesOptions() bool {
 
 // ValidateRule is one validation rule on an element.
 //
-// Rules are a list rather than a single table so each carries its own message,
-// which is what lets "too small" and "too big" say different things.
-//
-// The first rule in the list is the native one: its constraint-shaped fields
-// become real HTML attributes so the browser participates in validation. Later
-// rules carry Check only. A constraint-shaped field after the first rule is a
-// load error, so the mistake fails loudly instead of being silently dropped by
-// the renderer.
-//
-// Constraint values are Values rather than literals on purpose. That keeps the
-// declarative shape the renderer needs while allowing a bound computed from
-// other fields, which is how max = "{{ node_max_cores }}" still renders a real
-// max attribute.
+// Rules are a list so each carries its own message, which is what lets "too
+// small" and "too big" say different things. Only the first rule's constraint
+// fields become HTML attributes; later rules carry Check only.
 type ValidateRule struct {
 	Required  Value `toml:"required"`
 	Min       Value `toml:"min"`
@@ -72,16 +75,13 @@ type ValidateRule struct {
 	Message Value `toml:"message"`
 }
 
-// HasConstraints reports whether this rule carries any constraint-shaped field,
-// meaning fields the renderer can lift into HTML attributes.
-func (r ValidateRule) HasConstraints() bool {
-	return !r.Required.IsZero() || !r.Min.IsZero() || !r.Max.IsZero() ||
-		!r.Step.IsZero() || !r.MinLength.IsZero() || !r.MaxLength.IsZero() ||
-		!r.Pattern.IsZero()
-}
+// HasConstraints reports whether this rule sets any field the renderer can lift
+// into an HTML attribute.
+func (r ValidateRule) HasConstraints() bool { return len(r.ConstraintNames()) > 0 }
 
-// ConstraintNames returns the constraint-shaped fields this rule sets, sorted,
-// so a diagnostic can name exactly what was misplaced.
+// ConstraintNames returns the constraint fields this rule sets, sorted. It is
+// the single list of what counts as a constraint; HasConstraints derives from
+// it so an eighth field cannot be added to one and forgotten in the other.
 func (r ValidateRule) ConstraintNames() []string {
 	var names []string
 	for _, c := range []struct {

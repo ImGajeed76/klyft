@@ -40,13 +40,12 @@ var unitDirs = []string{DirRequests, DirForms, DirKlyfts, DirViews}
 func Load(root string) (*Config, Diagnostics, error) {
 	var diags Diagnostics
 
+	// os.Root rather than os.DirFS: it refuses to follow a symlink out of the
+	// config directory, so a config cannot reach the rest of the filesystem.
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, nil, fmt.Errorf("opening config directory: %w", err)
 	}
-	// The handle is read-only and the process has already got everything it
-	// needs by the time this runs, so a close failure is not actionable and
-	// there is nowhere useful to report it.
 	//nolint:errcheck // read-only directory handle, close failure is not actionable
 	defer dir.Close()
 
@@ -184,8 +183,9 @@ func loadUnitDir(fsys fs.FS, unit string, cfg *Config, diags *Diagnostics) {
 		return
 	}
 
-	// Sorted so diagnostics and duplicate reporting are deterministic; WalkDir
-	// order is already sorted, but relying on that silently would be fragile.
+	// Sorted by full path, which WalkDir does not give: it sorts per directory,
+	// so requests/a.toml and requests/a/b.toml arrive in the opposite order.
+	// Without this, which file a duplicate id blames depends on the nesting.
 	sort.Strings(files)
 
 	for _, p := range files {
@@ -335,7 +335,8 @@ func hintNearest(got string, options []string) string {
 	return fmt.Sprintf("Did you mean %q?", best)
 }
 
-// editDistance is Levenshtein distance, used only to suggest a directory name.
+// editDistance is Levenshtein distance, used to suggest the nearest recognised
+// name for a mistyped directory or key.
 func editDistance(a, b string) int {
 	prev := make([]int, len(b)+1)
 	curr := make([]int, len(b)+1)

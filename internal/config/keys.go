@@ -11,9 +11,8 @@ import (
 // correction when a config mistypes one.
 //
 // Derived from the struct tags rather than written out by hand, because a
-// hand-written list is a second copy of the schema and the two drift the first
-// time someone adds a field. See AGENTS.md on not hand-rolling what the language
-// already knows.
+// hand-written list is a second copy of the schema and drifts the first time
+// someone adds a field.
 func knownKeys(t reflect.Type) []string {
 	set := make(map[string]bool)
 	collectKeys(t, set, make(map[reflect.Type]bool))
@@ -51,6 +50,13 @@ func collectKeys(t reflect.Type, set map[string]bool, visited map[reflect.Type]b
 			continue
 		}
 
+		// An embedded struct contributes its fields, not its own name: TOML
+		// promotes them to the parent table.
+		if f.Anonymous && f.Tag.Get("toml") == "" {
+			collectKeys(f.Type, set, visited)
+			continue
+		}
+
 		name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
 		switch name {
 		case "-":
@@ -65,9 +71,8 @@ func collectKeys(t reflect.Type, set map[string]bool, visited map[reflect.Type]b
 	}
 }
 
-// Key sets for the four file kinds and the global file, computed once. Only
-// used to suggest a correction, so the cost of building them is paid at most
-// once per process.
+// Key sets for the four file kinds and the global file. Built lazily and cached,
+// since these are only needed when a key is mistyped.
 var (
 	globalKeys  = sync.OnceValue(func() []string { return knownKeys(reflect.TypeOf(Global{})) })
 	requestKeys = sync.OnceValue(func() []string { return knownKeys(reflect.TypeOf(Request{})) })

@@ -31,10 +31,8 @@ func (s Severity) String() string {
 // Diagnostic is one problem found in the config, located precisely enough that
 // the reader can go fix it without guessing.
 //
-// klyft's config is the whole product, so a diagnostic is a primary user
-// interface, not an internal detail. Every field here exists to answer a
-// question the reader would otherwise have to ask: where is it, what is wrong,
-// and what do I do about it.
+// This type carries facts, not formatting. Rendering lives in internal/cli, so
+// there is one place that decides how klyft's output looks.
 type Diagnostic struct {
 	// Severity decides whether this stops the load.
 	Severity Severity
@@ -50,39 +48,12 @@ type Diagnostic struct {
 	Hint string
 }
 
-func (d Diagnostic) String() string {
-	var b strings.Builder
-
-	b.WriteString(d.location())
-	b.WriteString("\n  ")
-	b.WriteString(d.Summary)
-
-	if d.Detail != "" {
-		b.WriteString("\n\n")
-		for line := range strings.SplitSeq(d.Detail, "\n") {
-			b.WriteString("  ")
-			b.WriteString(line)
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
-	}
-
-	if d.Hint != "" {
-		if d.Detail == "" {
-			b.WriteString("\n\n")
-		}
-		b.WriteString("  ")
-		b.WriteString(d.Hint)
-		b.WriteString("\n")
-	}
-
-	return b.String()
-}
-
-func (d Diagnostic) location() string {
+// Location renders where the problem is, omitting parts that are absent.
+// An empty result means the problem belongs to no particular file.
+func (d Diagnostic) Location() string {
 	switch {
 	case d.File == "":
-		return d.Severity.String()
+		return ""
 	case d.Line > 0:
 		return fmt.Sprintf("%s:%d", d.File, d.Line)
 	default:
@@ -91,9 +62,6 @@ func (d Diagnostic) location() string {
 }
 
 // Diagnostics is a collected set of problems.
-//
-// Loading gathers every problem it can rather than stopping at the first, so a
-// config with five mistakes takes one round trip to fix instead of five.
 type Diagnostics []Diagnostic
 
 // Add appends a diagnostic.
@@ -146,10 +114,8 @@ func (ds Diagnostics) Counts() (errs, warns int) {
 }
 
 // Sorted returns the diagnostics ordered by file then line, with errors ahead
-// of warnings for the same location.
-//
-// Load walks files concurrently-safe in map order, so without this the output
-// would shuffle between runs and defeat any attempt to diff it.
+// of warnings for the same location, so a diff of two runs shows only what
+// actually changed.
 func (ds Diagnostics) Sorted() Diagnostics {
 	out := make(Diagnostics, len(ds))
 	copy(out, ds)
@@ -166,31 +132,19 @@ func (ds Diagnostics) Sorted() Diagnostics {
 	return out
 }
 
-// Error renders every diagnostic, so Diagnostics can be returned as an error.
+// Error renders the diagnostics as a single terse line each, so Diagnostics can
+// satisfy the error interface.
+//
+// Deliberately plain. The presentable rendering is internal/cli's job, and two
+// implementations of one layout would drift.
 func (ds Diagnostics) Error() string {
-	var b strings.Builder
-	for i, d := range ds.Sorted() {
-		if i > 0 {
-			b.WriteString("\n")
+	lines := make([]string, 0, len(ds))
+	for _, d := range ds.Sorted() {
+		if loc := d.Location(); loc != "" {
+			lines = append(lines, loc+": "+d.Summary)
+			continue
 		}
-		b.WriteString(d.String())
+		lines = append(lines, d.Summary)
 	}
-
-	errs, warns := ds.Counts()
-	b.WriteString("\n")
-	b.WriteString(plural(errs, "error"))
-	if warns > 0 {
-		b.WriteString(", ")
-		b.WriteString(plural(warns, "warning"))
-	}
-	return b.String()
-}
-
-// plural renders a count with its noun, handling the singular case. Written out
-// because "1 errors" in a tool's primary output reads as carelessness.
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return strings.Join(lines, "\n")
 }

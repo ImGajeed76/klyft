@@ -1,0 +1,32 @@
+[input]
+node = { required = true }
+template = { required = true }
+vmid = { required = true }
+name = { required = true }
+
+[send]
+method = "POST"
+path = "/nodes/{{ node }}/qemu/{{ template }}/clone"
+timeout = "10s"
+
+[send.body]
+newid = "{{ vmid }}"
+name = "{{ name }}"
+full = true
+
+# A clone outlives its response, so the request is async. The presence of this
+# block is what makes it so; there is no separate flag to contradict it.
+[send.poll]
+use = "task-status"
+interval = "2s"
+timeout = "180s"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+error = "{{ poll.exitstatus }}"
+
+[send.poll.input]
+node = "{{ node }}"
+upid = "{{ response.data }}"
+
+[output]
+upid = "{{ response.data }}"

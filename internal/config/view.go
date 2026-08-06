@@ -5,7 +5,7 @@ type WidgetType string
 
 // The widget catalog. Deliberately small: each one binds to a value or a list
 // and renders it, so none of them assumes anything about the shape an arbitrary
-// API returns. A graph would, which is why there isn't one yet.
+// API returns. A graph would, which is why there is not one.
 const (
 	WidgetStat   WidgetType = "stat"
 	WidgetTable  WidgetType = "table"
@@ -17,6 +17,16 @@ const (
 // WidgetTypes lists every valid widget type, for validation and diagnostics.
 var WidgetTypes = []WidgetType{
 	WidgetStat, WidgetTable, WidgetText, WidgetBadge, WidgetButton,
+}
+
+// IsValid reports whether t names a widget klyft knows how to render.
+func (t WidgetType) IsValid() bool {
+	for _, known := range WidgetTypes {
+		if t == known {
+			return true
+		}
+	}
+	return false
 }
 
 // ScrollAxis names the axis a view scrolls along. The other axis is fixed.
@@ -31,6 +41,23 @@ const (
 	ScrollHorizontal ScrollAxis = "horizontal"
 )
 
+// Action is what a button does: fire one request, or open one klyft.
+//
+// Anything needing several steps is a klyft, which is what stops views becoming
+// a second orchestration engine.
+type Action struct {
+	Request string          `toml:"request"`
+	Klyft   string          `toml:"klyft"`
+	Input   map[string]Expr `toml:"input"`
+
+	// Confirm is the question asked before the action fires. A mutating button
+	// without one is a misclick away from damage.
+	Confirm Value `toml:"confirm"`
+}
+
+// IsSet reports whether this action names a destination.
+func (a Action) IsSet() bool { return a.Request != "" || a.Klyft != "" }
+
 // Column is one column of a table widget.
 //
 // A column binding to a list is data binding, not layout, which is why the
@@ -42,19 +69,9 @@ type Column struct {
 	// Value is evaluated per row, with the row's fields in scope.
 	Value Expr `toml:"value"`
 
-	// Badge renders the value as a status pill rather than plain text.
-	Badge bool `toml:"badge"`
-
-	// Request and Klyft make this column a button. A button either fires one
-	// request or opens a klyft; anything needing several steps is a klyft, so
-	// views never become a second orchestration engine.
-	Request string          `toml:"request"`
-	Klyft   string          `toml:"klyft"`
-	Input   map[string]Expr `toml:"input"`
-
-	// Confirm is the question asked before a button fires. A mutating button
-	// without one is a misclick away from damage.
-	Confirm Value `toml:"confirm"`
+	// Action makes this column a button. A column renders as a badge by setting
+	// Type, not by a separate flag, so there is one spelling per decision.
+	Action
 
 	Visible  Expr `toml:"visible"`
 	Disabled Expr `toml:"disabled"`
@@ -78,17 +95,11 @@ type Widget struct {
 
 	Column []Column `toml:"column"`
 
-	// Request and Klyft make this widget a button, as on a column.
-	Request string          `toml:"request"`
-	Klyft   string          `toml:"klyft"`
-	Input   map[string]Expr `toml:"input"`
-	Confirm Value           `toml:"confirm"`
+	// Action makes this widget a button.
+	Action
 
-	// Visible and Disabled are ordinary expressions.
-	//
 	// Visible matters more here than on an element: two widgets may share cells
-	// only when klyft can prove their visibility conditions are mutually
-	// exclusive. See the overlap check in validation.
+	// only when their visibility conditions can be proven mutually exclusive.
 	Visible  Expr `toml:"visible"`
 	Disabled Expr `toml:"disabled"`
 

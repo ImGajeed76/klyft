@@ -217,20 +217,15 @@ type OptionView struct {
 	Selected bool
 }
 
-// Notice kinds.
-const (
-	NoticeBad  = "bad"
-	NoticeWarn = "warn"
-	NoticeInfo = "info"
-)
-
 // Notice is a banner explaining a page-level problem.
 //
 // It exists because a failed request leaves its outputs unset, so widgets
 // downstream render empty. Without a banner a reader concludes the data really
 // is empty, when in fact the upstream is down.
+//
+// There is no severity, because there is one reason a notice appears and it is
+// always bad news. A kind with a single value is a decision nobody makes.
 type Notice struct {
-	Kind string
 	Text string
 	// More counts additional problems beyond the one shown, so the banner can
 	// say there were others without listing all of them.

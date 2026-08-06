@@ -132,13 +132,3 @@ func Compile(src string) (*Template, error) {
 	t.single = len(t.parts) == 1 && t.parts[0].program != nil
 	return t, nil
 }
-
-// MustCompile is Compile for expressions built in code rather than read from
-// config. It panics on failure, so a mistake surfaces at startup.
-func MustCompile(src string) *Template {
-	t, err := Compile(src)
-	if err != nil {
-		panic("eval: " + err.Error())
-	}
-	return t
-}

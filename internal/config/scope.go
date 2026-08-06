@@ -47,10 +47,6 @@ func (s *Scope) Has(name string) bool {
 	return ok
 }
 
-// Origin returns where a name came from, for a diagnostic that can say more
-// than "not found".
-func (s *Scope) Origin(name string) string { return s.names[name] }
-
 // Names returns every name in scope, sorted.
 func (s *Scope) Names() []string {
 	out := append([]string(nil), s.order...)
@@ -83,10 +79,8 @@ const (
 // scopeSource describes where a declared name came from, for diagnostics.
 // These read as sentence fragments completing "produced by ...".
 const (
-	fromInput    = "the input block"
-	fromElement  = "an element"
-	fromRequest  = "request"
-	fromStep     = "step"
-	fromBuiltin  = "klyft"
-	fromRowField = "the current row"
+	fromInput   = "the input block"
+	fromElement = "an element"
+	fromRequest = "request"
+	fromStep    = "step"
 )

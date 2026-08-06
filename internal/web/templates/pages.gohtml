@@ -2,12 +2,8 @@
      empty widgets mean empty data when the upstream is actually down. */}}
 {{define "notice"}}
 {{with .Notice}}
-<div class="k-card mb-4 flex items-start gap-3 px-4 py-3
-            {{if eq .Kind "bad"}}border-destructive/40{{end}}">
-  <span class="mt-0.5 flex-none
-               {{if eq .Kind "bad"}}text-destructive{{else if eq .Kind "warn"}}text-warn{{else}}text-muted-foreground{{end}}">
-    {{if eq .Kind "bad"}}{{icon "circle-alert" 16}}{{else}}{{icon "info" 16}}{{end}}
-  </span>
+<div class="k-card mb-4 flex items-start gap-3 border-destructive/40 px-4 py-3">
+  <span class="mt-0.5 flex-none text-destructive">{{icon "circle-alert" 16}}</span>
   <div class="min-w-0 text-sm">
     <p>{{.Text}}</p>
     {{if gt .More 0}}

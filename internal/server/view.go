@@ -40,7 +40,6 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	// genuinely empty when the upstream is simply down.
 	if len(failures) > 0 {
 		page.Notice = &web.Notice{
-			Kind: web.NoticeBad,
 			Text: failures[0],
 			More: len(failures) - 1,
 		}

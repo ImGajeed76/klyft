@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -212,20 +211,6 @@ func (r *Reporter) Summary(files int, ds config.Diagnostics) {
 	}
 
 	r.printf("  %s\n\n", r.summary.Render(strings.Join(parts, r.dim.Render(", "))))
-}
-
-// Scope prints the set of variable names available at a point, which is the
-// thing a wiring error is almost always about.
-func (r *Reporter) Scope(label string, names []string) {
-	sorted := make([]string, len(names))
-	copy(sorted, names)
-	sort.Strings(sorted)
-
-	if len(sorted) == 0 {
-		r.printf("      %s %s\n", r.dim.Render(label), r.dim.Render("(nothing)"))
-		return
-	}
-	r.printf("      %s %s\n", r.dim.Render(label), strings.Join(sorted, "  "))
 }
 
 // Line prints a plain line at the standard indent.

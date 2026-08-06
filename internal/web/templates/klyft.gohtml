@@ -10,6 +10,9 @@
      --------------------------------------------------------------------- */}}
 {{define "klyft-body"}}
 {{with .Klyft}}
+{{if .Running}}
+  {{template "klyft-running" .}}
+{{else}}
 <div class="mx-auto w-full max-w-2xl">
 
   {{template "klyft-steps" .}}
@@ -46,6 +49,77 @@
 
 </div>
 {{end}}
+{{end}}
+{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     A submit in flight.
+
+     The form is gone: there is nothing left to fill in, and Back and Run would
+     both be wrong. What is left is watching it happen, and knowing at the end
+     whether it worked.
+     --------------------------------------------------------------------- */}}
+{{define "klyft-running"}}
+<div class="mx-auto w-full max-w-2xl"
+     {{if not .RunDone}}
+     hx-get="/klyfts/{{.ID}}/run/{{.RunID}}"
+     hx-trigger="load delay:700ms"
+     hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+     {{end}}>
+
+  <div class="mb-5 flex items-center gap-2.5">
+    {{if not .RunDone}}
+      <span class="k-spin flex-none text-primary">{{icon "loader-circle" 20}}</span>
+      <span class="k-title">Running</span>
+    {{else if eq .RunOutcome "ok"}}
+      <span class="flex-none text-good">{{icon "check" 20}}</span>
+      <span class="k-title">Done</span>
+    {{else}}
+      <span class="flex-none text-destructive">{{icon "circle-alert" 20}}</span>
+      <span class="k-title">{{if eq .RunOutcome "timed out"}}Stopped waiting{{else}}Failed{{end}}</span>
+    {{end}}
+  </div>
+
+  <ol class="k-card divide-y divide-border">
+    {{range .RunSteps}}
+      <li class="flex items-start gap-3 px-4 py-3">
+        <span class="k-badge {{.Badge}} mt-0.5 flex-none">{{.Outcome}}</span>
+        <div class="min-w-0 flex-1">
+          <div class="k-ident">{{.Request}}</div>
+          {{if .Message}}
+            <div class="k-help mt-1">{{.Message}}</div>
+          {{end}}
+          {{if gt .Polls 0}}
+            <div class="k-help mt-1">waited through {{.Polls}} check{{if ne .Polls 1}}s{{end}}</div>
+          {{end}}
+        </div>
+        {{if .Elapsed}}<span class="k-help flex-none">{{.Elapsed}}</span>{{end}}
+      </li>
+    {{else}}
+      <li class="k-empty">
+        <span class="k-spin">{{icon "loader-circle" 18}}</span>
+        <p>Starting…</p>
+      </li>
+    {{end}}
+  </ol>
+
+  {{if .RunDone}}
+    {{if ne .RunOutcome "ok"}}
+      {{/* Whatever was created stays. Saying so is the difference between a
+           user who knows to go and look and one who assumes nothing happened. */}}
+      <p class="k-help mt-4">
+        Anything already created was left in place. klyft does not undo, because
+        a rollback can fail too.
+      </p>
+    {{end}}
+    <div class="mt-6 flex gap-3">
+      <a href="/klyfts/{{.ID}}" class="k-btn k-btn-primary">Run another</a>
+      <a href="/" class="k-btn k-btn-quiet">Back to the start</a>
+    </div>
+  {{end}}
+
+</div>
 {{end}}
 
 
@@ -113,11 +187,14 @@
   {{end}}
 
   {{if .IsReview}}
+    {{/* Replaces the whole content region: once this fires there is nothing
+         left to fill in, so leaving the form on screen would only offer
+         actions that no longer make sense. */}}
     <button type="button"
             class="k-btn k-btn-primary"
             hx-post="/klyfts/{{.ID}}/submit"
             hx-include="#klyft-form"
-            hx-swap="none">
+            hx-target="#content" hx-select="#content" hx-swap="outerHTML">
       {{icon "play" 15}}
       <span>Run</span>
     </button>
@@ -174,18 +251,21 @@
             hx-swap="outerHTML">{{.Value}}</textarea>
 
 {{else if eq .Kind "select"}}
-  <select class="k-control {{if .Invalid}}k-control-invalid{{end}}"
-          id="e-{{.Name}}" name="{{.Name}}"
-          {{if .Required}}required{{end}}
-          {{if .Disabled}}disabled{{end}}
-          hx-post="{{.PostTo}}" hx-trigger="change"
-          hx-include="#klyft-form" hx-target="#content" hx-select="#content"
-          hx-swap="outerHTML">
-    <option value="">Select…</option>
-    {{range .Options}}
-      <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
-    {{end}}
-  </select>
+  <div class="k-select">
+    <select class="k-control {{if .Invalid}}k-control-invalid{{end}}"
+            id="e-{{.Name}}" name="{{.Name}}"
+            {{if .Required}}required{{end}}
+            {{if .Disabled}}disabled{{end}}
+            hx-post="{{.PostTo}}" hx-trigger="change"
+            hx-include="#klyft-form" hx-target="#content" hx-select="#content"
+            hx-swap="outerHTML">
+      <option value="">Select…</option>
+      {{range .Options}}
+        <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+      {{end}}
+    </select>
+    <span class="k-select-chevron">{{icon "chevron-down" 16}}</span>
+  </div>
 
 {{else if eq .Kind "multiselect"}}
   <select class="k-control {{if .Invalid}}k-control-invalid{{end}}" multiple

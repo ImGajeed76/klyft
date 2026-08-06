@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
@@ -57,8 +58,13 @@ func (s *Server) formState(r *http.Request) (map[string]string, int) {
 		// read as off.
 		values[name] = posted[len(posted)-1]
 	}
-	if v := r.Form.Get(stepField); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+	// The last _step, for the same reason as every other field. The form carries
+	// a hidden _step holding the current step, and Next and Back are submit
+	// buttons carrying the one they move to. The button is posted after the
+	// hidden input, so reading the first would pin every navigation to where
+	// you already are.
+	if posted := r.Form[stepField]; len(posted) > 0 {
+		if n, err := strconv.Atoi(posted[len(posted)-1]); err == nil && n >= 0 {
 			step = n
 		}
 	}
@@ -313,7 +319,76 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	// leave an operation half done upstream.
 	go s.runSubmit(runID, k, values, creds)
 
-	writeRunStarted(w, runID, k.ID)
+	// The response is the running screen, not a status code. A submit takes the
+	// user somewhere: there is nothing more to fill in, Back and Run would both
+	// be wrong, and what they need now is to watch it happen.
+	s.renderRun(w, r, k, runID)
+}
+
+// handleKlyftRun renders a run in progress, polled by the page it replaced.
+func (s *Server) handleKlyftRun(w http.ResponseWriter, r *http.Request) {
+	k, ok := s.cfg.Klyft[r.PathValue("id")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderRun(w, r, k, r.PathValue("run"))
+}
+
+// renderRun draws a run's progress.
+func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Klyft, runID string) {
+	view := &web.KlyftView{
+		ID:      k.ID,
+		Title:   klyftTitle(k),
+		RunID:   runID,
+		Running: true,
+	}
+
+	rec, ok := s.runs.Get(runID)
+	if !ok {
+		// Collected already, or the server restarted. Say so rather than
+		// showing an empty progress list forever.
+		view.RunDone = true
+		view.RunOutcome = "gone"
+		view.RunMessage = "This run is no longer being tracked."
+	} else {
+		view.RunDone = rec.Done()
+		view.RunOutcome = rec.Outcome
+		view.RunMessage = rec.Message
+		for _, st := range rec.Steps {
+			view.RunSteps = append(view.RunSteps, web.RunStepView{
+				Request: st.Request,
+				Outcome: st.Outcome,
+				Message: st.Message,
+				Polls:   st.Polls,
+				Elapsed: roundElapsed(st.Elapsed),
+				Badge:   web.BadgeClassForOutcome(st.Outcome),
+			})
+		}
+		// A step that has started but not reported yet is what makes the screen
+		// feel alive rather than stuck between requests.
+		if !rec.Done() && len(view.RunSteps) < len(k.Submit) {
+			view.RunSteps = append(view.RunSteps, web.RunStepView{
+				Request: k.Submit[len(view.RunSteps)].Use,
+				Outcome: "running",
+				Badge:   web.BadgeWarn,
+			})
+		}
+	}
+
+	page := s.page(r, view.Title, "/klyfts/"+k.ID)
+	page.Klyft = view
+
+	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
+		s.log.Error("rendering run", "klyft", k.ID, "error", err)
+	}
+}
+
+func roundElapsed(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return d.Round(time.Millisecond).String()
 }
 
 // runSubmit executes the submit chain, stopping at the first failure.
@@ -359,6 +434,13 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values map[string]stri
 		res := exec.Do(ctx, target, call.Input, scope)
 		last = res
 
+		s.runs.AddStep(runID, RunStep{
+			Request: call.Use,
+			Outcome: string(res.Outcome),
+			Message: res.Message,
+			Polls:   res.Polls,
+			Elapsed: res.Elapsed,
+		})
 		s.log.Info("submit step",
 			"klyft", k.ID, "run", runID, "request", call.Use,
 			"outcome", string(res.Outcome), "message", res.Message)

@@ -331,11 +331,29 @@
     border-color: var(--color-destructive);
   }
 
-  /* A native select draws its arrow inside the padding box, so the base inline
-     padding leaves it flush against the border. The extra end padding is what
-     puts air between the chevron and the edge. */
+  /* A native select's arrow is positioned by the browser against the border
+     edge and padding does not move it, so it sits flush against the border and
+     is drawn in the browser's own colour rather than the theme's.
+     appearance: none removes it, and the wrapper below draws a real Lucide
+     chevron in its place, which inherits currentColor and therefore the theme. */
   select.k-control {
-    padding-inline-end: 1.25rem;
+    appearance: none;
+    padding-inline-end: 2.25rem;
+  }
+
+  .k-select {
+    position: relative;
+  }
+
+  .k-select-chevron {
+    position: absolute;
+    right: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--color-muted-foreground);
+    /* The chevron is decoration over a control: clicks must reach the select
+       underneath, or the arrow becomes a dead zone on the thing it points at. */
+    pointer-events: none;
   }
 
   textarea.k-control {
@@ -489,6 +507,32 @@
     text-align: center;
     color: var(--color-muted-foreground);
     font-size: 0.875rem;
+  }
+
+  /* Motion ----------------------------------------------------------------- */
+  .k-spin {
+    display: inline-flex;
+    animation: k-spin 900ms linear infinite;
+  }
+
+  @keyframes k-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* Someone who has asked not to see motion still needs to know the thing is
+     working, so the spinner pulses instead of stopping dead. */
+  @media (prefers-reduced-motion: reduce) {
+    .k-spin {
+      animation: k-pulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes k-pulse {
+      50% {
+        opacity: 0.4;
+      }
+    }
   }
 
   /* Truncation ------------------------------------------------------------- */

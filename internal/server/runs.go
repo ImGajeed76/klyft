@@ -29,6 +29,22 @@ type Run struct {
 	Message  string
 	Status   int
 	Polls    int
+
+	// Steps is what the chain has done so far, appended as it goes.
+	//
+	// A submit is several requests, and "running" on its own tells someone
+	// nothing about where it has got to. Recording each one is what lets the
+	// screen say the clone finished and the start is still waiting.
+	Steps []RunStep
+}
+
+// RunStep is one request within a run.
+type RunStep struct {
+	Request string
+	Outcome string
+	Message string
+	Polls   int
+	Elapsed time.Duration
 }
 
 // Done reports whether the run has finished.
@@ -75,6 +91,17 @@ func (s *RunStore) Finish(id string, res *run.Result) {
 	r.Message = res.Message
 	r.Status = res.Status
 	r.Polls = res.Polls
+}
+
+// AddStep records one request within a run, as soon as it finishes, so a screen
+// watching the run can show progress rather than only the final answer.
+func (s *RunStore) AddStep(id string, step RunStep) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if r, ok := s.runs[id]; ok {
+		r.Steps = append(r.Steps, step)
+	}
 }
 
 // Get returns a run by id.

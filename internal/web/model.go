@@ -1,6 +1,10 @@
 package web
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/ImGajeed76/klyft/internal/run"
+)
 
 // Page is what every template receives.
 //
@@ -63,12 +67,62 @@ type KlyftView struct {
 	// a half-finished klyft, which is the honest tradeoff.
 	Values []HiddenValue
 
+	// Running and the fields below describe a submit in flight, which replaces
+	// the form entirely. There is nothing left to fill in and nothing useful to
+	// go back to, so the screen shows only what is happening.
+	Running    bool
+	RunID      string
+	RunDone    bool
+	RunOutcome string
+	RunMessage string
+	RunSteps   []RunStepView
+
 	// IsReview marks the generated final step.
 	IsReview bool
 	// CanSubmit is false while a required value is still missing.
 	CanSubmit bool
 
 	Error string
+}
+
+// RunStepView is one request within a running submit.
+type RunStepView struct {
+	Request string
+	Outcome string
+	Message string
+	Polls   int
+	Elapsed string
+	Badge   string
+}
+
+// OutcomeRunning is the one outcome the renderer invents: a step that has
+// started and not reported yet. The rest come from the run package, so they
+// cannot drift from what the executor actually produces.
+const OutcomeRunning = "running"
+
+// InFlight reports whether this step is still going.
+func (r RunStepView) InFlight() bool { return r.Outcome == OutcomeRunning }
+
+// BadgeClassForOutcome maps a run outcome onto a visual weight.
+//
+// Separate from BadgeClassFor, which maps an upstream's own status words into a
+// guess. These are klyft's own outcomes, so there is nothing to guess at.
+func BadgeClassForOutcome(outcome string) string {
+	switch run.Outcome(outcome) {
+	case run.OutcomeOK:
+		return BadgeGood
+	case run.OutcomeFailed, run.OutcomeError:
+		return BadgeBad
+	case run.OutcomeTimedOut:
+		return BadgeWarn
+	case run.OutcomeSkipped:
+		return BadgeIdle
+	default:
+		if outcome == OutcomeRunning {
+			return BadgeWarn
+		}
+		return BadgeIdle
+	}
 }
 
 // StepMarker is one dot in the progress indicator.

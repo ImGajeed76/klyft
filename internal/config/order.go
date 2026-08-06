@@ -2,6 +2,16 @@ package config
 
 import "github.com/BurntSushi/toml"
 
+// The array-of-tables names that carry ordered blocks. Forms interleave elements
+// and requests, klyfts interleave steps and requests, views interleave widgets
+// and requests.
+const (
+	BlockElement = "element"
+	BlockRequest = "request"
+	BlockStep    = "step"
+	BlockWidget  = "widget"
+)
+
 // BlockRef identifies one block in a file by which array of tables it came from
 // and its index within that array.
 type BlockRef struct {

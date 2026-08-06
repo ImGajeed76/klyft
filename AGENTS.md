@@ -43,9 +43,10 @@ Stack & conventions:
 - **License:** Apache-2.0.
 - **Docs:** docolin docos under `tools/klyft/`. Internal notes go in gitignored `tmp/`, never in the docs directory.
 - **Punctuation:** Never use em dashes (—) or double hyphens (--). Use commas, periods, or restructure the sentence instead.
-- **Linting:** Never trust inline IDE diagnostics/squiggles. Always verify by running `go vet ./...` and `gofmt -l .`.
+- **Linting:** Never trust inline IDE diagnostics/squiggles. `make check` is the gate: format, `golangci-lint run`, then tests. It must be clean, zero issues, before any commit. Use `make check-fast` while iterating. The linter is deliberately strict so "the code is fine" is a claim a machine checks rather than one a reader makes by eye. golangci-lint is pinned as a Go tool in `go.mod`, so there is nothing to install.
+- **Suppressions:** a `//nolint` needs a specific linter and a written reason; `nolintlint` enforces both. Fix the code rather than silencing it unless the linter is genuinely wrong, and say why in the comment.
 - **Test runner:** `go test ./...`. Co-locate `*_test.go` next to the source they cover. Golden files for request building and config errors.
-- **Formatting:** `gofmt -w .` before committing.
+- **Formatting:** `make fmt` (gofumpt plus goimports) before committing.
 - **Commits:** Always use [Conventional Commits](https://www.conventionalcommits.org/) (`feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`), matching the existing git history.
 
 ---

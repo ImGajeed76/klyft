@@ -1,0 +1,115 @@
+# Strict by intent. The point of this file is that "the code is fine" is a claim
+# a machine can check, not one a reader has to make by eye.
+#
+# Run it with `make check`, which is the gate. golangci-lint is pinned as a Go
+# tool in go.mod, so there is nothing to install.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # Correctness
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - nilerr # returning nil after checking a non-nil error
+    - errorlint # %v on errors, comparisons that should be errors.Is
+    - exhaustive # a switch over a typed enum that misses a case
+    - wastedassign
+    - durationcheck # multiplying two durations, which is never what you meant
+    - copyloopvar
+    - predeclared # shadowing len, cap, new, ...
+
+    # HTTP correctness, which is most of what klyft does
+    - bodyclose # a response body left unclosed leaks a connection
+    - noctx # an outbound request with no context cannot be cancelled
+
+    # Security
+    - gosec
+
+    # Clarity
+    - revive
+    - gocritic
+    - unconvert
+    - unparam # a parameter every caller passes the same value for
+    - usestdlibvars
+    - misspell
+    - whitespace
+    - nakedret
+    - goconst
+    - prealloc
+    - perfsprint
+    - nolintlint # a nolint without a reason is a nolint nobody can review
+
+    # Keep modules small, per AGENTS.md 1.6
+    - cyclop
+
+  settings:
+    cyclop:
+      max-complexity: 15
+
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # readability of config structs beats a few bytes
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+
+    revive:
+      rules:
+        - name: exported
+          arguments: [checkPrivateReceivers, disableStutteringCheck]
+        - name: var-naming
+        - name: indent-error-flow
+        - name: errorf
+        - name: context-as-argument
+        - name: error-return
+        - name: error-strings
+        - name: increment-decrement
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: redefines-builtin-id
+
+    staticcheck:
+      checks: ["all"]
+
+  exclusions:
+    generated: lax
+    rules:
+      # Tests intentionally build odd inputs and do not need hardened I/O.
+      - path: _test\.go
+        linters:
+          - gosec
+          - cyclop
+          - goconst
+          - unparam
+      # Table-driven test tables are long by nature.
+      - path: _test\.go
+        text: "line is"
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ImGajeed76/klyft

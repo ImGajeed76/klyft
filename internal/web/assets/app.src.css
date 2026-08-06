@@ -106,9 +106,12 @@
    running". Kept in the same OKLCH shape so they sit beside the rest rather
    than looking bolted on, and sharing a lightness so none shouts louder. */
 :root {
-  --good: oklch(0.55 0.13 152);
-  --warn: oklch(0.55 0.13 78);
-  --bad: oklch(0.55 0.16 25);
+  /* 0.51, not 0.55: a badge sets them on --muted at 12px, and 0.55 left good
+     at 4.15 and warn at 4.48 against a 4.5 bar. Moved together so they keep
+     the shared lightness. */
+  --good: oklch(0.51 0.13 152);
+  --warn: oklch(0.51 0.13 78);
+  --bad: oklch(0.51 0.16 25);
 }
 
 .dark {
@@ -651,9 +654,9 @@
     color: var(--color-bad);
     border-color: color-mix(in oklch, var(--color-bad) 35%, transparent);
   }
-  .k-badge-idle {
-    color: var(--color-muted-foreground);
-  }
+  /* k-badge-idle carries no colour of its own: the base badge is already the
+     neutral one, and shadcn's secondary badge reads at full weight too. The
+     override was muted-foreground on muted, which is 4.39 at 12px. */
 
   /* Tables ----------------------------------------------------------------- */
   .k-table {

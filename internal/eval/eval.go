@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -44,6 +45,52 @@ func (t *Template) EvalString(scope Scope) (string, error) {
 		return "", err
 	}
 	return Stringify(v), nil
+}
+
+// EvalURL renders the template as a URL, escaping expression results so a value
+// cannot leave the slot the author wrote it into: /nodes/{{ node }}/status with
+// node "../../../access/users" must not address /access/users.
+//
+// A path segment and a query value have different reserved characters, hence the
+// split at the author's ?. A single expression is left alone: that is the author
+// handing over a whole URL, which is what following an API's next-page link needs.
+func (t *Template) EvalURL(scope Scope) (string, error) {
+	if t.single {
+		return t.EvalString(scope)
+	}
+
+	var b strings.Builder
+	inQuery := false
+
+	for _, p := range t.parts {
+		if p.program == nil {
+			b.WriteString(p.literal)
+			// Only the author's ? opens the query: an expression's ? is escaped.
+			if strings.Contains(p.literal, "?") {
+				inQuery = true
+			}
+			continue
+		}
+
+		v, err := run(p.program, scope)
+		if err != nil {
+			return "", err
+		}
+		text := Stringify(v)
+		if inQuery {
+			b.WriteString(url.QueryEscape(text))
+			continue
+		}
+		// Escaping cannot help here: %2E decodes back to a dot, and a server
+		// that resolves ".." addresses a different endpoint than the author
+		// wrote. An empty one drops the segment on any slash-merging proxy.
+		switch text {
+		case "", ".", "..":
+			return "", fmt.Errorf("%q is not a path segment", text)
+		}
+		b.WriteString(url.PathEscape(text))
+	}
+	return b.String(), nil
 }
 
 // EvalBool evaluates the template as a condition.

@@ -70,6 +70,15 @@ func (c *Cache) EvalString(src string, scope Scope) (string, error) {
 	return tmpl.EvalString(scope)
 }
 
+// EvalURL compiles src if needed and renders it as a URL. See [Template.EvalURL].
+func (c *Cache) EvalURL(src string, scope Scope) (string, error) {
+	tmpl, err := c.Get(src)
+	if err != nil {
+		return "", err
+	}
+	return tmpl.EvalURL(scope)
+}
+
 // EvalBool compiles src if needed and evaluates it as a condition.
 //
 // An omitted expression is false, which is what lets a caller write

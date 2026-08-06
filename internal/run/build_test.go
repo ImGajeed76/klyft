@@ -543,6 +543,97 @@ path = "/nodes/{{ node }}/status"
 	}
 }
 
+// Unescaped, a path input reaches another endpoint with the intended one's
+// credentials.
+func TestInputCannotEscapeItsPathSegment(t *testing.T) {
+	tests := []struct {
+		name  string
+		path  string
+		input string
+		want  string
+	}{
+		{
+			name:  "traversal cannot reach a sibling endpoint",
+			path:  "/nodes/{{ node }}/status",
+			input: "../../../access/users",
+			want:  "https://pve.example.test/api2/json/nodes/..%2F..%2F..%2Faccess%2Fusers/status",
+		},
+		{
+			name:  "a slash cannot add a segment",
+			path:  "/nodes/{{ node }}/status",
+			input: "pve1/qemu/101",
+			want:  "https://pve.example.test/api2/json/nodes/pve1%2Fqemu%2F101/status",
+		},
+		{
+			name:  "a question mark cannot open a query",
+			path:  "/nodes/{{ node }}/status",
+			input: "pve1?force=1",
+			want:  "https://pve.example.test/api2/json/nodes/pve1%3Fforce=1/status",
+		},
+		{
+			name:  "a fragment cannot truncate the path",
+			path:  "/nodes/{{ node }}/status",
+			input: "pve1#",
+			want:  "https://pve.example.test/api2/json/nodes/pve1%23/status",
+		},
+		{
+			name:  "an ampersand cannot add a query parameter",
+			path:  "/search?q={{ node }}",
+			input: "x&admin=1",
+			want:  "https://pve.example.test/api2/json/search?q=x%26admin%3D1",
+		},
+		{
+			name:  "an ordinary value is untouched",
+			path:  "/nodes/{{ node }}/status",
+			input: "panther",
+			want:  "https://pve.example.test/api2/json/nodes/panther/status",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := decodeRequest(t, "[input]\nnode = { required = true }\n\n[send]\npath = \""+tc.path+"\"\n")
+			b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+			built, err := b.Build(req, nil, eval.Scope{"node": tc.input})
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if got := built.URL; got != tc.want {
+				t.Errorf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// Escaping cannot stop a dot segment: %2E decodes back, and the upstream or a
+// proxy in front of it resolves ".." into a different endpoint.
+func TestADotSegmentIsRefused(t *testing.T) {
+	for _, v := range []string{"..", ".", ""} {
+		req := decodeRequest(t, "[input]\nnode = {}\n\n[send]\npath = \"/nodes/{{ node }}/status\"\n")
+		b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+		built, err := b.Build(req, nil, eval.Scope{"node": v})
+		if err == nil {
+			t.Errorf("node %q built %s, want a refusal", v, built.URL)
+		}
+	}
+}
+
+// A whole-path expression is how an API's own next-page link is followed.
+func TestAWholePathExpressionIsNotEscaped(t *testing.T) {
+	req := decodeRequest(t, "[input]\nnext = {}\n\n[send]\npath = \"{{ next }}\"\n")
+	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
+
+	built, err := b.Build(req, nil, eval.Scope{"next": "https://pve.example.test/api2/json/nodes?page=2"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if want := "https://pve.example.test/api2/json/nodes?page=2"; built.URL != want {
+		t.Errorf("got %s, want %s", built.URL, want)
+	}
+}
+
 // A required input with nothing anywhere is still a skip, not a request sent
 // with a blank in its path.
 func TestRequiredInputAbsentEverywhere(t *testing.T) {

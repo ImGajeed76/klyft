@@ -93,7 +93,8 @@ func (b *Builder) Build(r *config.Request, wiring map[string]config.Expr, scope 
 		return nil, err
 	}
 
-	rawPath, err := b.cache.EvalString(string(r.Send.Path), local)
+	// EvalString here is the path-traversal bug.
+	rawPath, err := b.cache.EvalURL(string(r.Send.Path), local)
 	if err != nil {
 		return nil, fmt.Errorf("path: %w", err)
 	}
@@ -272,8 +273,19 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 			"path %q is relative but no base_url is configured", rawPath)
 	}
 
+	// Join the escaped forms: url.Parse decodes %2F into Path, so joining Path
+	// would put the escaped value's separator back into the URL.
+	escaped := strings.TrimSuffix(base.EscapedPath(), "/") + "/" +
+		strings.TrimPrefix(parsed.EscapedPath(), "/")
+	decoded, err := url.PathUnescape(escaped)
+	if err != nil {
+		return nil, false, fmt.Errorf("path %q is not a valid URL: %w", rawPath, err)
+	}
+
 	joined := *base
-	joined.Path = strings.TrimSuffix(base.Path, "/") + "/" + strings.TrimPrefix(parsed.Path, "/")
+	joined.Path = decoded
+	// RawPath is what URL.String writes, when it is a valid encoding of Path.
+	joined.RawPath = escaped
 	joined.RawQuery = parsed.RawQuery
 	return &joined, true, nil
 }

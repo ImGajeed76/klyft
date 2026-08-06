@@ -1,10 +1,34 @@
 package web
 
 import (
-	"strconv"
+	"html/template"
 
 	"github.com/ImGajeed76/klyft/internal/run"
 )
+
+// SpanClass is the Tailwind column span for a widget.
+//
+// A class rather than an inline style, because the responsive rule belongs with
+// it: below the medium breakpoint every widget is full width. A 3-of-12 widget
+// is a readable third of a desktop and an unreadable sliver of a phone, and
+// nothing about the config should have to say so twice.
+//
+// The classes are spelled out rather than built, because Tailwind scans source
+// for literals and a computed class name is a class that never reaches the
+// stylesheet.
+func (w WidgetView) SpanClass() template.HTMLAttr {
+	classes := [...]string{
+		"md:col-span-1", "md:col-span-2", "md:col-span-3", "md:col-span-4",
+		"md:col-span-5", "md:col-span-6", "md:col-span-7", "md:col-span-8",
+		"md:col-span-9", "md:col-span-10", "md:col-span-11", "md:col-span-12",
+	}
+	if w.Span < 1 || w.Span > len(classes) {
+		w.Span = len(classes)
+	}
+	//nolint:gosec // G203: the class comes from the table above, never from a
+	// config or upstream value. Only the index is computed.
+	return template.HTMLAttr("col-span-12 " + classes[w.Span-1])
+}
 
 // Page is what every template receives.
 //
@@ -29,7 +53,6 @@ type Page struct {
 	// surface does not poll.
 	Refresh string
 
-	Grid    Grid
 	Widgets []WidgetView
 
 	// Notice is a banner above the content, used when something went wrong at
@@ -246,45 +269,6 @@ type NavEntry struct {
 	Divider bool
 }
 
-// Grid describes the layout a view's widgets are placed on.
-type Grid struct {
-	// Scale is the number of cells along the fixed axis.
-	Scale int
-}
-
-// GapRem is the space between grid cells, in rem.
-const GapRem = 1.0
-
-// RowHeight returns a CSS length that makes a cell square.
-//
-// Spreadsheet coordinates only mean anything if a cell is a cell: A1:C3 has to
-// describe a 3 by 3 square, not a 3 by 3 arrangement of oblongs. A fixed row
-// height would make the same coordinates describe a different shape at every
-// window width.
-//
-// Container query units are what make it work: the row height is derived from
-// the grid's own inline size, so it tracks the column width exactly. The grid
-// is wrapped in an element carrying container-type, because a container cannot
-// query itself.
-func (g Grid) RowHeight() string {
-	// A scale of zero would divide by nothing. The config layer supplies the
-	// default; this only guards against a page built without one, and does not
-	// restate what that default is.
-	if g.Scale <= 0 {
-		return "auto"
-	}
-	// Total gap between n columns is (n-1) gaps, which has to come off before
-	// dividing, or every cell would be a gap's worth too tall.
-	gaps := float64(g.Scale-1) * GapRem
-	return "calc((100cqw - " + trimFloat(gaps) + "rem) / " + strconv.Itoa(g.Scale) + ")"
-}
-
-// trimFloat renders a length without a trailing ".0", since "11rem" reads
-// better than "11.0rem" in a style attribute someone may be debugging.
-func trimFloat(f float64) string {
-	return strconv.FormatFloat(f, 'f', -1, 64)
-}
-
 // WidgetView is one widget, already evaluated and ready to draw.
 //
 // Everything here is a rendered value rather than an expression: evaluation
@@ -296,12 +280,12 @@ type WidgetView struct {
 	Value string
 	Empty string
 
-	// Grid placement, already converted from spreadsheet coordinates into
-	// one-based CSS grid lines and spans.
-	Col     int
-	Row     int
-	ColSpan int
-	RowSpan int
+	// Span is how many of the twelve columns the widget takes.
+	Span int
+
+	// MaxHeight caps the widget, as a CSS length. Empty means it is as tall as
+	// its content.
+	MaxHeight string
 
 	// BadgeClass is the status modifier, chosen in Go so the mapping from a
 	// value to a meaning lives in one testable place.

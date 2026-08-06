@@ -301,20 +301,6 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 
 // checkView validates a view: requests and widgets interleaved.
 func (v *validator) checkView(view *View) {
-	file := view.File
-
-	if view.GridScale < 0 {
-		v.diags.Errorf(file, 0, "grid_scale must be positive")
-	}
-	if s := view.ScrollOrDefault(); s != ScrollVertical && s != ScrollHorizontal {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     file,
-			Summary:  fmt.Sprintf("unknown scroll %q", view.Scroll),
-			Hint:     hintNearest(string(view.Scroll), []string{"vertical", "horizontal"}),
-		})
-	}
-
 	scope := NewScope()
 	for _, ref := range view.Blocks {
 		switch ref.Kind {
@@ -328,8 +314,6 @@ func (v *validator) checkView(view *View) {
 			}
 		}
 	}
-
-	v.checkWidgetLayout(view)
 }
 
 // checkViewRequest validates a request that runs automatically on view load.
@@ -357,7 +341,7 @@ func (v *validator) checkViewRequest(view *View, ref *UseRef, scope *Scope) {
 // checkWidget validates one widget and its columns.
 func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	file := view.File
-	where := fmt.Sprintf("widget %s", w.Rect())
+	where := widgetLabel(w)
 
 	switch {
 	case w.Type == "":
@@ -372,10 +356,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 		})
 	}
 
-	if w.From.IsZero() || w.To.IsZero() {
-		v.diags.Errorf(file, 0, "%s must set both from and to", where)
-	}
-	v.checkWidgetBounds(view, w, where)
+	v.checkWidgetSpan(view, w, where)
 
 	v.checkExprInScope(file, where+" value", w.Value, scope)
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
@@ -475,25 +456,22 @@ func (v *validator) checkActionTargets(file, where string, a Action) {
 	}
 }
 
-// checkWidgetBounds keeps a widget inside the grid it was placed on.
-func (v *validator) checkWidgetBounds(view *View, w *Widget, where string) {
-	scale := view.GridScaleOrDefault()
-	rect := w.Rect().Normalized()
-
-	limit, axis := rect.To.Col, "columns"
-	if view.ScrollOrDefault() == ScrollHorizontal {
-		limit, axis = rect.To.Row, "rows"
+// checkWidgetSpan keeps a widget's width inside the grid.
+//
+// Rejected rather than clamped. A span of 20 means the author expected
+// something klyft cannot give, and silently rendering it full width would look
+// like it worked.
+func (v *validator) checkWidgetSpan(view *View, w *Widget, where string) {
+	if w.Span == 0 || (w.Span >= 1 && w.Span <= Columns) {
+		return
 	}
-	if limit > scale {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     view.File,
-			Summary:  where + " runs past the grid",
-			Detail: fmt.Sprintf("The grid is %d %s wide and this reaches %d.",
-				scale, axis, limit),
-			Hint: fmt.Sprintf("Raise grid_scale, or move the widget back inside %d %s.", scale, axis),
-		})
-	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     view.File,
+		Summary:  fmt.Sprintf("%s has span %d", where, w.Span),
+		Detail:   fmt.Sprintf("A view is %d columns wide, so a span runs from 1 to %d.", Columns, Columns),
+		Hint:     "Omit span for the full width.",
+	})
 }
 
 // joinElementTypes and friends render the catalogs for diagnostics.
@@ -520,3 +498,18 @@ func widgetTypeNames() []string {
 
 func formInputNames(f *Form) map[string]InputDecl       { return f.Input }
 func requestInputNames(r *Request) map[string]InputDecl { return r.Input }
+
+// widgetLabel names a widget in a diagnostic.
+//
+// Widgets have no coordinates to name them by, so the label the author wrote is
+// the only handle they have on it. Falling back to the type is better than an
+// index, which counts blocks a reader would have to count too.
+func widgetLabel(w *Widget) string {
+	if w.Label != "" {
+		return fmt.Sprintf("%s %q", BlockWidget, w.Label)
+	}
+	if w.Type != "" {
+		return string(BlockWidget) + " " + string(w.Type)
+	}
+	return string(BlockWidget)
+}

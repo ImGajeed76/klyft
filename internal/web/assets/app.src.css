@@ -451,14 +451,26 @@
   }
 
   /* Stat ------------------------------------------------------------------- */
+  /* A stat scales with its width, which is the only dimension the config
+     controls: span sets the width and the height follows the content. Sizing
+     from height would be circular. */
+  .k-stat {
+    container-type: inline-size;
+  }
+
   .k-stat-value {
-    font-size: 1.875rem;
+    /* clamp keeps both extremes readable: a span of 2 still shows a legible
+       number, and a span of 12 stops short of a poster. */
+    font-size: clamp(1.5rem, 9cqw, 3rem);
     line-height: 1.1;
     font-weight: 600;
     letter-spacing: -0.025em;
     font-variant-numeric: tabular-nums;
   }
 
+
+  /* Fixed while the value scales. A label is chrome rather than data, and
+     growing it with the box makes a large card read as a poster. */
   .k-stat-label {
     font-size: 0.75rem;
     font-weight: 500;

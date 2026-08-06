@@ -53,8 +53,7 @@ title = "V"
 
 [[widget]]
 type = "table"
-from = "A1"
-to = "C3"
+span = 6
 source = "{{ guests }}"
 
   [[widget.column]]

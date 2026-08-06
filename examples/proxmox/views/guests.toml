@@ -1,29 +1,33 @@
 title = "Guests"
-scroll = "vertical"
-grid_scale = 12
 refresh = "10s"
 
 [[request]]
 use = "list-guests"
 
+# Widgets flow in document order and wrap, so three spans of four fill one row.
+# All three read the list already fetched above rather than asking the upstream
+# anything more.
 [[widget]]
 type = "stat"
-from = "A1"
-to = "C2"
+span = 4
 label = "Guests"
 value = "{{ len(guests) }}"
 
 [[widget]]
 type = "stat"
-from = "D1"
-to = "F2"
+span = 4
 label = "Running"
 value = "{{ len(filter(guests, .status == 'running')) }}"
 
 [[widget]]
+type = "stat"
+span = 4
+label = "Stopped"
+value = "{{ len(filter(guests, .status == 'stopped')) }}"
+
+[[widget]]
 type = "table"
-from = "A3"
-to = "L12"
+max_height = "32rem"
 source = "{{ guests }}"
 empty = "No guests yet."
 

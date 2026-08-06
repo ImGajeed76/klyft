@@ -21,19 +21,18 @@ func samplePage() Page {
 			{Divider: true},
 			{Name: "Create VM", Icon: "plus", Href: "/klyfts/create-vm"},
 		},
-		Grid: Grid{Scale: 12},
 		Widgets: []WidgetView{
 			{
 				Type: "stat", Label: "Guests", Value: "7",
-				Col: 1, ColSpan: 3, Row: 1, RowSpan: 2,
+				Span: 3,
 			},
 			{
 				Type: "stat", Label: "Running", Value: "5",
-				Col: 4, ColSpan: 3, Row: 1, RowSpan: 2,
+				Span: 3,
 			},
 			{
 				Type: "table", Label: "All guests",
-				Col: 1, ColSpan: 12, Row: 3, RowSpan: 10,
+				Span: 12,
 				Columns: []ColumnView{
 					{Label: "Name"},
 					{Label: "VMID"},
@@ -192,21 +191,38 @@ func TestEmptyTableExplainsItself(t *testing.T) {
 	}
 }
 
-// TestUnknownWidgetKeepsItsCells: a config mistake should not collapse the rest
-// of the grid while the author fixes it.
-func TestUnknownWidgetKeepsItsCells(t *testing.T) {
+// TestUnknownWidgetKeepsItsWidth: a config mistake should not collapse the rest
+// of the row while the author fixes it.
+func TestUnknownWidgetKeepsItsWidth(t *testing.T) {
 	page := samplePage()
-	page.Widgets = append(page.Widgets, WidgetView{
-		Type: "sparkline", Col: 1, ColSpan: 4, Row: 14, RowSpan: 2,
-	})
+	page.Widgets = append(page.Widgets, WidgetView{Type: "sparkline", Span: 4})
 
 	html := renderSample(t, page)
 
 	if !strings.Contains(html, "Unknown widget type") {
 		t.Error("an unknown widget type must say so")
 	}
-	if !strings.Contains(html, "grid-column: 1 / span 4") {
-		t.Error("an unknown widget must still occupy its declared cells")
+	if !strings.Contains(html, "md:col-span-4") {
+		t.Error("an unknown widget must still take the width it asked for")
+	}
+}
+
+// A span is useless without the rule that goes with it: below the medium
+// breakpoint every widget is full width, or a 3-of-12 stat is an unreadable
+// sliver on a phone.
+func TestSpansCollapseOnNarrowScreens(t *testing.T) {
+	html := renderSample(t, samplePage())
+
+	if !strings.Contains(html, "col-span-12 md:col-span-3") {
+		t.Error("a spanned widget must be full width below the breakpoint")
+	}
+	// A span nobody set, or one out of range, is a whole row rather than a
+	// sliver: the readable outcome when the config says nothing.
+	if got := (WidgetView{}).SpanClass(); got != "col-span-12 md:col-span-12" {
+		t.Errorf("an unset span = %q, want the full width", got)
+	}
+	if got := (WidgetView{Span: 99}).SpanClass(); got != "col-span-12 md:col-span-12" {
+		t.Errorf("an out-of-range span = %q, want the full width", got)
 	}
 }
 
@@ -337,4 +353,71 @@ func TestWritePreview(t *testing.T) {
 		t.Fatalf("writing preview: %v", err)
 	}
 	t.Logf("wrote %d bytes to %s", len(html), target)
+}
+
+// TestNoTemplateValueIsDropped renders every top-level template and fails on
+// ZgotmplZ, which is html/template's marker for a value it refused to
+// interpolate.
+//
+// This is a whole class of bug and it is invisible without a check like this.
+// The escaper does not error, does not log and does not fail the render: it
+// quietly substitutes the marker, the browser discards the declaration, and the
+// page looks subtly wrong for as long as nobody happens to notice. It went
+// unspotted here through the whole life of a feature.
+//
+// Rendering rather than inspecting, because the trigger is the context a value
+// lands in, not the value. The same string is fine in text and rejected inside
+// a style attribute.
+func TestNoTemplateValueIsDropped(t *testing.T) {
+	pages := map[string]Page{
+		"view":    samplePage(),
+		"klyft":   klyftPage(),
+		"unlock":  unlockPage(),
+		"message": messagePage(),
+	}
+
+	for name, page := range pages {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			if err := NewTemplates().Render(rec, http.StatusOK, name, page); err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			if strings.Contains(rec.Body.String(), "ZgotmplZ") {
+				t.Error("a value was refused by the escaper and dropped; " +
+					"most likely a calc() or a URL in an attribute needing template.CSS or template.URL")
+			}
+		})
+	}
+}
+
+func klyftPage() Page {
+	p := samplePage()
+	p.Widgets = nil
+	p.Klyft = &KlyftView{
+		ID: "create-vm", Title: "Create VM", CanSubmit: true,
+		Steps: []StepMarker{{Title: "Basics", Here: true}, {Title: "Review"}},
+		Elements: []ElementView{
+			{Kind: "text", Name: "name", Label: "Guest name", Required: true, Pattern: "[a-z]+"},
+			{Kind: "number", Name: "cores", Label: "Cores", Value: "2", Min: "1", Max: "8", Step: "1"},
+			{Kind: "toggle", Name: "start_now", Label: "Start after creation", Value: "true"},
+			{Kind: "select", Name: "node", Label: "Node", Options: []OptionView{{Value: "panther", Label: "panther"}}},
+		},
+	}
+	return p
+}
+
+func unlockPage() Page {
+	p := samplePage()
+	p.Widgets = nil
+	p.Unlock = &Unlock{Fields: []UnlockField{
+		{Name: "pve_token", Label: "Proxmox API token", Help: "user@realm!tokenid=secret"},
+	}}
+	return p
+}
+
+func messagePage() Page {
+	p := samplePage()
+	p.Widgets = nil
+	p.Message = &Message{Title: "No such klyft", Body: "There is no klyft called nope.", Hint: "Check the sidebar."}
+	return p
 }

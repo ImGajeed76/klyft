@@ -22,26 +22,17 @@
 {{end}}
 
 
-{{/* A view is a grid of widgets at author-declared coordinates, rendered with
-     CSS grid spans, which is the closest thing to what the config literally
-     says: from "A1" to "C3". */}}
+{{/* Widgets flow in document order and wrap when a row fills, which is the same
+     rule every other block in klyft follows. Nothing places a widget; a widget
+     only says how wide it is. */}}
 {{define "view-grid"}}
 {{if .Widgets}}
-  {{/* The wrapper carries container-type so the grid inside can size its rows
-       from its own width. A container cannot query itself, which is why this
-       is two elements rather than one. */}}
-  <div style="container-type: inline-size;">
-    <div class="grid gap-4"
-         style="grid-template-columns: repeat({{.Grid.Scale}}, minmax(0, 1fr));
-                grid-auto-rows: {{.Grid.RowHeight}};">
-      {{range .Widgets}}
-        <div style="grid-column: {{.Col}} / span {{.ColSpan}};
-                    grid-row: {{.Row}} / span {{.RowSpan}};"
-             class="min-w-0 min-h-0">
-          {{template "widget" .}}
-        </div>
-      {{end}}
-    </div>
+  <div class="grid grid-cols-12 gap-4">
+    {{range .Widgets}}
+      <div class="{{.SpanClass}} min-w-0">
+        {{template "widget" .}}
+      </div>
+    {{end}}
   </div>
 {{else}}
   <div class="k-card k-empty">
@@ -83,7 +74,7 @@
 
 
 {{define "widget-stat"}}
-<div class="k-card flex h-full flex-col justify-center gap-1 px-4 py-3">
+<div class="k-card k-stat flex h-full flex-col justify-center gap-1 overflow-hidden px-4 py-3">
   {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
   {{if .Value}}
     <div class="k-stat-value k-truncate">{{.Value}}</div>
@@ -95,7 +86,11 @@
 
 
 {{define "widget-table"}}
-<div class="k-card flex h-full min-h-0 flex-col overflow-hidden">
+{{/* max_height is what turns a long table into a scroll box. Without one the
+     widget is as tall as its content and the page scrolls, which hides
+     nothing. */}}
+<div class="k-card flex h-full min-h-0 flex-col overflow-hidden"
+     {{if .MaxHeight}}style="max-height: {{.MaxHeight}};"{{end}}>
   {{if .Label}}
     <div class="flex-none border-b border-border px-4 py-2">
       <span class="k-label k-truncate">{{.Label}}</span>
@@ -190,8 +185,8 @@
 {{end}}
 
 
-{{/* A widget type klyft does not know still occupies its cells, so the rest of
-     the grid keeps its shape while the author fixes the config. */}}
+{{/* A widget type klyft does not know still takes its width, so the rest of the
+     row keeps its shape while the author fixes the config. */}}
 {{define "widget-unknown"}}
 <div class="k-card k-empty h-full border-dashed">
   {{icon "triangle-alert" 18}}

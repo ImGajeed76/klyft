@@ -78,7 +78,7 @@ func usage() {
 	r.Line("  klyft verify          check the config and report problems")
 	r.Line("  klyft apply           check, then reload the running server")
 	r.Line("  klyft install         install the systemd service")
-	r.Line("  klyft debug           run with the grid overlay, no writes")
+	r.Line("  klyft debug           run on its own port, refusing writes")
 	r.Line("  klyft version         print the version")
 	r.Blank()
 	r.Line("  -config <dir>         config directory (default " + DefaultConfigDir + ")")

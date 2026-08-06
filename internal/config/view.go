@@ -29,18 +29,6 @@ func (t WidgetType) IsValid() bool {
 	return false
 }
 
-// ScrollAxis names the axis a view scrolls along. The other axis is fixed.
-type ScrollAxis string
-
-const (
-	// ScrollVertical fixes the column count and grows downward, which is how
-	// every web page and every spreadsheet already behaves.
-	ScrollVertical ScrollAxis = "vertical"
-	// ScrollHorizontal fixes the row count and grows rightward, for displays
-	// where vertical space is what is constrained.
-	ScrollHorizontal ScrollAxis = "horizontal"
-)
-
 // Action is what a button does: fire one request, or open one klyft.
 //
 // Anything needing several steps is a klyft, which is what stops views becoming
@@ -85,13 +73,22 @@ type Column struct {
 	Disabled Expr `toml:"disabled"`
 }
 
-// Widget is one thing displayed on a view's grid.
+// Widget is one thing displayed on a view.
 type Widget struct {
 	Type WidgetType `toml:"type"`
 
-	// From and To are the inclusive corners of the widget's rectangle.
-	From Cell `toml:"from"`
-	To   Cell `toml:"to"`
+	// Span is how many of the twelve columns the widget takes, 1 to 12.
+	// Widgets flow in document order and wrap when a row fills, which is the
+	// same rule the rest of klyft follows: a block affects what comes after it.
+	//
+	// Defaults to the full width. A widget that says nothing about its size
+	// getting a whole row is the readable outcome; a sliver is not.
+	Span int `toml:"span"`
+
+	// MaxHeight caps the widget and makes it scroll inside past that, as a CSS
+	// length. Omitted, the widget is as tall as its content and the page
+	// scrolls, which hides nothing.
+	MaxHeight string `toml:"max_height"`
 
 	Label string `toml:"label"`
 
@@ -106,8 +103,6 @@ type Widget struct {
 	// Action makes this widget a button.
 	Action
 
-	// Visible matters more here than on an element: two widgets may share cells
-	// only when their visibility conditions can be proven mutually exclusive.
 	Visible  Expr `toml:"visible"`
 	Disabled Expr `toml:"disabled"`
 
@@ -116,8 +111,21 @@ type Widget struct {
 	Empty Value `toml:"empty"`
 }
 
-// Rect returns the widget's grid rectangle.
-func (w *Widget) Rect() Rect { return Rect{From: w.From, To: w.To} }
+// Columns is how many columns a view is divided into.
+//
+// Fixed rather than configurable. Twelve divides cleanly by 2, 3, 4 and 6,
+// which covers every arrangement anyone has wanted, and a second number to
+// choose is a decision every config author would have to make before they could
+// place their first widget.
+const Columns = 12
+
+// SpanOrDefault returns how many columns the widget takes, clamped to the grid.
+func (w *Widget) SpanOrDefault() int {
+	if w.Span <= 0 || w.Span > Columns {
+		return Columns
+	}
+	return w.Span
+}
 
 // View shows things. It never changes anything on its own.
 //
@@ -131,13 +139,6 @@ type View struct {
 	Title string `toml:"title"`
 	Icon  string `toml:"icon"`
 
-	// Scroll names the axis that grows. Defaults to vertical.
-	Scroll ScrollAxis `toml:"scroll"`
-
-	// GridScale is the number of cells along the fixed axis: columns when
-	// scrolling vertically, rows when scrolling horizontally.
-	GridScale int `toml:"grid_scale"`
-
 	// Refresh re-runs the view's chain on a timer. Off when omitted, so a
 	// reference view does not generate traffic forever.
 	Refresh Duration `toml:"refresh"`
@@ -147,24 +148,4 @@ type View struct {
 
 	// Blocks is the document order of Request and Widget entries.
 	Blocks []BlockRef `toml:"-"`
-}
-
-// ScrollOrDefault returns the scroll axis, defaulting to vertical.
-func (v *View) ScrollOrDefault() ScrollAxis {
-	if v.Scroll == "" {
-		return ScrollVertical
-	}
-	return v.Scroll
-}
-
-// DefaultGridScale is the fixed-axis size used when a view does not set one.
-// Twelve divides cleanly by 2, 3, 4, and 6, which covers most arrangements.
-const DefaultGridScale = 12
-
-// GridScaleOrDefault returns the fixed-axis size, defaulting to DefaultGridScale.
-func (v *View) GridScaleOrDefault() int {
-	if v.GridScale <= 0 {
-		return DefaultGridScale
-	}
-	return v.GridScale
 }

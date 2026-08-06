@@ -24,8 +24,8 @@ type Options struct {
 	// Root is the config directory, so a reload can re-read it.
 	Root string
 
-	// Debug turns on the grid overlay and refuses write requests, so a config
-	// author can work against a real upstream without changing it.
+	// Debug refuses write requests, so a config author can work against a real
+	// upstream without changing anything on it.
 	Debug bool
 	// AllowWrite permits writes in debug mode.
 	AllowWrite bool
@@ -160,7 +160,6 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 		Title:     title,
 		Theme:     themeFromCookie(r),
 		Sidebar:   s.sidebarFor(current),
-		Grid:      web.Grid{Scale: config.DefaultGridScale},
 	}
 }
 

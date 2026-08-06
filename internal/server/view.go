@@ -28,7 +28,6 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	page := s.page(r, viewTitle(view), "/views/"+id)
-	page.Grid = web.Grid{Scale: view.GridScaleOrDefault()}
 	if d := view.Refresh.Duration(); d > 0 {
 		page.Refresh = view.Refresh.String()
 	}
@@ -139,18 +138,14 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 }
 
 func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Scope) web.WidgetView {
-	rect := w.Rect().Normalized()
-
 	out := web.WidgetView{
-		Type:    string(w.Type),
-		Label:   w.Label,
-		Col:     rect.From.Col,
-		Row:     rect.From.Row,
-		ColSpan: rect.To.Col - rect.From.Col + 1,
-		RowSpan: rect.To.Row - rect.From.Row + 1,
-		Icon:    w.Request,
-		Confirm: s.text(w.Confirm, scope),
-		Empty:   s.text(w.Empty, scope),
+		Type:      string(w.Type),
+		Label:     w.Label,
+		Span:      w.SpanOrDefault(),
+		MaxHeight: w.MaxHeight,
+		Icon:      w.Request,
+		Confirm:   s.text(w.Confirm, scope),
+		Empty:     s.text(w.Empty, scope),
 	}
 
 	if !w.Value.IsZero() {

@@ -80,12 +80,10 @@ form = "basics"
 `,
 		"views/guests.toml": `
 title = "Guests"
-grid_scale = 12
 
 [[widget]]
 type = "stat"
-from = "A1"
-to = "C2"
+span = 4
 `,
 	})
 
@@ -241,7 +239,7 @@ func TestLoadRejectsUnknownKey(t *testing.T) {
 		"klyft.toml": minimalGlobal,
 		"views/v.toml": `
 title = "V"
-grid_scal = 12
+refres = "10s"
 `,
 	})
 
@@ -255,12 +253,12 @@ grid_scal = 12
 
 	var hinted bool
 	for _, d := range diags {
-		if strings.Contains(d.Summary, "unknown key") && strings.Contains(d.Hint, "grid_scale") {
+		if strings.Contains(d.Summary, "unknown key") && strings.Contains(d.Hint, "refresh") {
 			hinted = true
 		}
 	}
 	if !hinted {
-		t.Errorf("want a hint suggesting \"grid_scale\", got %+v", diags)
+		t.Errorf("want a hint suggesting \"refresh\", got %+v", diags)
 	}
 }
 

@@ -274,145 +274,37 @@ func TestRequiredInputSatisfiedByDefault(t *testing.T) {
 	}
 }
 
-func TestWidgetOverlap(t *testing.T) {
-	tests := []struct {
-		name    string
-		widgets string
-		want    string // empty means no error expected
-	}{
-		{
-			name: "no overlap",
-			widgets: `
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "1"
-
-[[widget]]
-type = "stat"
-from = "D1"
-to = "F2"
-value = "2"
-`,
-		},
-		{
-			name: "overlap with no conditions",
-			widgets: `
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "1"
-
-[[widget]]
-type = "stat"
-from = "B1"
-to = "D2"
-value = "2"
-`,
-			want: "occupy the same cells",
-		},
-		{
-			// The case the prover exists for: one variable selecting which of
-			// several widgets shows.
-			name: "provably exclusive conditions are allowed",
-			widgets: `
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "1"
-visible = "{{ mode == 'vms' }}"
-
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "2"
-visible = "{{ mode == 'lxc' }}"
-`,
-		},
-		{
-			// Genuinely exclusive to a human, but not in the subset klyft can
-			// reason about. Reported as unproven, which is different from wrong.
-			name: "unprovable conditions are reported honestly",
-			widgets: `
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "1"
-visible = "{{ count > 3 }}"
-
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "2"
-visible = "{{ count <= 3 }}"
-`,
-			want: "may be visible in the same cells",
-		},
-		{
-			name: "one conditional, one always visible",
-			widgets: `
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "1"
-
-[[widget]]
-type = "stat"
-from = "A1"
-to = "C2"
-value = "2"
-visible = "{{ mode == 'lxc' }}"
-`,
-			want: "may be visible in the same cells",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ds := loadAndValidate(t, map[string]string{
-				"klyft.toml":   minimalGlobal,
-				"views/v.toml": "title = \"V\"\ngrid_scale = 12\n\n[[request]]\nuse = \"r\"\n" + tt.widgets,
-				"requests/r.toml": `
-[send]
-path = "/x"
-
-[output]
-mode = "{{ response.mode }}"
-count = "{{ response.count }}"
-`,
-			})
-
-			if tt.want == "" {
-				wantNoErrors(t, ds)
-				return
-			}
-			wantError(t, ds, tt.want)
-		})
-	}
-}
-
-func TestWidgetOutOfBounds(t *testing.T) {
+func TestWidgetSpanOutOfRange(t *testing.T) {
 	ds := loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,
 		"views/v.toml": `
 title = "V"
-grid_scale = 12
 
 [[widget]]
 type = "stat"
-from = "K1"
-to = "P2"
+span = 20
 value = "1"
 `,
 	})
-	wantError(t, ds, "runs past the grid")
+	wantError(t, ds, "has span 20")
+}
+
+// An omitted span is the full width, not an error: a widget that says nothing
+// about its size should render, and a whole row is the readable outcome.
+func TestWidgetWithoutSpanIsFine(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "stat"
+value = "1"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("a widget without a span must be valid:\n%s", ds.Error())
+	}
 }
 
 // TestMutatingRequestInViewWarns checks the advisory. It must not be an error:

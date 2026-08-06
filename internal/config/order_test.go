@@ -124,18 +124,14 @@ name = "template"
 			name: "widgets and requests in a view",
 			src: `
 title = "Guests"
-grid_scale = 12
 
 [[request]]
 use = "list-guests"
 
 [[widget]]
-from = "A1"
-to = "C2"
+span = 4
 
 [[widget]]
-from = "A3"
-to = "L12"
 
   [[widget.column]]
   label = "Name"

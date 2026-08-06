@@ -815,3 +815,21 @@ credential = []
 		t.Fatalf("sending no credentials is not the dangerous case:\n%s", ds.Error())
 	}
 }
+
+// An icon is not an accessible name, and klyft cannot invent the word because
+// it does not know what the request does.
+func TestAButtonWithoutALabelIsRefused(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/r.toml": "[send]\nmethod = \"POST\"\npath = \"/x\"\n",
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "button"
+icon = "rotate-cw"
+request = "r"
+`,
+	})
+	wantError(t, ds, "has no label")
+}

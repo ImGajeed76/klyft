@@ -528,7 +528,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 		v.diags.Errorf(file, 0, "%s is a table but has no source to iterate", where)
 	}
 	if w.Type == WidgetButton {
-		v.checkAction(file, where, w.Action, scope)
+		v.checkAction(file, where, w.Label, w.Action, scope)
 	}
 
 	// A column reads the current row rather than the view's scope, so row
@@ -565,19 +565,19 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	if c.IsSet() {
 		v.checkActionTargets(file, where, c.Action)
 		v.checkDestructiveHasConfirm(file, where, c.Action)
-		v.checkActionLook(file, where, c.Action)
+		v.checkActionLook(file, where, c.Label, c.Action)
 	}
 }
 
 // checkAction validates a button's destination and wiring.
-func (v *validator) checkAction(file, where string, a Action, scope *Scope) {
+func (v *validator) checkAction(file, where, label string, a Action, scope *Scope) {
 	if !a.IsSet() {
 		v.diags.Errorf(file, 0, "%s is a button but names neither a request nor a klyft", where)
 		return
 	}
 	v.checkActionTargets(file, where, a)
 	v.checkDestructiveHasConfirm(file, where, a)
-	v.checkActionLook(file, where, a)
+	v.checkActionLook(file, where, label, a)
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
@@ -613,7 +613,7 @@ func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
 // styling bug rather than a typo. An unknown icon is a warning rather than an
 // error, matching sidebar entries: the button still works, it just draws a
 // fallback nobody asked for.
-func (v *validator) checkActionLook(file, where string, a Action) {
+func (v *validator) checkActionLook(file, where, label string, a Action) {
 	if a.Style != "" && !slices.Contains(ButtonStyles, a.Style) {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
@@ -621,6 +621,18 @@ func (v *validator) checkActionLook(file, where string, a Action) {
 			Summary:  fmt.Sprintf("%s has unknown style %q", where, a.Style),
 			Detail:   "Known styles: " + strings.Join(ButtonStyles, ", "),
 			Hint:     hintNearest(a.Style, ButtonStyles),
+		})
+	}
+	// An icon is not a name. A button whose only content is a decorative glyph
+	// is announced as "button" and nothing else, and klyft cannot invent the
+	// word because it does not know what the request does.
+	if label == "" {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  where + " has no label",
+			Detail:   "A button's label is its text and its accessible name.",
+			Hint:     "Say what it does: label = \"Reboot\".",
 		})
 	}
 	if a.Icon != "" && !icons.Has(a.Icon) {

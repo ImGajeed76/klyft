@@ -780,6 +780,24 @@
   }
 
   /* Dialogs ---------------------------------------------------------------- */
+  /* Off screen until focused, then a real control in the corner. */
+  .k-skip {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 100;
+    padding: 0.5rem 0.875rem;
+    border-radius: var(--radius-md);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    box-shadow: 0 0 0 1px var(--color-border);
+    translate: 0 -200%;
+  }
+
+  .k-skip:focus-visible {
+    translate: 0 0;
+  }
+
   .k-dialog {
     width: min(26rem, calc(100vw - 2rem));
     /* A run with several steps overflows, and the Close button is at the

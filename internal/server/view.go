@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -143,7 +144,9 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 			continue
 		}
 
-		out = append(out, s.buildWidget(view, w, scope))
+		widget := s.buildWidget(view, w, scope)
+		widget.DOMID = fmt.Sprintf("w%d", ref.Index)
+		out = append(out, widget)
 	}
 	return out
 }

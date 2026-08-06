@@ -295,6 +295,10 @@ type WidgetView struct {
 	Value string
 	Empty string
 
+	// DOMID is unique within a page, for wiring a label to what it names. Not
+	// the label text: labels repeat and contain spaces.
+	DOMID string
+
 	// Span is how many of the twelve columns the widget takes.
 	Span int
 

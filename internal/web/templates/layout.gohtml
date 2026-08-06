@@ -43,6 +43,10 @@
      own height, so the theme toggle disappears. */}}
 <body class="h-screen overflow-hidden">
 
+{{/* The sidebar is config-authored and precedes main in the DOM, so without
+     this every keyboard user tabs the whole of it on every page. */}}
+<a href="#content" class="k-skip">Skip to content</a>
+
 <div class="flex h-full flex-col">
   <div class="flex min-h-0 flex-1">
     {{template "sidebar" .}}

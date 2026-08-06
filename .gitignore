@@ -1,0 +1,22 @@
+# Build output
+/klyft
+/dist/
+*.exe
+
+# Internal notes, specs, and scratch. Never referenced from committed files.
+/tmp/
+
+# Local config used while developing
+/config/
+*.local.toml
+
+# Go
+*.test
+*.out
+/vendor/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store

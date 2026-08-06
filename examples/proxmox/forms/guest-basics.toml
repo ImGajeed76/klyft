@@ -8,11 +8,17 @@ label = "Guest name"
 help = "Becomes the hostname"
 placeholder = "web-01"
 
+  # A guest name becomes a hostname, so it has to be a DNS label: letters,
+  # digits and hyphens, not starting or ending with one. "my test run" is not.
+  #
+  # The pattern reaches the browser as a real HTML attribute, so the field goes
+  # invalid as you type rather than only on submit.
   [[element.validate]]
   required = true
   minlength = 1
   maxlength = 63
-  message = "1 to 63 characters"
+  pattern = "[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?"
+  message = "Letters, digits and hyphens only, and not starting or ending with a hyphen"
 
 [[request]]
 use = "list-nodes"
@@ -29,6 +35,10 @@ options = "{{ nodes }}"
 
 # Reruns whenever node changes, because its wiring reads node. Nothing declares
 # that dependency; it is derived from the expression.
+#
+# Until a node is chosen this is skipped, and templates stays unset rather than
+# empty. That is why the elements below coalesce it: len() of nothing is an
+# error, not zero.
 [[request]]
 use = "list-templates"
 
@@ -42,7 +52,7 @@ label = "Template"
 options = "{{ templates }}"
 option_value = "vmid"
 option_label = "name"
-disabled = "{{ len(templates) == 0 }}"
+disabled = "{{ len(templates ?? []) == 0 }}"
 
   [[element.validate]]
   required = true
@@ -51,7 +61,7 @@ disabled = "{{ len(templates) == 0 }}"
 [[element]]
 type = "label"
 text = "Choose a node to see the templates it can clone."
-visible = "{{ len(templates) == 0 }}"
+visible = "{{ len(templates ?? []) == 0 }}"
 
 [[element]]
 name = "cores"

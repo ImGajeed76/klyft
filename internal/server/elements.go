@@ -1,6 +1,10 @@
 package server
 
 import (
+	"math"
+	"regexp"
+	"strconv"
+
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/run"
@@ -212,7 +216,19 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 			}
 		}
 
-		if rule.Check.IsZero() || view.Value == "" {
+		if view.Value == "" {
+			continue
+		}
+
+		// Length, bounds, step and pattern are checked here, not just rendered:
+		// a browser check is a convenience, and anything can post this form.
+		if i == 0 && !constraintsHold(view) {
+			view.Invalid = true
+			view.Message = s.text(rule.Message, scope)
+			return
+		}
+
+		if rule.Check.IsZero() {
 			continue
 		}
 		ok, err := s.exprCache().EvalBool(string(rule.Check), scope)
@@ -226,6 +242,103 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 			return
 		}
 	}
+}
+
+// constraintsHold checks a value against the constraints already resolved onto
+// the view.
+//
+// Mirrors HTML: runes for length, numeric bounds, a step counted from min, and
+// a pattern matched against the whole value.
+func constraintsHold(v *web.ElementView) bool {
+	value := v.Value
+
+	if n, ok := atoiOK(v.MinLength); ok && len([]rune(value)) < n {
+		return false
+	}
+	if n, ok := atoiOK(v.MaxLength); ok && len([]rune(value)) > n {
+		return false
+	}
+
+	if num, err := strconv.ParseFloat(value, 64); err == nil {
+		if bound, ok := atofOK(v.Min); ok && num < bound {
+			return false
+		}
+		if bound, ok := atofOK(v.Max); ok && num > bound {
+			return false
+		}
+		if !stepHolds(v, num) {
+			return false
+		}
+	}
+
+	return patternHolds(v.Pattern, value)
+}
+
+// stepHolds checks a number lands on the step grid.
+//
+// Counted from min where there is one, exactly as HTML does, so step = 2 with
+// min = 1 admits 1, 3, 5 rather than the even numbers.
+//
+// The tolerance is what makes this usable on a float: 0.1 + 0.2 is not 0.3 in
+// binary, and a form that rejects a value the browser's own spinner produced is
+// worse than one that lets a hair's breadth through.
+func stepHolds(v *web.ElementView, num float64) bool {
+	step, ok := atofOK(v.Step)
+	if !ok || step <= 0 {
+		return true
+	}
+	base, ok := atofOK(v.Min)
+	if !ok {
+		base = 0
+	}
+
+	offset := math.Abs(math.Mod(num-base, step))
+	return offset < 1e-9 || math.Abs(offset-step) < 1e-9
+}
+
+// patternHolds applies an HTML pattern.
+//
+// One of the few places a regular expression is right, and it is not klyft's:
+// the pattern comes from the config author, who wrote it expecting HTML's
+// semantics. Anchoring both ends is what makes it match the whole value the way
+// a browser does; without that "my test run" would pass by matching "my".
+//
+// An unparseable pattern passes rather than failing everything, because a
+// config mistake should not silently reject every value a person types.
+// Nothing checks the pattern at load time yet, so a bad one is invisible.
+func patternHolds(pattern, value string) bool {
+	if pattern == "" {
+		return true
+	}
+	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	if err != nil {
+		return true
+	}
+	return re.MatchString(value)
+}
+
+func atoiOK(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil
+}
+
+// atoiOr parses a non-negative int, falling back when there is not one.
+func atoiOr(s string, fallback int) int {
+	if n, ok := atoiOK(s); ok && n >= 0 {
+		return n
+	}
+	return fallback
+}
+
+func atofOK(s string) (float64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, err == nil
 }
 
 // applyConstraint renders one constraint into its HTML attribute.

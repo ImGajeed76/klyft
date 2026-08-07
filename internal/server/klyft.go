@@ -62,7 +62,10 @@ func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
 	if err := r.ParseForm(); err != nil {
 		return values, 0, 0
 	}
-	for name, posted := range r.Form {
+	// The posted body only. r.Form merges the query into it, and a klyft opened
+	// from a row button carries its prefill there under bare names, which match
+	// no control and would ride along as hidden inputs on every page of the flow.
+	for name, posted := range r.PostForm {
 		if name == stepField || len(posted) == 0 {
 			continue
 		}

@@ -147,15 +147,21 @@ type ThemeConfig struct {
 // Decided on the address rather than on the spelling: "::1" and "localhost" are
 // loopback too, and comparing against DefaultBind would call them wide.
 func (g *Global) BindsBeyondLoopback() bool {
-	bind := g.BindOrDefault()
-	// EqualFold: a host name is case insensitive, so "Localhost" binds loopback
-	// just the same. Missing that reports a wide bind, and the rebinding guard
-	// that keys off this turns itself off without saying anything.
-	if strings.EqualFold(bind, "localhost") {
-		return false
+	return !IsLoopbackHost(g.BindOrDefault())
+}
+
+// IsLoopbackHost reports whether a host name or address is this machine.
+//
+// One definition, because the rebinding guard asks the same question of an
+// inbound Host header that this asks of the configured bind, and two spellings
+// of it drift: EqualFold matters here, since "Localhost" binds loopback just as
+// well and missing that turns the guard off without saying anything.
+func IsLoopbackHost(name string) bool {
+	if strings.EqualFold(name, "localhost") {
+		return true
 	}
-	ip := net.ParseIP(strings.Trim(bind, "[]"))
-	return ip == nil || !ip.IsLoopback()
+	ip := net.ParseIP(strings.Trim(name, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // BindOrDefault returns the address to listen on.

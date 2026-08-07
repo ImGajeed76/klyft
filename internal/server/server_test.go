@@ -2064,3 +2064,20 @@ func TestTheSidebarOffersToForgetAStoredCredential(t *testing.T) {
 		t.Error("an env-credential instance offers to forget something it never asked for")
 	}
 }
+
+// A klyft opened from a row button carries its prefill in the query string.
+// r.Form merges that into the posted body, so the bare name matched no control
+// and rode along as a hidden input on every page of the flow afterwards.
+func TestAPrefillIsNotCarriedTwice(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	body := get(t, s, "/klyfts/flow?target=web-01", unlocked()).Body.String()
+
+	if !strings.Contains(body, formField(0, "target")) {
+		t.Fatal("the prefill never reached the first step")
+	}
+	if strings.Contains(body, `name="target"`) {
+		t.Error("the prefill is also carried under its bare name, which nothing reads")
+	}
+}

@@ -168,11 +168,7 @@ func (s *Server) hostAllowed(host string) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		name = h
 	}
-	if name == "localhost" || name == "" {
-		return true
-	}
-	ip := net.ParseIP(strings.Trim(name, "[]"))
-	return ip != nil && ip.IsLoopback()
+	return name == "" || config.IsLoopbackHost(name)
 }
 
 // nonceKey carries the per-response script nonce from the header to the page

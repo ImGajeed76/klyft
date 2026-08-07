@@ -72,10 +72,10 @@ A request is reusable across all of them. The same file can serve a form, a view
 
 ## What a config looks like
 
-One `klyft.toml` for the instance, then a directory per kind. A file's name is its id: `requests/list-nodes.toml` is the request `list-nodes`.
+One `klyft.toml` for the instance, then a directory per kind. A file's name is its id: `requests/list-deployments.toml` is the request `list-deployments`.
 
 !!! note "Subdirectories group, they do not namespace"
-    You may nest as deeply as you like inside a kind's directory, but an id is the file's own name and nothing more. `requests/vm/clone.toml` and `requests/lxc/clone.toml` are both the request `clone`, so klyft refuses to load them together rather than picking one.
+    You may nest as deeply as you like inside a kind's directory, but an id is the file's own name and nothing more. `requests/deploy/start.toml` and `requests/rollback/start.toml` are both the request `start`, so klyft refuses to load them together rather than picking one.
 
 - klyft.toml # the instance: api, credentials, sidebar, theme
 - requests

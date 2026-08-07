@@ -165,9 +165,9 @@ Common fields, whatever the type:
 === "A list of scalars"
     ```toml
     [[element]]
-    name = "project"
+    name = "service"
     type = "select"
-    options = "{{ nodes }}"
+    options = "{{ ['web', 'api', 'worker'] }}"
     ```
 
     Each item is used as both value and label.

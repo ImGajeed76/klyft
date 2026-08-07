@@ -70,7 +70,7 @@ This is the part that surprises people, so here it is plainly.
 !!! danger "A matching name is not a connection"
     A form receives only what its step wired in `[step.input]`. It does **not** receive what an earlier step collected, even when the names match exactly. A request receives only its declared inputs. An unwired name is undefined, not inherited.
 
-```toml title="klyfts/deploy.toml" hl_lines="8 9"
+```toml title="klyfts/deploy.toml" hl_lines="9 10"
 [[step]]
 form = "pick-project"       # collects a value called `project`
 

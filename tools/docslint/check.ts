@@ -97,6 +97,24 @@ function check(file: string, src: string): Problem[] {
     if (node.type === "docoTab" && typeof node.label === "string" && node.label.endsWith("\\")) {
       found.push({ file, line: at(node), msg: `tab label ${JSON.stringify(node.label)} was truncated at an escaped quote` });
     }
+    // hl_lines counts the fence's content from 1. Nothing complains when it
+    // points past the end or at a blank line, so an edit that adds or removes
+    // a line leaves the bars silently pointing at the wrong thing.
+    if (node.type === "code" && typeof node.meta === "string") {
+      const spec = /hl_lines="([^"]*)"/.exec(node.meta);
+      if (spec) {
+        const lines = String(node.value ?? "").split("\n");
+        for (const part of spec[1].trim().split(/\s+/)) {
+          const n = Number(part);
+          if (!Number.isInteger(n) || n < 1) continue;
+          if (n > lines.length) {
+            found.push({ file, line: at(node), msg: `hl_lines has ${n}, but the block has ${lines.length} lines` });
+          } else if (lines[n - 1].trim() === "") {
+            found.push({ file, line: at(node), msg: `hl_lines has ${n}, which is a blank line` });
+          }
+        }
+      }
+    }
     for (const kid of node.children ?? []) walk(kid);
   };
   for (const node of tree.children as any[]) walk(node);

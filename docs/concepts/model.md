@@ -39,11 +39,11 @@ A form, a klyft and a view are the same shape: an ordered sequence of blocks. In
 
 They execute strictly top to bottom, and **a block affects only what comes after it**.
 
-```toml title="forms/pick-environment.toml" hl_lines="4 11 16"
+```toml title="forms/pick-environment.toml" hl_lines="4 10 15"
 [[element]]
 name = "project"
 type = "select"
-options = "{{ nodes }}"
+options = "{{ ['atlas', 'beacon', 'corvus'] }}"
 
 [[request]]
 use = "list-environments"

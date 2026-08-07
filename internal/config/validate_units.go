@@ -196,7 +196,17 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	tone := v.expr(file, where+" tone", w.Tone)
 	v.checkScope(file, where+" tone", tone, scope)
 	v.checkTone(file, where, tone)
-	v.checkToneApplies(file, where, w.Type, w.Tone)
+	if !w.Tone.IsZero() && w.Type != WidgetBadge {
+		v.refuseUnusedField(file, where, "a tone", "badge")
+	}
+
+	// Compiled but not scope-checked: it reads a row, the same as a column's
+	// value. Without this a syntax error in it is found by nobody, and every
+	// button in the table quietly loses the name of the row it acts on.
+	v.exprOnly(file, where+" row_name", w.RowName)
+	if !w.RowName.IsZero() && w.Type != WidgetTable {
+		v.refuseUnusedField(file, where, "a row_name", "table")
+	}
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
@@ -238,7 +248,9 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
 	v.checkTone(file, where, v.expr(file, where+" tone", c.Tone))
-	v.checkToneApplies(file, where, c.Type, c.Tone)
+	if !c.Tone.IsZero() && c.Type != WidgetBadge {
+		v.refuseUnusedField(file, where, "a tone", "badge")
+	}
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading
@@ -294,19 +306,16 @@ func (v *validator) checkTone(file, where string, t *eval.Template) {
 	})
 }
 
-// checkToneApplies refuses a tone on something that never draws one, the same
-// way a column on a non-table is refused: a line that does nothing is the
-// failure this design exists to prevent.
-func (v *validator) checkToneApplies(file, where string, kind WidgetType, tone Expr) {
-	if tone.IsZero() || kind == WidgetBadge {
-		return
-	}
+// refuseUnusedField refuses a field set on something that never reads it, the
+// same way a column on a non-table is refused: a line that does nothing is the
+// failure this whole design exists to prevent.
+func (v *validator) refuseUnusedField(file, where, field, needs string) {
 	v.diags.Add(Diagnostic{
 		Severity: SeverityError,
 		File:     file,
-		Summary:  where + " sets a tone but is not a badge",
-		Detail:   "Only a badge is drawn in a tone, so this line would do nothing.",
-		Hint:     "Set type = \"badge\", or drop the tone.",
+		Summary:  fmt.Sprintf("%s sets %s but is not a %s", where, field, needs),
+		Detail:   fmt.Sprintf("Only a %s reads %s, so this line would do nothing.", needs, field),
+		Hint:     fmt.Sprintf("Set type = %q, or drop it.", needs),
 	})
 }
 

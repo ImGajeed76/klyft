@@ -1395,3 +1395,39 @@ value = "Bearer {{ credential.api }}"
 	// One after the authority is not.
 	wantNoErrors(t, loadAndValidate(t, files("https://example.test/api/{{ 1 }}")))
 }
+
+// row_name reads a row, so it is compiled for syntax and not scope-checked, the
+// same as a column's value. Without that a broken one is found by nobody and
+// every button in the table quietly loses the name of the row it acts on, which
+// is the accessibility regression row_name exists to prevent.
+func TestRowNameIsCheckedAndOnlyAppliesToATable(t *testing.T) {
+	view := func(widget string) map[string]string {
+		return map[string]string{
+			"klyft.toml":   minimalGlobal,
+			"views/v.toml": "title = \"V\"\n\n" + widget,
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+row_name = "{{ service +++ }}"
+`)), "row_name")
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "stat"
+label = "S"
+value = "{{ 1 }}"
+row_name = "{{ service }}"
+`)), "is not a table")
+
+	// A row name reading the row is the ordinary case and must survive.
+	wantNoErrors(t, loadAndValidate(t, view(`
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+row_name = "{{ service }}"
+`)))
+}

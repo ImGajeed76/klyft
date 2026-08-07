@@ -130,7 +130,7 @@ The write. Submit entries are **not** part of the block order: they always run a
 | `input` | table | Wires that request's inputs from everything the klyft collected. |
 | `disabled` | expression | Skip this call when true. |
 
-Several submit entries make a chain. Each one's outputs join the scope for the ones after it, so a create can hand an id to a start:
+Several submit entries make a chain. Each one's outputs join the scope for the ones after it, so a later entry can read what an earlier one produced:
 
 ```toml
 [[submit]]
@@ -138,16 +138,20 @@ use = "deploy"
 
 [submit.input]
 project = "{{ project }}"
+environment = "{{ environment }}"
+service = "{{ service }}"
 version = "{{ version }}"
 
 [[submit]]
 use = "run-migrations"
+disabled = "{{ task == '' }}"   # (1)!
 
 [submit.input]
 project = "{{ project }}"
 environment = "{{ environment }}"
-after = "{{ task }}"        # an output of deploy
 ```
+
+1. `task` is an output of `deploy` above, so this reads something that did not exist when the klyft started. Every input a submit wires must be one the request declares; only the names on the right come from the growing scope.
 
 !!! warning "A failing step stops the chain"
     If a submit request does not succeed, the ones after it do not run, and the run panel shows them dropped rather than pending. klyft does not roll anything back, because it has no idea what undoing your API's operations would mean. Order submits so the least reversible one is last.

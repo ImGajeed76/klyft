@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"math"
 	"regexp"
 	"slices"
@@ -25,6 +26,7 @@ import (
 // It also returns the form's scope after every block, which is what [output]
 // is evaluated over.
 func (s *Server) buildElements(
+	ctx context.Context,
 	form *config.Form, values formValues, prefix string, scope eval.Scope, creds map[string]string,
 ) ([]web.ElementView, eval.Scope) {
 	if form == nil {
@@ -48,7 +50,7 @@ func (s *Server) buildElements(
 		switch ref.Kind {
 		case config.BlockRequest:
 			if ref.Index < len(form.Request) {
-				s.runFormRequest(exec, &form.Request[ref.Index], local)
+				s.runFormRequest(ctx, exec, &form.Request[ref.Index], local)
 			}
 
 		case config.BlockElement:
@@ -107,7 +109,9 @@ func elementValue(t config.ElementType, all []string, single string) any {
 
 // runFormRequest executes one request block inside a form, merging its outputs
 // into the scope the blocks below will see.
-func (s *Server) runFormRequest(exec *run.Executor, call *config.UseRef, local eval.Scope) {
+func (s *Server) runFormRequest(
+	ctx context.Context, exec *run.Executor, call *config.UseRef, local eval.Scope,
+) {
 	target, ok := s.conf().Request[call.Use]
 	// Only reads happen while a form is being drawn. A form is re-rendered on
 	// every keystroke, so anything with a side effect here would fire dozens of
@@ -116,7 +120,7 @@ func (s *Server) runFormRequest(exec *run.Executor, call *config.UseRef, local e
 		return
 	}
 
-	res := exec.Do(s.ctx(), target, call.Input, local)
+	res := exec.Do(ctx, target, call.Input, local)
 	switch res.Outcome {
 	case run.OutcomeOK:
 		// Nothing to say.

@@ -516,7 +516,7 @@ func (s *Server) walkKlyft(
 				return
 			}
 
-			elements, local := s.buildElements(st.form, values, fieldPrefix(index), wired, creds)
+			elements, local := s.buildElements(ctx, st.form, values, fieldPrefix(index), wired, creds)
 			// At or past the limit is the step being drawn. It overshoots when
 			// the step asked for turned out to be disabled.
 			if index >= limit {
@@ -545,7 +545,7 @@ func (s *Server) checkKlyft(
 		if ahead {
 			return
 		}
-		elements, local := s.drawStep(st, index, values, scope, creds)
+		elements, local := s.drawStep(ctx, st, index, values, scope, creds)
 
 		if bad.Step < 0 {
 			for i := range elements {
@@ -660,9 +660,10 @@ func (s *Server) answeredScope(
 }
 
 func (s *Server) drawStep(
+	ctx context.Context,
 	st klyftStep, index int, values formValues, scope eval.Scope, creds map[string]string,
 ) ([]web.ElementView, eval.Scope) {
-	return s.buildElements(st.form, values, fieldPrefix(index), s.stepScope(st, scope), creds)
+	return s.buildElements(ctx, st.form, values, fieldPrefix(index), s.stepScope(st, scope), creds)
 }
 
 // formOutputs evaluates what a form hands back to its klyft.
@@ -717,7 +718,7 @@ func (s *Server) reviewItems(
 			if ahead {
 				return
 			}
-			elements, local := s.drawStep(st, index, values, scope, creds)
+			elements, local := s.drawStep(ctx, st, index, values, scope, creds)
 
 			for i := range elements {
 				if e := &elements[i]; e.Collects && e.Name != "" {

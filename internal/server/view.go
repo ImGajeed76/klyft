@@ -129,9 +129,6 @@ func (s *Server) callDisabled(call *config.UseRef, scope eval.Scope) bool {
 	return off
 }
 
-// ctx bounds work that is not tied to an inbound request.
-func (s *Server) ctx() context.Context { return context.Background() }
-
 // buildWidgets evaluates each widget against the scope the chain produced.
 //
 // Evaluation happens here rather than in a template, so a config author's

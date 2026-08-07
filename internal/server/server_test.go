@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ImGajeed76/klyft/internal/web"
 )
@@ -1638,6 +1640,57 @@ target = "{{ target }}"
 	}
 	if !strings.Contains(w.Body.String(), "small/locked/eu-west") {
 		t.Error("a form's own answers to its inputs never arrived")
+	}
+}
+
+// A form is re-rendered on every keystroke, and each render runs the form's
+// request blocks. Those calls ran on a background context, so a visitor who
+// typed another character, or closed the tab, left the previous call running to
+// its full send timeout with nobody waiting for the answer.
+func TestAFormRequestIsAbandonedWhenTheVisitorGoesAway(t *testing.T) {
+	reached := make(chan struct{})
+	cancelled := make(chan bool, 1)
+
+	up := &upstream{}
+	up.Server = httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(reached)
+		select {
+		case <-r.Context().Done():
+			cancelled <- true
+		case <-time.After(5 * time.Second):
+			cancelled <- false
+		}
+	}))
+	t.Cleanup(up.Close)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[request]]
+use = "read"
+
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+
+[output]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/klyfts/flow", nil)
+	r.Host = localHost
+	r.AddCookie(unlocked())
+
+	go func() {
+		<-reached
+		cancel()
+	}()
+	s.ServeHTTP(httptest.NewRecorder(), r)
+
+	if !<-cancelled {
+		t.Error("the upstream call outlived the visitor who asked for it")
 	}
 }
 

@@ -2066,8 +2066,7 @@ func TestAPrefillIsNotCarriedTwice(t *testing.T) {
 	}
 }
 
-// An unset env var with no default is empty here, as it is in a request, so
-// `{{ x == ” }}` means the same in both.
+// An unset env var with no default is empty here, as it is in a request.
 func TestAFormResolvesAnUnsetEnvLikeARequestDoes(t *testing.T) {
 	up := newUpstream(t)
 
@@ -2093,9 +2092,7 @@ target = "{{ target }}"
 	}
 }
 
-// htmx gets the interval in milliseconds, because a whole number of seconds
-// drops the remainder: a refresh under a second became a poll with no wait at
-// all, and any fraction above one polled faster than it asked.
+// A fractional interval, which is where truncating to whole seconds went wrong.
 func TestARefreshKeepsTheIntervalItAsksFor(t *testing.T) {
 	for every, want := range map[string]string{
 		"999ms":  `every 999ms`,

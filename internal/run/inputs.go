@@ -8,9 +8,6 @@ import (
 	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
-// Resolving what a request runs with: its declared inputs, in the order of
-// authority a call site cannot override.
-
 // resolveInputs works out the values a request runs with. See resolveInput for
 // the order of authority; a caller cannot override a value the request pinned,
 // which is the point of pinning it.

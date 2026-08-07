@@ -36,17 +36,13 @@ func (t ElementType) IsValid() bool { return slices.Contains(ElementTypes, t) }
 // A label displays and collects nothing.
 func (t ElementType) CollectsValue() bool { return t != ElementLabel }
 
-// NamesAValue reports whether this element puts something in scope. A control
-// with no name collects nothing anything else can read.
+// NamesAValue reports whether this element puts something in scope.
 func (e *Element) NamesAValue() bool { return e.Name != "" && e.Type.CollectsValue() }
 
 // CompileHTMLPattern compiles a `pattern` the way a browser applies one.
 //
 // Anchored at both ends, so it matches the whole value rather than any part of
-// it: without that, "my test run" passes a pattern meant to admit "my". One
-// definition, because load compiles a literal pattern to refuse a bad one and
-// the server compiles the rendered pattern to apply it, and a wrapping that
-// differed would let one through the check and fail at the other.
+// it: without that, "my test run" passes a pattern meant to admit "my".
 func CompileHTMLPattern(src string) (*regexp.Regexp, error) {
 	return regexp.Compile("^(?:" + src + ")$")
 }

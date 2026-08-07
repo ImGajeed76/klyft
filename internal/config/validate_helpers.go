@@ -150,11 +150,9 @@ func (v *validator) checkWiredNames(
 	}
 }
 
-// checkIcon warns about a name klyft does not have.
-//
-// A warning, not an error: an unknown icon still renders a fallback and the
-// thing works. But silently drawing a box when someone wrote "servers" instead
-// of "server" is the kind of thing nobody thinks to look for.
+// checkIcon warns rather than errors: an unknown icon still renders a fallback,
+// but silently drawing a box for "servers" instead of "server" is the kind of
+// thing nobody thinks to look for.
 func (v *validator) checkIcon(file, where, name string) {
 	if name == "" || icons.Has(name) {
 		return

@@ -193,8 +193,6 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 		v.diags.Add(notAButton(file, where))
 	}
 
-	// A column reads the current row rather than the view's scope, so row
-	// fields and the row builtins are what is available inside one.
 	for i := range w.Column {
 		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i], scope)
 	}
@@ -205,11 +203,10 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 
 // checkColumn validates one table column.
 //
-// Names are deliberately not checked here, which is why no scope is passed.
-// Column expressions read the fields of a row, and klyft cannot know what
-// fields a row has without running the request that produced it. That is also
-// what keeps a request like reboot-guest usable from a form and a table row
-// alike. Syntax is still checked.
+// Only visible is scope-checked. Value and disabled read the fields of a row,
+// and klyft cannot know what a row has without running the request that
+// produced it, which is also what keeps a request like reboot-guest usable from
+// a form and a table row alike.
 func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 	if c.Type != "" && !c.Type.IsValid() {
 		v.diags.Add(Diagnostic{

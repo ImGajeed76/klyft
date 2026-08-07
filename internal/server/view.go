@@ -34,9 +34,9 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	if d := view.Refresh.Duration(); d > 0 {
 		page.Refresh = view.Refresh.String()
 		// Milliseconds rather than the config's own spelling, because htmx parses
-		// its own duration syntax and "1m30s" is not one of its. Not seconds: a
-		// whole number of them drops the remainder, so "1500ms" polled twice as
-		// often as it asked and anything under a second polled with no wait at all.
+		// its own duration syntax and "1m30s" is not one of its. Not whole
+		// seconds, which drop the remainder and round anything under a second
+		// down to no wait at all.
 		page.RefreshEvery = strconv.FormatInt(d.Milliseconds(), 10)
 		page.RefreshURL = "/views/" + id
 	}

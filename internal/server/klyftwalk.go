@@ -9,9 +9,6 @@ import (
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
-// Walking a klyft: which steps exist, which of them is drawn, and how the walk
-// reaches it.
-
 // isLastStep reports whether the flow ends here, and so whether this step
 // carries Run instead of Next.
 //

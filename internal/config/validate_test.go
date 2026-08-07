@@ -1138,8 +1138,7 @@ func TestAButtonMustNameSomethingToDo(t *testing.T) {
 	}
 }
 
-// A pattern klyft cannot compile matches everything at run time, which is the
-// right run-time answer and an invisible mistake. Load is where it shows.
+// A literal one, which is the only kind load can compile.
 func TestAPatternThatWillNotCompileIsRefused(t *testing.T) {
 	wantError(t, loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,
@@ -1184,8 +1183,7 @@ func TestAWidgetButtonMayNotReadARow(t *testing.T) {
 	wantNoErrors(t, loadAndValidate(t, view(`confirm = "Really delete this?"`)))
 }
 
-// A column's expressions cannot be scope-checked, because they read a row klyft
-// has not fetched. The names they are wired to are still knowable, and a
+// The names a column wires are knowable even though the values are not, and a
 // misspelled one means the input is never supplied.
 func TestAColumnButtonsWiredNamesAreChecked(t *testing.T) {
 	wantError(t, loadAndValidate(t, map[string]string{
@@ -1211,6 +1209,6 @@ func TestAColumnsVisibleMayNotReadARow(t *testing.T) {
 	}
 
 	wantError(t, loadAndValidate(t, view("{{ row.name != '' }}")), `reads "row"`)
-	// A column's value still reads the row, since that one is answered per row.
+	// A column's value reads the row: that one is answered per row.
 	wantNoErrors(t, loadAndValidate(t, view("{{ true }}")))
 }

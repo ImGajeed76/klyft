@@ -18,8 +18,7 @@ const (
 	DefaultTimeout = 30 * time.Second
 	// DefaultPollInterval is the wait between poll attempts.
 	DefaultPollInterval = 2 * time.Second
-	// MinPollInterval is the shortest wait klyft will honour, for an interval
-	// written finer than it.
+	// MinPollInterval is the shortest wait klyft will honour.
 	MinPollInterval = time.Millisecond
 	// DefaultPollTimeout bounds how long klyft waits for an operation.
 	DefaultPollTimeout = 5 * time.Minute
@@ -266,11 +265,8 @@ func (e *Executor) settle(
 ) (resolved, local eval.Scope, stop *Result) {
 	resolved, err := inputs()
 	if err != nil {
-		// Asked against nothing, deliberately. `disabled` reads the request's own
-		// inputs and those are what just failed, so the only condition that can
-		// still be answered is one reading none of them. Handing it the caller's
-		// scope instead would answer from names that are not this request's, and
-		// report a real failure as a deliberate skip.
+		// `disabled` reads the request's own inputs, and those are what just
+		// failed. Only a condition reading none of them can still be answered.
 		if off, offErr := e.cache.EvalBool(string(r.Disabled), eval.Scope{}); offErr == nil && off {
 			return nil, nil, e.skip(res, start, "disabled")
 		}

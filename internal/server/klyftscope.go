@@ -68,9 +68,8 @@ func (s *Server) resolveStepInput(
 			return v
 		}
 		if decl.Required {
-			// A request refuses to run on this. A form has nowhere to refuse to,
-			// so it says so and draws the control empty, which is what a missing
-			// value looks like anyway.
+			// A request refuses to run on this; a form has nowhere to refuse to,
+			// so it says so and draws the control empty.
 			s.log.Warn("step input", "input", name,
 				"error", "required, and "+decl.Env+" is not set")
 		}

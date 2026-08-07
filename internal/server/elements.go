@@ -379,8 +379,7 @@ func stepHolds(v *web.ElementView, num float64) bool {
 //
 // One of the few places a regular expression is right, and it is not klyft's:
 // the pattern comes from the config author, who wrote it expecting HTML's
-// semantics. Anchoring both ends is what makes it match the whole value the way
-// a browser does; without that "my test run" would pass by matching "my".
+// semantics.
 //
 // An unparseable one passes and is logged: rejecting every value a person types
 // is worse, and load already refuses a literal bad pattern, so reaching here

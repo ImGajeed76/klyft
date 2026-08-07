@@ -1161,10 +1161,7 @@ path = "/thing"
 	}
 }
 
-// When the inputs fail, `disabled` can only be answered if it reads none of
-// them: they are what failed. Answering it from the caller's scope reports a
-// real failure as a deliberate skip, and a submit chain then carries on to the
-// next write.
+// A caller with its own `off = true` must not turn a failed input into a skip.
 func TestADisabledFallbackDoesNotReadTheCallersScope(t *testing.T) {
 	req := `
 disabled = "{{ off }}"
@@ -1191,9 +1188,7 @@ path = "/first"
 	}
 }
 
-// A request's outputs are scope-checked at load against its inputs and its
-// response, and read both when it runs directly. Used as a poll target it saw
-// the response alone, so the same file meant two different things.
+// The same request, reached as a poll target rather than run directly.
 func TestAPollTargetsOutputsReadItsOwnInputs(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"status": "stopped"}))
 

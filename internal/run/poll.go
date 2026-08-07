@@ -127,8 +127,7 @@ func backoffFor(interval time.Duration, fails int) time.Duration {
 //
 // Its outputs are evaluated over its own resolved inputs as well as the
 // response, which is what they are scope-checked against at load and what they
-// see when the same request is run directly. Handing them the response alone
-// made an output reading an input read nothing here and something there.
+// see when the same request is run directly.
 func pollValue(
 	target *config.Request, inputs eval.Scope, body []byte, status int, cache *eval.Cache,
 ) map[string]any {

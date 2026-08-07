@@ -8,10 +8,6 @@ import (
 	"github.com/ImGajeed76/klyft/internal/config"
 )
 
-// Turning a config's word into a class. In Go rather than in a template, so the
-// mapping is one testable thing and a template cannot render an unstyled
-// element by misspelling a branch.
-
 // Badge classes, matching the component layer in app.src.css.
 const (
 	BadgeGood = "k-badge-good"
@@ -72,8 +68,7 @@ func BadgeClassFor(value string) string {
 	}
 }
 
-// normalizeStatus lowercases and drops whitespace, so "Running" and " RUNNING "
-// match. Every space goes rather than only the surrounding ones, because a
+// normalizeStatus drops every space rather than only the surrounding ones: a
 // status word never contains a meaningful one.
 func normalizeStatus(v string) string {
 	return strings.Map(func(r rune) rune {

@@ -10,9 +10,6 @@ import (
 	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
-// Attaching a credential to a built request: which ones go, what is actually
-// sent, and where it is put.
-
 // attachCredentials puts configured credentials onto the request.
 //
 // The default rule is the security-relevant one: credentials attach only to

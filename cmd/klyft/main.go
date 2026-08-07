@@ -275,9 +275,8 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {
 		for range hup {
-			if err := srv.Reload(); err != nil {
-				continue
-			}
+			//nolint:errcheck,gosec // Reload logs both failure paths and keeps the running config
+			srv.Reload()
 		}
 	}()
 

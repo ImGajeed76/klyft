@@ -36,9 +36,7 @@ func (s *Server) buildElements(
 	// Only what the step wired: a value another step posted must not stand in
 	// for it.
 	local := make(eval.Scope, len(scope)+len(form.Element))
-	for name, v := range scope {
-		local[name] = v
-	}
+	maps.Copy(local, scope)
 
 	// The visitor's credentials, not none: a form's requests go to the same
 	// upstream as everything else, and without them every option list is

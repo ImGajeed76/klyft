@@ -51,6 +51,25 @@ func (b *Builder) resolveInputs(
 	return local, nil
 }
 
+// withInputs lays a request's resolved inputs over a scope, leaving the
+// credential behind.
+//
+// A credential is addressable while a request is being built and nowhere after,
+// so this is the boundary: everything downstream of it, a success condition, an
+// output, a meta pair, a poll condition, reads the request's own values and no
+// token. One function, because a security rule with two encodings is a rule
+// that holds in one of them.
+func withInputs(base, resolved eval.Scope) eval.Scope {
+	out := cloneScope(base)
+	for name, v := range resolved {
+		if name == config.BuiltinCredential {
+			continue
+		}
+		out[name] = v
+	}
+	return out
+}
+
 // resolveInput finds one declared input's value, in order of authority.
 //
 // A fixed value beats the call site's wiring, which beats a value the caller

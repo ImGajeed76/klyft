@@ -134,8 +134,7 @@ func pollValue(
 	resp := responseValue(body, status)
 
 	out := map[string]any{config.BuiltinResponse: resp, fieldStatus: status}
-	inner := cloneScope(inputs)
-	delete(inner, config.BuiltinCredential)
+	inner := withInputs(nil, inputs)
 	inner[config.BuiltinResponse] = resp
 	for _, name := range sortedKeys(target.Output) {
 		expr := target.Output[name]

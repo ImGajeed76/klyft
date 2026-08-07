@@ -297,13 +297,7 @@ func (e *Executor) settle(
 	// says what it reads; its success condition, its outputs and its poll block
 	// are all part of it, so they see those names rather than having to hope the
 	// caller spelled them the same way.
-	local = cloneScope(scope)
-	for name, v := range resolved {
-		if name == config.BuiltinCredential {
-			continue
-		}
-		local[name] = v
-	}
+	local = withInputs(scope, resolved)
 
 	off, err := e.cache.EvalBool(string(r.Disabled), local)
 	if err != nil {

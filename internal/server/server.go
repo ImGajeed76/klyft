@@ -242,15 +242,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, entry := range s.conf().Global.Sidebar {
-		switch {
-		case entry.Divider:
-			continue
-		case entry.View != "":
-			http.Redirect(w, r, "/views/"+entry.View, http.StatusSeeOther)
-			return
-		case entry.Klyft != "":
-			http.Redirect(w, r, "/klyfts/"+entry.Klyft, http.StatusSeeOther)
+	for i := range s.conf().Global.Sidebar {
+		if href := entryHref(&s.conf().Global.Sidebar[i]); href != "" {
+			http.Redirect(w, r, href, http.StatusSeeOther)
 			return
 		}
 	}
@@ -271,15 +265,13 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 			continue
 		}
 
-		entry := web.NavEntry{Name: e.Name, Icon: e.Icon}
+		entry := web.NavEntry{Name: e.Name, Icon: e.Icon, Href: entryHref(e)}
 		switch {
 		case e.View != "":
-			entry.Href = "/views/" + e.View
 			if v, ok := s.conf().View[e.View]; ok {
 				fillEntry(&entry, viewTitle(v), v.Icon)
 			}
 		case e.Klyft != "":
-			entry.Href = "/klyfts/" + e.Klyft
 			if k, ok := s.conf().Klyft[e.Klyft]; ok {
 				fillEntry(&entry, klyftTitle(k), k.Icon)
 			}
@@ -288,6 +280,23 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 		out = append(out, entry)
 	}
 	return out
+}
+
+// entryHref is where a sidebar entry goes, or empty when it goes nowhere.
+//
+// One mapping, because the index redirects to the first entry that leads
+// somewhere and the sidebar draws every one of them, and a third destination
+// added to only one of those is a link the other never learns about.
+func entryHref(e *config.SidebarEntry) string {
+	switch {
+	case e.Divider:
+		return ""
+	case e.View != "":
+		return "/views/" + e.View
+	case e.Klyft != "":
+		return "/klyfts/" + e.Klyft
+	}
+	return ""
 }
 
 // fillEntry lets a view or klyft name and illustrate its own sidebar row.

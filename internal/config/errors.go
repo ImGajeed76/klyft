@@ -94,12 +94,9 @@ func (ds *Diagnostics) Warnf(file string, line int, format string, args ...any) 
 
 // HasErrors reports whether anything collected would stop the config loading.
 func (ds Diagnostics) HasErrors() bool {
-	for _, d := range ds {
-		if d.Severity == SeverityError {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ds, func(d Diagnostic) bool {
+		return d.Severity == SeverityError
+	})
 }
 
 // Counts returns how many errors and warnings were collected.

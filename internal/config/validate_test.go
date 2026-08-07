@@ -909,3 +909,100 @@ source = "{{ [] }}"
 	})
 	wantError(t, ds, "in expression")
 }
+
+// A lone expression as the path is the escape hatch for following a link an
+// upstream handed back, so it is not escaped and may resolve anywhere. That is
+// fine while the base URL rule withholds the token. Naming credentials opts out
+// of that rule, and the two together would let a response choose where the
+// token goes.
+func TestALoneExpressionPathCannotCarryNamedCredentials(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "token"
+env = "T"
+attach = "header"
+header = "Authorization"
+value = "{{ credential.token }}"
+`,
+		"requests/follow.toml": `
+[input]
+next = { required = true }
+
+[send]
+path = "{{ next }}"
+credential = ["token"]
+`,
+	})
+	wantError(t, ds, "chooses its host with an expression")
+}
+
+// And without a credential list the same path loads, because the base URL rule
+// then withholds the token by itself. Following a next link is the whole point.
+func TestALoneExpressionPathIsFineWithoutNamedCredentials(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/follow.toml": `
+[input]
+next = { required = true }
+
+[send]
+path = "{{ next }}"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("following a next link must stay possible:\n%s", ds.Error())
+	}
+}
+
+// A widget's empty text is evaluated when the widget draws, so it has to be
+// checked like anything else that is. Unchecked, a name nothing declares reads
+// as an empty widget with no way to tell that from a widget with no data.
+func TestAWidgetEmptyIsScopeChecked(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "stat"
+label = "Items"
+value = "1"
+empty = "{{ nothing_declares_this }}"
+`,
+	})
+	wantError(t, ds, "not in scope")
+}
+
+// A label is printed as written, on a widget and a column as much as on an
+// element. Only an element said so, so the same mistake was a load error in one
+// place and braces on the page in another.
+func TestAWidgetLabelCannotHoldAnExpression(t *testing.T) {
+	for name, view := range map[string]string{
+		"widget": `
+title = "V"
+
+[[widget]]
+type = "stat"
+label = "{{ name }}"
+value = "1"
+`,
+		"column": `
+title = "V"
+
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+
+  [[widget.column]]
+  label = "{{ name }}"
+  value = "{{ row.id }}"
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantError(t, loadAndValidate(t, map[string]string{
+				"klyft.toml": minimalGlobal, "views/v.toml": view,
+			}), "cannot evaluate")
+		})
+	}
+}

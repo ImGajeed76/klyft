@@ -236,7 +236,7 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 		v.checkScope(file, where+" help", t, scope)
 	}
 	v.checkPlainText(file, where, map[string]string{
-		"label":       e.Label,
+		fieldLabel:    e.Label,
 		"placeholder": e.Placeholder,
 	})
 	if t := v.exprOf(file, where+" default", e.Default); t != nil {
@@ -287,6 +287,10 @@ func (v *validator) checkStepWiresEverything(file, where string, form *Form, s *
 		})
 	}
 }
+
+// fieldLabel names the field in a diagnostic. Not ElementLabel, which is an
+// element's type and happens to spell the same word.
+const fieldLabel = "label"
 
 // checkPlainText rejects an expression written into a field that never
 // evaluates one.
@@ -547,6 +551,10 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
+	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
+		v.checkScope(file, where+" empty", t, scope)
+	}
+	v.checkPlainText(file, where, map[string]string{fieldLabel: w.Label})
 
 	if w.Type == WidgetTable && w.Source.IsZero() {
 		v.diags.Errorf(file, 0, "%s is a table but has no source to iterate", where)
@@ -585,6 +593,7 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" visible", c.Visible)
 	v.exprOnly(file, where+" disabled", c.Disabled)
+	v.checkPlainText(file, where, map[string]string{fieldLabel: c.Label})
 
 	if c.IsSet() {
 		v.checkActionTargets(file, where, c.Action)

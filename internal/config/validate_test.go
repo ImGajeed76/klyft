@@ -1281,6 +1281,11 @@ tone = ` + tone + `
 	for _, ok := range []string{`"good"`, `"{{ 'warn' }}"`, `"bad"`, `"neutral"`, `"{{ '' }}"`} {
 		wantNoErrors(t, loadAndValidate(t, view(ok)))
 	}
+	// now() reads no name, so a check built on the dependency list alone would
+	// have evaluated this at load and refused it whenever the clock happened to
+	// land on the wrong branch. Only a tone written out in the file is judged.
+	wantNoErrors(t, loadAndValidate(t, view(`"{{ now().Second() > 30 ? 'good' : 'nonsense' }}"`)))
+
 	// A column's tone reads the row, so only running it could say what it
 	// becomes. It must survive even when one branch is a word klyft cannot draw.
 	wantNoErrors(t, loadAndValidate(t, map[string]string{

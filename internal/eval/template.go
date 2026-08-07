@@ -72,6 +72,23 @@ func (t *Template) ConstantText() string {
 	return b.String()
 }
 
+// LiteralString returns the value when a template is written out in the file
+// rather than computed: plain text, or a single string literal.
+//
+// The point is judging a value at load without evaluating it. An empty
+// dependency list is not enough for that: now() reads no name and still
+// answers differently every time it is called, so a check built on Deps alone
+// would decide from the clock.
+func (t *Template) LiteralString() (string, bool) {
+	if t.IsConstant() {
+		return t.ConstantText(), true
+	}
+	if len(t.parts) == 1 && t.parts[0].program != nil && t.parts[0].program.isLiteral {
+		return t.parts[0].program.literal, true
+	}
+	return "", false
+}
+
 // Deps returns the names this template reads, sorted and deduplicated.
 //
 // Every scope check decides from this list, so a name it misses is a name

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
 // fieldLabel names the field in a diagnostic. Not ElementLabel, which is an
@@ -268,20 +266,21 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 
 // checkTone refuses a tone that can never draw a colour.
 //
-// Only one that reads nothing is judged: that one answers the same on every
-// row and every render, so a word klyft does not draw is a mistake rather than
-// a value some row might supply. A tone built from data is left alone, since
-// what it comes out as is not knowable here.
+// Only a tone written out in the file is judged, never one that is computed.
+// An empty dependency list would not be enough: now() reads no name and still
+// answers differently every time, so a check built on that would decide from
+// the clock. A tone built from a row is left alone, since what it comes out as
+// is not knowable here.
 func (v *validator) checkTone(file, where string, e Expr) {
 	if e.IsZero() {
 		return
 	}
 	t := v.expr(file, where+" tone", e)
-	if t == nil || len(t.Deps()) > 0 {
+	if t == nil {
 		return
 	}
-	got, err := t.EvalString(eval.Scope{})
-	if err != nil || IsTone(got) {
+	got, ok := t.LiteralString()
+	if !ok || IsTone(got) {
 		return
 	}
 	v.diags.Add(Diagnostic{

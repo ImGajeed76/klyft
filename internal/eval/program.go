@@ -19,6 +19,11 @@ type program struct {
 	src      string
 	compiled *vm.Program
 	deps     []string
+
+	// literal holds the value when the whole expression is one string written
+	// out in the file, so a caller can judge it without evaluating anything.
+	literal   string
+	isLiteral bool
 }
 
 // compileProgram compiles an expression and works out what it depends on.
@@ -46,11 +51,15 @@ func compileProgram(src string) (*program, error) {
 		return nil, fmt.Errorf("in expression %q: %w", src, err)
 	}
 
-	return &program{
+	prog := &program{
 		src:      src,
 		compiled: compiled,
 		deps:     identifiers(tree.Node),
-	}, nil
+	}
+	if lit, ok := tree.Node.(*ast.StringNode); ok {
+		prog.literal, prog.isLiteral = lit.Value, true
+	}
+	return prog, nil
 }
 
 // identifiers collects the free variable names an expression reads.

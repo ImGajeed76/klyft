@@ -31,14 +31,15 @@ docolin:
 !!! info "In one line"
     `klyft` serves, `klyft verify` checks a config without running it, and `klyft apply` reloads a running instance only if the new config is valid.
 
-```text
-klyft, klyft serve    run the server
-klyft verify          check the config and report problems
-klyft apply           check, then reload the running server
-klyft install         install the systemd service
-klyft debug           run on its own port, refusing writes
-klyft version         print the version
-```
+!!! output "klyft help"
+    ```text
+    klyft, klyft serve    run the server
+    klyft verify          check the config and report problems
+    klyft apply           check, then reload the running server
+    klyft install         install the systemd service
+    klyft debug           run on its own port, refusing writes
+    klyft version         print the version
+    ```
 
 Every command except `version` takes `-config <dir>`, defaulting to `/etc/klyft`. `klyft help` prints the same summary as above.
 
@@ -146,7 +147,7 @@ Installs the systemd service. Every step is idempotent, so running it twice is s
 | `-dry-run` | Print the plan and stop. |
 
 ```bash
-sudo klyft install --dry-run
+sudo klyft install -dry-run
 ```
 
 !!! warning "It needs root"

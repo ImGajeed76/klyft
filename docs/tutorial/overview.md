@@ -8,7 +8,7 @@ authors:
 
 docolin:
   schema_version: 1
-  kind: tools/klyft/tutorial/first-klyft
+  kind: tools/klyft/tutorial/overview
   type: tutorial
 
   applies_to:

@@ -1,6 +1,7 @@
-# The default sidebar for everything under docs/. A category with its own
-# doco_sitemap.yaml overrides this one for its subtree; the top-level order
-# stays identical across all of them so the nav never reorders under a reader.
+# A fallback nobody currently resolves to: docolin walks up from a doco's own
+# folder, and all four categories have their own sitemap while no doco sits at
+# this level. Kept so a page added here would still get a sidebar, and kept
+# identical to the others so the nav never reorders under a reader.
 sitemap:
   - title: Tutorial
     url: ./tutorial/overview.md

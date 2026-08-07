@@ -61,8 +61,6 @@ func (v *validator) checkKlyft(k *Klyft) {
 }
 
 // checkKlyftRequest validates a request block between a klyft's steps.
-//
-// The block runs while a step is drawn, and a step is drawn again on every
 func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
 	v.checkUseRef(k.File, "request", ref, scope)
 

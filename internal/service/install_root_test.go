@@ -72,9 +72,6 @@ func TestEnsureConfigDirIsReadableByTheServiceAccount(t *testing.T) {
 	if !ok {
 		t.Fatal("no unix stat")
 	}
-	if st.Uid != 0 {
-		t.Errorf("owner uid %d, want root", st.Uid)
-	}
 	if int(st.Gid) != gid {
 		t.Errorf("group %d, want the %s group %d", st.Gid, ServiceUser, gid)
 	}

@@ -322,7 +322,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		// this, and a second ceiling overrode a config asking to wait longer.
 		ctx := context.Background()
 
-		exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+		exec := s.executorFor(creds)
 		exec.Describe = func(title string, details []run.Detail) {
 			s.runs.Describe(id, title, details)
 		}

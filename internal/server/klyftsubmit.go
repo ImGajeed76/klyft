@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -253,9 +254,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 			res.Message = call.Use + ": " + res.Message
 			break
 		}
-		for name, v := range res.Outputs {
-			scope[name] = v
-		}
+		maps.Copy(scope, res.Outputs)
 	}
 
 	s.runs.DropPending(runID)

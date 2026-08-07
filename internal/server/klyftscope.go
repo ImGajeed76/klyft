@@ -69,6 +69,13 @@ func (s *Server) resolveStepInput(
 		if v, ok := os.LookupEnv(decl.Env); ok {
 			return v
 		}
+		if decl.Required {
+			// A request refuses to run on this. A form has nowhere to refuse to,
+			// so it says so and draws the control empty, which is what a missing
+			// value looks like anyway.
+			s.log.Warn("step input", "input", name,
+				"error", "required, and "+decl.Env+" is not set")
+		}
 		if decl.Default.IsZero() {
 			// Empty rather than unset, so a form and a request answer an unset
 			// variable the same way and `{{ x == '' }}` means the same in both.

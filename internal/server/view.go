@@ -274,9 +274,7 @@ func (s *Server) buildCells(
 	w *config.Widget, item any, index int, parent eval.Scope, shown []bool,
 ) []web.CellView {
 	rowScope := make(eval.Scope, len(parent)+8)
-	for k, v := range parent {
-		rowScope[k] = v
-	}
+	maps.Copy(rowScope, parent)
 	rowScope[config.BuiltinRow] = item
 	rowScope[config.BuiltinIndex] = index
 
@@ -287,9 +285,7 @@ func (s *Server) buildCells(
 	// fields; it is still reachable as `row`.
 	fields, isObject := item.(map[string]any)
 	if isObject {
-		for k, v := range fields {
-			rowScope[k] = v
-		}
+		maps.Copy(rowScope, fields)
 	}
 
 	cells := make([]web.CellView, 0, len(w.Column))

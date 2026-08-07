@@ -32,12 +32,10 @@ func (s *Server) stepScope(step klyftStep, outer eval.Scope) eval.Scope {
 	}
 
 	scope := make(eval.Scope, len(step.form.Input))
-	// One pass in name order, the same shape as run.Builder.resolveInputs. A
-	// name is settled once, so a default reads the siblings settled before it
-	// and nothing else, which is what load checks against. Wiring the step in
-	// first instead would let a default read a sibling that sorts after it, and
-	// only when the caller happened to wire that one, so the same form file
-	// would answer differently per klyft.
+	// One pass in name order, so a default reads only the siblings settled
+	// before it. Settling the step's wiring first would let a default read a
+	// sibling that sorts after it, and only when the caller happened to wire
+	// that one, so the same form would answer differently per klyft.
 	for _, name := range slices.Sorted(maps.Keys(step.form.Input)) {
 		scope[name] = s.resolveStepInput(name, step.form.Input[name], step.wiring[name], outer, scope)
 	}

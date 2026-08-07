@@ -382,13 +382,9 @@ func stepHolds(v *web.ElementView, num float64) bool {
 // semantics. Anchoring both ends is what makes it match the whole value the way
 // a browser does; without that "my test run" would pass by matching "my".
 //
-// An unparseable pattern passes rather than failing everything, because a config
-// mistake should not silently reject every value a person types.
-//
-// Load refuses a literal one, so reaching here means the pattern was assembled
-// from an expression and rendered to something regexp cannot read. Logged,
-// because a rule that silently stopped applying is worse than one that never
-// applied at all.
+// An unparseable one passes and is logged: rejecting every value a person types
+// is worse, and load already refuses a literal bad pattern, so reaching here
+// means an expression rendered to something regexp cannot read.
 func (s *Server) patternHolds(pattern, value string) bool {
 	if pattern == "" {
 		return true

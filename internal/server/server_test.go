@@ -2066,10 +2066,8 @@ func TestAPrefillIsNotCarriedTwice(t *testing.T) {
 	}
 }
 
-// A form's inputs resolve like a request's, in one pass in name order. The two
-// used to differ in ways nothing declared: an unset env var left the name
-// undefined here and empty there, and a wiring that evaluated to nil fell
-// through to the default here but won outright there.
+// An unset env var with no default is empty here, as it is in a request, so
+// `{{ x == ” }}` means the same in both.
 func TestAFormResolvesAnUnsetEnvLikeARequestDoes(t *testing.T) {
 	up := newUpstream(t)
 

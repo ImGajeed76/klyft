@@ -435,8 +435,6 @@ func TestCredentialChecks(t *testing.T) {
 }
 
 // filesWith is base plus extra, so a table can vary one file of a fixture.
-// Named around what it builds rather than how, since "maps" shadowed the
-// standard library package of that name for the whole package.
 func filesWith(base, extra map[string]string) map[string]string {
 	out := maps.Clone(base)
 	maps.Copy(out, extra)
@@ -742,8 +740,7 @@ func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 	}
 }
 
-// Both sides of the rule, because the widget path and the column path used to
-// answer this question separately.
+// Both sides of the rule: a widget and a column are checked the same way.
 func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 	base := map[string]string{
 		"klyft.toml":      minimalGlobal,
@@ -1114,10 +1111,8 @@ func TestAFormInputDefaultReadsOnlyEarlierSiblings(t *testing.T) {
 	}
 }
 
-// A form's request blocks run while it draws, and it draws on every keystroke,
-// so only reads happen there. A klyft refused a write between its steps and a
-// form said nothing, though it is the same chain and the same reason: the block
-// would be skipped every time and everything it declares would stay unset.
+// A form draws on every keystroke, so a write in a request block would be
+// skipped every time and everything it declares would stay unset.
 func TestAFormRefusesAWriteInARequestBlock(t *testing.T) {
 	wantError(t, loadAndValidate(t, map[string]string{
 		"klyft.toml":      minimalGlobal,
@@ -1127,8 +1122,7 @@ func TestAFormRefusesAWriteInARequestBlock(t *testing.T) {
 	}), "which a form never runs while it draws")
 }
 
-// A widget button naming nothing is refused; a column button reached none of
-// those checks, so it drew a button that fires nothing.
+// A button naming neither a request nor a klyft, as a widget and as a column.
 func TestAButtonMustNameSomethingToDo(t *testing.T) {
 	for _, tc := range []struct{ name, view string }{
 		{"widget", "title = \"V\"\n\n[[widget]]\ntype = \"button\"\nlabel = \"Go\"\n"},
@@ -1154,9 +1148,8 @@ func TestAPatternThatWillNotCompileIsRefused(t *testing.T) {
 	}), "will not compile")
 }
 
-// Opening a klyft prefills its first step, so a button's input names are that
-// form's controls. A klyft declares no inputs of its own, so nothing was
-// checking them, and a name matching no control is carried along and never seen.
+// Opening a klyft prefills its first step, so a name matching no control there
+// is carried along the flow and never seen.
 func TestAKlyftButtonPrefillsAControlThatExists(t *testing.T) {
 	files := func(wire string) map[string]string {
 		return map[string]string{

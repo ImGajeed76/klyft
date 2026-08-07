@@ -114,8 +114,8 @@ func (s *Server) executorFor(creds map[string]string) *run.Executor {
 // runReadBlock runs one request block from a chain that draws a page, merging
 // what it produced into the scope the blocks below will see.
 //
-// A form and a klyft refuse a write at load, so there the read-only test is a
-// second guard; a view only warns, so here it is the only one.
+// A form and a klyft refuse a write at load; a view only warns, so here this is
+// the only thing keeping one out of a page draw.
 //
 // Returns nil when the block did not run: unknown, not a read, or disabled.
 func (s *Server) runReadBlock(

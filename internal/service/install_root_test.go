@@ -119,8 +119,8 @@ func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	}
 }
 
-// The link is planted at target + ".new", the predictable name. Nothing writes
-// there now, so this fails only if someone reintroduces a fixed one.
+// The link is planted at a predictable name beside the target, which is what a
+// fixed temporary name hands an attacker.
 func TestInstallBinaryDoesNotWriteThroughAPlantedLink(t *testing.T) {
 	requireRoot(t)
 

@@ -146,6 +146,11 @@ A few names come from klyft rather than from your config. Each is available only
 
 Using one outside its place is a load-time error, not an empty value.
 
+Inside a column, the row's own fields are also readable by name, so `{{ name }}` and `{{ row.name }}` mean the same thing. That is what lets a request written for a form serve a table row unchanged, with no separate wiring. A row that is not an object, a list of plain strings, contributes no names and only `row` holds it.
+
+!!! note "A column is the one place verify cannot check a name"
+    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A column's names come from a row, and klyft cannot know what fields a row has without running the request that produced it. So inside a column only the syntax is checked, and a misspelled field renders empty rather than failing at load.
+
 ## See also
 
 - [The evaluation model](./model.md), for why order decides what is in scope at all.

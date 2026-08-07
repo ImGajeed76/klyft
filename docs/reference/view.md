@@ -120,7 +120,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
     - **`badge`**
 
-      A status pill. klyft recognises the words that recur across APIs (`running`, `ok`, `failed`, `stopped` and their relatives) and colours them; anything it does not recognise stays neutral rather than being coloured by a guess.
+      A status pill. klyft recognises the words that recur across APIs and colours them: `running`, `ok` and their relatives read as good, `failed` and `down` as bad, `pending` and `degraded` as a warning. Resting states such as `stopped` or `paused` are deliberately drawn neutral, which is also what an unrecognised word gets rather than a colour picked by a guess.
 
       ```toml
       [[widget]]
@@ -176,10 +176,17 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 | --------- | ---------- | ------- |
 | `request` | request id | Fire this request. |
 | `klyft` | klyft id | Open this klyft. |
-| `input` | table | Wires the target's declared inputs. Sent as the query string, whether the button fires a request or opens a klyft. |
+| `input` | table | For a `request`, wires its declared inputs. For a `klyft`, prefills the first step's controls by element name. Sent as the query string either way. |
 | `confirm` | value | The question asked before it fires. |
 | `style` | string | How it looks. See below. |
 | `icon` | string | A Lucide name drawn before the label. |
+
+!!! warning "A button's values arrive as text"
+    The wiring is rendered into the query string when the row draws, so by the time a click arrives there is nothing left to evaluate. The types are gone with it: `{{ row.vmid }}` reaches the request as `"146"`, not `146`, and a body field built from it is a JSON string. Wire the same request from a `[[submit]]` and it keeps its type.
+
+    A wiring that renders to nothing is left out rather than sent empty, so the target's own `default` still applies.
+
+    A column's `input` keys are not checked against what the target declares, for the same reason nothing else in a column is: the row is unknown until the request runs. A misspelled key means the target's input is never supplied, and the run comes back `skipped`.
 
 ```toml
 [[widget.column]]

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -388,7 +389,7 @@ func (v *validator) checkPlainText(file, where string, fields map[string]string)
 			Severity: SeverityError,
 			File:     file,
 			Summary:  fmt.Sprintf("%s %s contains an expression, which it cannot evaluate", where, name),
-			Detail:   "It would be printed literally, braces and all.",
+			Detail:   "Refused rather than printed with its braces showing.",
 			Hint:     "Use help for text that reads state, or write it out in full here.",
 		})
 	}
@@ -473,6 +474,22 @@ func (v *validator) checkValidateRules(file, where string, e *Element, scope *Sc
 
 		if rule.Check.IsZero() && !rule.HasConstraints() {
 			v.diags.Errorf(file, 0, "%s validate rule %d does nothing", where, i+1)
+		}
+
+		// A pattern klyft cannot compile matches everything at run time, since
+		// rejecting every value a person types would be worse. That leaves the
+		// mistake invisible, so it is caught here instead. Anchored the same way
+		// the server anchors it, or a pattern that only breaks once wrapped would
+		// still get through.
+		if src, ok := rule.Pattern.Literal.(string); ok && src != "" {
+			if _, err := regexp.Compile("^(?:" + src + ")$"); err != nil {
+				v.diags.Add(Diagnostic{
+					Severity: SeverityError,
+					File:     file,
+					Summary:  fmt.Sprintf("%s validate rule %d has a pattern that will not compile", where, i+1),
+					Detail:   err.Error(),
+				})
+			}
 		}
 
 		for _, f := range rule.Fields() {

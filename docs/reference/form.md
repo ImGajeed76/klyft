@@ -61,7 +61,7 @@ guest = "{{ guest }}"
 
 ## `[input]` and `[output]`
 
-Identical in shape to a request's. `[input]` declares what the form needs from its step, and it receives only what the step wired. `[output]` names what goes back to the klyft; everything else stays local, so a scratch field used to filter a list never leaks upward.
+Almost identical in shape to a request's, the one difference being that a form's `default` and `value` may not read a `credential`. `[input]` declares what the form needs from its step, and it receives only what the step wired. `[output]` names what goes back to the klyft; everything else stays local, so a scratch field used to filter a list never leaks upward.
 
 ## `[[element]]`
 
@@ -82,7 +82,7 @@ Common fields, whatever the type:
 !!! warning "`label` and `placeholder` are plain text, `help` is not"
     `help` may contain expressions, because an explanation is often about what has been chosen so far and `Must be unique on {{ node }}` is worth more than a sentence that cannot name the node.
 
-    A label that changed as you typed would move the ground under a reader, and a placeholder is a format example rather than a reading of anything. Both stay literal on purpose.
+    A label that changed as you typed would move the ground under a reader, and a placeholder is a format example rather than a reading of anything. Both stay literal on purpose, and one containing `{{` is refused at load rather than printed with its braces showing.
 
 ### The nine types
 
@@ -201,6 +201,9 @@ Common fields, whatever the type:
     - a `validate` rule that sets nothing
     - constraints on any `validate` rule but the first
     - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
+    - an expression in a `label` or a `placeholder`
+    - a `pattern` that will not compile
+    - a `[[request]]` block naming anything but a read
 
 ## `validate`
 

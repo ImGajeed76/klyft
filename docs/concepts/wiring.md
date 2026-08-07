@@ -142,7 +142,7 @@ A few names come from klyft rather than from your config. Each is available only
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
 | `row`        | A table column's expressions                                 | The current row. |
 | `index`      | A table column's expressions                                 | The current row's position. |
-| `credential` | Anywhere a credential may be attached                        | The configured credentials, by name. |
+| `credential` | A request's `path`, `[send.header]`, `[send.query]`, `[send.body]` and its `[input]` defaults, and a credential's own `value` | The configured credentials, by name. |
 
 Using one outside its place is a load-time error, not an empty value.
 

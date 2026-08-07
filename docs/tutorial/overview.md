@@ -204,7 +204,7 @@ The fastest way to get a feel for it:
 
     - **Break it on purpose**
 
-      Rename `repos` to `repositories` in `[output]` but not in the view, then run `klyft verify`. You get a load-time error naming the file and line, rather than a page of empty boxes. That is the payoff of klyft knowing every name in scope without running anything.
+      Rename `repos` to `repositories` in `[output]` but not in the view, then run `klyft verify`. You get a load-time error naming the file, rather than a page of empty boxes. That is the payoff of klyft knowing every name in scope without running anything.
 
     - **See what an empty result looks like**
 

@@ -64,7 +64,7 @@ Declares what the request needs. Each entry is a table of options; all four are 
 
 | Field | Type | Meaning |
 | ---------- | ---------- | ------- |
-| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error; unset at run time skips the request. |
+| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error, unless the input answers itself with `default`, `value` or `env`; unset at run time skips the request. |
 | `default` | any | Used when the caller omits one. |
 | `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. |
 | `value` | any | Fixed to a constant. The caller has no say. |

@@ -394,8 +394,8 @@ func stepHolds(v *web.ElementView, num float64) bool {
 // a browser does; without that "my test run" would pass by matching "my".
 //
 // An unparseable pattern passes rather than failing everything, because a
-// config mistake should not silently reject every value a person types.
-// Nothing checks the pattern at load time yet, so a bad one is invisible.
+// config mistake should not silently reject every value a person types. Load
+// refuses one, so this is unreachable from a config klyft agreed to start.
 func patternHolds(pattern, value string) bool {
 	if pattern == "" {
 		return true

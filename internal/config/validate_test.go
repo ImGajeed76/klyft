@@ -1150,3 +1150,13 @@ func TestAButtonMustNameSomethingToDo(t *testing.T) {
 		})
 	}
 }
+
+// A pattern klyft cannot compile matches everything at run time, which is the
+// right run-time answer and an invisible mistake. Load is where it shows.
+func TestAPatternThatWillNotCompileIsRefused(t *testing.T) {
+	wantError(t, loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/f.toml": "[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n\n" +
+			"[[element.validate]]\npattern = \"a(b\"\n",
+	}), "will not compile")
+}

@@ -744,9 +744,8 @@ func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 	}
 }
 
-// Only a button acts. A widget or a column naming a request while typed as
-// something else has its wiring checked and then drawn as text, so the config
-// says an action happens and it never does.
+// Both sides of the rule, because the widget path and the column path used to
+// answer this question separately.
 func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 	base := map[string]string{
 		"klyft.toml":      minimalGlobal,
@@ -768,9 +767,8 @@ func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 	})
 }
 
-// A relative path with no base has nothing to resolve against, and finding that
-// out on the first click is the shape of failure klyft exists to catch earlier.
-// A path that might render its own host is left alone: klyft cannot know.
+// The last three rows are the ones that must NOT be refused: a path that might
+// render its own host, and a scheme appearing somewhere other than the front.
 func TestARelativePathWithNoBaseURLIsRefused(t *testing.T) {
 	for path, wantRefused := range map[string]bool{
 		"/nodes":                     true,

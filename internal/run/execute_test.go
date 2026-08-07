@@ -158,11 +158,8 @@ func TestDisabledRequestIsSkipped(t *testing.T) {
 	}
 }
 
-// `disabled` is scope-checked at load against the request's own declarations,
-// which is what the reference example relies on. Reading it before those were
-// resolved asked the caller's scope for a name only the request has, so a
-// condition written against a default or a fixed value was answered with
-// nothing and the request ran anyway.
+// A condition written against a fixed value, which is the shape the reference
+// example uses.
 func TestDisabledReadsTheRequestsOwnInputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, pinned string
@@ -1062,9 +1059,9 @@ func TestARedirectCannotDowngradeTheScheme(t *testing.T) {
 	}
 }
 
-// A credential attached to the query is percent-encoded into the URL, and the
-// URL is what a transport error carries. Scrubbing only the raw value scrubs it
-// in the one shape nothing ever prints.
+// The token shape the docs use as a running example, whose `=`, `@` and `!` all
+// escape. A purely alphanumeric one survives escaping unchanged and would pass
+// this whatever the code did.
 func TestRedactionCoversTheEscapedFormOfACredential(t *testing.T) {
 	// The shape the docs use as the running example: = and @ and ! all escape.
 	const secret = "PVEAPIToken=root@pam!ops=abc123def456"

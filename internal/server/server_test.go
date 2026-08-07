@@ -1643,10 +1643,8 @@ target = "{{ target }}"
 	}
 }
 
-// A button's [input] is checked at load against what the target declares, and
-// only a table cell firing a request ever sent it. The other three shapes threw
-// it away, so a config could wire a button, verify clean, and have the wiring
-// do nothing.
+// All four button shapes, since each reaches its destination by a different
+// line of code.
 func TestEveryButtonSendsTheInputItWires(t *testing.T) {
 	up := newUpstream(t)
 
@@ -1696,11 +1694,7 @@ target = "{{ 'cell-to-klyft' }}"
 	}
 }
 
-// A wiring expression that renders to nothing must not be sent as an empty
-// value. Present beats a declared default at both ends: for a request through
-// resolveInput's supplied case, and for a klyft because the prefilled field
-// counts as answered. So a row missing the field would blank whatever the
-// callee said to fall back to, and nothing in the config would explain it.
+// A row missing the field is the ordinary way a wiring renders to nothing.
 func TestAButtonDropsAWiringThatRenderedToNothing(t *testing.T) {
 	up := newUpstream(t)
 
@@ -1735,10 +1729,7 @@ target = "{{ row.missing_field }}"
 	}
 }
 
-// A form is re-rendered on every keystroke, and each render runs the form's
-// request blocks. Those calls ran on a background context, so a visitor who
-// typed another character, or closed the tab, left the previous call running to
-// its full send timeout with nobody waiting for the answer.
+// The upstream must see the cancellation, not merely be abandoned by klyft.
 func TestAFormRequestIsAbandonedWhenTheVisitorGoesAway(t *testing.T) {
 	reached := make(chan struct{})
 	cancelled := make(chan bool, 1)
@@ -1786,12 +1777,8 @@ target = "{{ target }}"
 	}
 }
 
-// A step behind the reader is read back from what the browser posted rather
-// than drawn again, which is what keeps typing from re-running its requests.
-// That is only sound while nothing the read-back path evaluates depends on
-// those requests. An element whose `visible` reads a request's output is
-// exactly that case: skipping the request leaves the name unset, the element
-// counts as hidden, and the answer the visitor gave is dropped on submit.
+// The case that makes reading a step back unsound: an element shown by a
+// request's own output.
 func TestASubmitKeepsAnAnswerWhoseVisibilityCameFromARequest(t *testing.T) {
 	up := newUpstream(t)
 
@@ -1944,8 +1931,6 @@ func TestEveryResponseCarriesASecurityPolicy(t *testing.T) {
 		if h.Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s: X-Content-Type-Options = %q", path, h.Get("X-Content-Type-Options"))
 		}
-		// A half-finished flow travels in hidden inputs, so these pages carry
-		// what the visitor typed and what the upstream returned.
 		if h.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: Cache-Control = %q", path, h.Get("Cache-Control"))
 		}
@@ -2065,9 +2050,8 @@ func TestTheSidebarOffersToForgetAStoredCredential(t *testing.T) {
 	}
 }
 
-// A klyft opened from a row button carries its prefill in the query string.
-// r.Form merges that into the posted body, so the bare name matched no control
-// and rode along as a hidden input on every page of the flow afterwards.
+// The prefill has to arrive under the first step's field name and under no
+// other, or the spare copy rides along in the markup for the rest of the flow.
 func TestAPrefillIsNotCarriedTwice(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())

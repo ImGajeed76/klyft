@@ -422,10 +422,8 @@ func loadForBind(t *testing.T, global string) *Config {
 	return cfg
 }
 
-// The rebinding guard keys off this, so it has to decide on the address rather
-// than on how the address was spelled. "::1" and "localhost" are loopback, and
-// treating them as wide switches the guard off on an instance that is not
-// reachable from anywhere else.
+// Every spelling of loopback klyft might be handed, since the rebinding guard
+// switches itself off for anything this calls wide.
 func TestBindsBeyondLoopbackDecidesOnTheAddress(t *testing.T) {
 	for bind, want := range map[string]bool{
 		"":            false,

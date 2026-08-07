@@ -10,14 +10,8 @@ import (
 	"testing"
 )
 
-// Install writes into /etc and /usr/local/bin and creates a system account, so
-// it cannot run on a developer's machine. That is a reason to run it somewhere
-// disposable, not a reason to leave it untested: it is the one path whose
-// failure means a service that will not start, and until now every claim about
-// it was made by reading.
-//
-// `make test-root` runs these in a container as root. They are skipped
-// everywhere else, so `make check` neither needs a container nor slows down.
+// Root plus KLYFT_ROOT_TESTS, or skip. See the test-root target for why these
+// only run in a container.
 func requireRoot(t *testing.T) {
 	t.Helper()
 	if os.Getenv("KLYFT_ROOT_TESTS") != "1" {
@@ -48,7 +42,6 @@ func TestEnsureUserCreatesASystemAccount(t *testing.T) {
 		t.Errorf("a home directory was created at %s", u.HomeDir)
 	}
 
-	// Running it twice is what a re-run after a partial failure does.
 	if err := ensureUser(t.Context()); err != nil {
 		t.Errorf("ensureUser is not idempotent: %v", err)
 	}
@@ -92,8 +85,7 @@ func TestEnsureConfigDirIsReadableByTheServiceAccount(t *testing.T) {
 	}
 }
 
-// Written beside the target and renamed, so a partial copy never replaces a
-// running binary.
+// Nothing partial is reachable at the target, and nothing is left beside it.
 func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	requireRoot(t)
 
@@ -128,9 +120,8 @@ func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	}
 }
 
-// The copy is written beside the target, and a name that can be predicted can
-// be lying in wait as a symlink. Install runs as root, so following one would
-// write this binary over whatever it points at.
+// The link is planted at the name the install used to write, which is the one
+// an attacker could have predicted.
 func TestInstallBinaryDoesNotWriteThroughAPlantedLink(t *testing.T) {
 	requireRoot(t)
 
@@ -199,7 +190,7 @@ func TestInstallDoesEverythingBeforeDaemonReload(t *testing.T) {
 }
 
 // A second install over the first is what a re-run after a partial failure
-// does, and the docs promise it is safe.
+// does.
 func TestInstallIsIdempotent(t *testing.T) {
 	requireRoot(t)
 

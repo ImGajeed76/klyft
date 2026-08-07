@@ -33,33 +33,33 @@ docolin:
 
 A klyft lives in `klyfts/<id>.toml`. It is the unit that changes something. Everything before submit is collection, and that separation is the whole safety model: there is exactly one path that mutates anything, and one place that records what it did.
 
-```toml title="klyfts/reboot-guest.toml"
-title = "Reboot a guest"
-icon = "power"
+```toml title="klyfts/deploy.toml"
+title = "Deploy"
+icon = "rocket"
 
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 
 [[step]]
-title = "Pick a node"
-form = "pick-node"
+title = "Project"
+form = "pick-project"
 
 [step.input]
-nodes = "{{ nodes }}"
+projects = "{{ projects }}"
 
 [[step]]
-title = "Pick a guest"
-form = "pick-guest"
+title = "Target"
+form = "pick-environment"
 
 [step.input]
-node = "{{ node }}"
+project = "{{ project }}"
 
 [[submit]]
-use = "reboot-guest"
+use = "deploy"
 
 [submit.input]
-node = "{{ node }}"
-vmid = "{{ guest }}"
+project = "{{ project }}"
+environment = "{{ environment }}"
 ```
 
 ## Top-level fields
@@ -108,13 +108,13 @@ Requests may be interleaved with steps to fetch data the steps need, and they fo
 
 ```toml
 [[request]]
-use = "list-nodes"       # runs before the step below
+use = "list-projects"    # runs before the step below
 
 [[step]]
-form = "pick-node"
+form = "pick-project"
 
 [step.input]
-nodes = "{{ nodes }}"
+projects = "{{ projects }}"
 ```
 
 !!! note "These run again at submit"
@@ -134,17 +134,17 @@ Several submit entries make a chain. Each one's outputs join the scope for the o
 
 ```toml
 [[submit]]
-use = "clone-guest"
+use = "deploy"
 
 [submit.input]
-source = "{{ template }}"
-name = "{{ hostname }}"
+project = "{{ project }}"
+version = "{{ version }}"
 
 [[submit]]
-use = "start-guest"
+use = "run-migrations"
 
 [submit.input]
-vmid = "{{ new_vmid }}"   # an output of clone-guest
+deployment = "{{ new_deployment }}"   # an output of deploy
 ```
 
 !!! warning "A failing step stops the chain"

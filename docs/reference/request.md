@@ -33,29 +33,34 @@ docolin:
 
 A request lives in `requests/<id>.toml`, and the filename is its id. Requests are the only place klyft learns anything about an API, and they are reusable: the same file can serve a form, a view, a klyft's submit, and another request's poll block.
 
-```toml title="requests/reboot-guest.toml"
+```toml title="requests/deploy.toml"
 [input]
-node = { required = true }
-vmid = { required = true }
+project = { required = true }
+environment = { required = true }
+version = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+path = "/deployments"
+
+[send.body]
+project = "{{ project }}"
+environment = "{{ environment }}"
+version = "{{ version }}"
 
 [send.poll]
 use = "task-status"
-until = "{{ poll.status == 'stopped' }}"
-success = "{{ poll.exitstatus == 'OK' }}"
+until = "{{ poll.state == 'finished' }}"
+success = "{{ poll.ok }}"
 
 [send.poll.input]
-node = "{{ node }}"
-upid = "{{ response.data }}"
+task = "{{ response.data.task }}"
 
 [output]
-task = "{{ response.data }}"
+task = "{{ response.data.task }}"
 
 [meta]
-title = "Reboot guest {{ vmid }}"
+title = "Deploy {{ version }} to {{ environment }}"
 ```
 
 ## `[input]`
@@ -71,7 +76,7 @@ Declares what the request needs. Each entry is a table of options; all four are 
 
 ```toml
 [input]
-node = { required = true }
+project = { required = true }
 limit = { default = 50 }
 token = { env = "SERVICE_TOKEN" }
 format = { value = "json" }
@@ -112,7 +117,7 @@ limit = "{{ limit }}"
 
 [send.body]
 full = true              # (1)!
-name = "{{ hostname }}"  # (2)!
+name = "{{ subdomain }}"  # (2)!
 ```
 
 1. A plain TOML value keeps its type. This reaches the API as a JSON boolean.
@@ -193,7 +198,7 @@ Names the values this request contributes to the caller's state. Everything not 
 
 ```toml
 [output]
-nodes = "{{ map(response.data, .node) }}"
+projects = "{{ map(response.data, .id) }}"
 count = "{{ len(response.data) }}"
 ```
 
@@ -211,9 +216,9 @@ Optional. Describes a run in human terms for the [run panel](../concepts/runs.md
 
 ```toml
 [meta]
-title = "Reboot guest {{ vmid }}"  # (1)!
-node = "{{ node }}"
-task = "{{ response.data }}"       # (2)!
+title = "Deploy {{ version }}"      # (1)!
+Environment = "{{ environment }}"
+Task = "{{ response.data.task }}"   # (2)!
 ```
 
 1. `title` is the one reserved key. It labels the run's row.
@@ -229,7 +234,7 @@ Meta is rendered twice, once from the request's inputs before anything is sent a
 A top-level expression. When it evaluates true the request is skipped entirely and produces no outputs.
 
 ```toml
-disabled = "{{ node == '' }}"
+disabled = "{{ project == '' }}"
 ```
 
 It reads the request's own inputs, after they have resolved, so a condition may be written against a `default`, an `env` or a fixed `value` as well as against what the caller wired. It may not read a credential: nothing about which token is attached is in scope here, the same as in `[input]`, `success` and `[output]`.

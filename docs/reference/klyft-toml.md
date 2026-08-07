@@ -34,10 +34,10 @@ docolin:
 `klyft.toml` sits at the root of the config directory, beside the four unit directories.
 
 ```toml title="klyft.toml"
-title = "Homelab"
+title = "Skiff"
 
 [api]
-base_url = "https://pve.example.internal/api2/json"
+base_url = "https://skiff.example.internal/v1"
 tls_verify = false
 timeout = "20s"
 
@@ -58,9 +58,9 @@ view = "dashboard"
 divider = true
 
 [[sidebar]]
-icon = "power"
-name = "Reboot a guest"
-klyft = "reboot-guest"
+icon = "rocket"
+name = "Deploy"
+klyft = "deploy"
 
 [theme]
 base_color = "stone"
@@ -133,11 +133,11 @@ A secret attached to outgoing requests. Credentials are global.
     value = "Bearer {{ credential.token }}"
     ```
 
-=== "Proxmox ticket"
+=== "A scheme of the API's own"
     ```toml
     attach = "header"
     header = "Authorization"
-    value = "PVEAPIToken={{ credential.token }}"
+    value = "Token={{ credential.token }}"
     ```
 
 === "Query parameter"

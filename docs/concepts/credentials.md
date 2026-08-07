@@ -123,7 +123,7 @@ klyft has no permission model, no roles, and no notion of who a visitor is. It e
 
 That is a deliberate design position rather than a gap:
 
-- **One place decides.** If klyft also had rules, you would have two systems that could disagree about who may reboot a machine, and the interesting failures live in that disagreement.
+- **One place decides.** If klyft also had rules, you would have two systems that could disagree about who may deploy to production, and the interesting failures live in that disagreement.
 - **Errors stay honest.** When the API refuses, klyft shows the refusal in the API's own words rather than paraphrasing it into something friendlier and less true.
 - **Least privilege is available upstream.** If a visitor should not be able to delete things, give the instance a token that cannot delete things. That holds however they reach the API.
 
@@ -135,7 +135,7 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ requests/reboot.toml
+      ✗ requests/deploy.toml
         meta "title" reads a credential
 
           Meta is shown in the run panel, sent in the run JSON and kept in the

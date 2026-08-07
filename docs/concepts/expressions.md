@@ -39,14 +39,14 @@ klyft has one expression language and no second one. There is no template langua
 A config string containing `{{` is an expression. Anything else is a literal.
 
 ```toml
-label = "Guest name"                  # (1)!
-help  = "Must be unique on {{ node }}" # (2)!
+label = "Service name"                        # (1)!
+help  = "Must be unique in {{ environment }}" # (2)!
 ```
 
 1. Ordinary text. Nothing to escape, nothing to evaluate.
 2. Text with an expression in it. Evaluates to a string.
 
-That rule is why a label reading `Guest name` needs no ceremony, and why the docs never tell you to escape anything.
+That rule is why a label reading `Service name` needs no ceremony, and why the docs never tell you to escape anything.
 
 ## A lone expression keeps its type
 
@@ -88,12 +88,12 @@ The operations that come up constantly in klyft configs:
 | Expression | What it does |
 | ---------- | ------------ |
 | `response.data` | Reach into the parsed response body. |
-| `map(response.data, .node)` | Pull one field out of every item in a list. |
+| `map(response.data, .id)` | Pull one field out of every item in a list. |
 | `filter(response.data, .status == "running")` | Keep the items that match. |
-| `len(guests)` | Count a list. |
-| `guests[0].name` | Index into a list, then a field. |
-| `node == "" ? "none" : node` | A conditional. |
-| `"nodes/" + node` | Join strings. |
+| `len(deployments)` | Count a list. |
+| `deployments[0].service` | Index into a list, then a field. |
+| `project == "" ? "none" : project` | A conditional. |
+| `"projects/" + project` | Join strings. |
 
 ## Truthiness is narrow on purpose
 
@@ -112,7 +112,7 @@ The operations that come up constantly in klyft configs:
 
 A condition reading a name that has no value yet is false rather than an error. That is ordinary in klyft, not exceptional: the chain always runs end to end, so a `visible` referring to a dropdown nobody has touched simply hides the thing.
 
-A condition that cannot be evaluated at all is a different case. Reading a field off something that is not an object, `{{ guest.status }}` where `guest` is a list, is a mistake in the file rather than a value nobody has supplied yet. klyft logs it and answers as if the condition were not written: the thing is shown, and it is enabled. A config mistake should not remove something from the page without leaving a trace on it.
+A condition that cannot be evaluated at all is a different case. Reading a field off something that is not an object, `{{ deployment.status }}` where `deployment` is a list, is a mistake in the file rather than a value nobody has supplied yet. klyft logs it and answers as if the condition were not written: the thing is shown, and it is enabled. A config mistake should not remove something from the page without leaving a trace on it.
 
 ## Rendering to text
 
@@ -122,12 +122,12 @@ JSON decoding turns every number into a float, so without that rule a path built
 
 !!! output "Without it" { type=danger }
     ```text
-    /nodes/node-a/qemu/9001.000000
+    /deployments/9001.000000
     ```
 
 !!! output "What klyft renders"
     ```text
-    /nodes/node-a/qemu/9001
+    /deployments/9001
     ```
 
 ## Errors surface at load
@@ -136,8 +136,8 @@ An expression that opens and never closes is a load error, not a string that sil
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ requests/reboot.toml
-        path: expression opens with {{ but never closes: /nodes/{{ node/reboot
+      ✗ requests/deploy.toml
+        path: expression opens with {{ but never closes: /deployments/{{ id
     ```
 
 Names are checked too. Because klyft knows the exact scope at every block, an expression naming something that is not there is caught before a browser sees the page. See [the evaluation model](./model.md).

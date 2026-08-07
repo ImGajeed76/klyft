@@ -70,7 +70,7 @@ Many APIs answer immediately with a task id and do the work afterwards. A reques
 sequenceDiagram
     participant K as klyft
     participant A as upstream API
-    K->>A: POST /reboot
+    K->>A: POST /deployments
     A-->>K: 200, task id
     loop until `until` is true, or timeout
         K->>A: GET /tasks/{id}
@@ -90,12 +90,12 @@ An API with no task concept needs no poll block at all.
 
 Without help, a run is labelled with the request's id, which says what you called the file rather than what it did. A [`[meta]` block](../reference/request.md#meta) fixes that:
 
-```toml title="requests/reboot-guest.toml"
+```toml title="requests/deploy.toml"
 [meta]
-title = "Reboot guest {{ vmid }}"
-node = "{{ node }}"
-guest = "{{ vmid }}"
-task = "{{ response.data }}"
+title = "Deploy {{ version }} to {{ environment }}"
+Project = "{{ project }}"
+Service = "{{ service }}"
+Task = "{{ response.data.task }}"
 ```
 
 `title` labels the row. Every other key shows as a detail when the run is opened. Any key is allowed, because klyft cannot know what is worth recording about your API.

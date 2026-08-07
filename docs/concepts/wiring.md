@@ -37,29 +37,29 @@ Every unit declares what it needs. Every call site says where those values come 
 
 A unit declares its inputs:
 
-```toml title="requests/reboot-guest.toml"
+```toml title="requests/rollback.toml"
 [input]
-node = { required = true }
-vmid = { required = true }
+deployment = { required = true }
+service = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+path = "/deployments/{{ deployment }}/rollback"
 ```
 
 A call site maps its own names onto those:
 
-```toml title="views/dashboard.toml"
+```toml title="views/deployments.toml"
 [[request]]
-use = "reboot-guest"
+use = "rollback"
 
 [request.input]
-node = "{{ chosen_node }}"  # (1)!
-vmid = "{{ row.id }}"       # (2)!
+deployment = "{{ row.id }}"        # (1)!
+service = "{{ chosen_service }}"   # (2)!
 ```
 
 1. The left side is the request's name for it. The right side is an expression in the caller's scope.
-2. The request never learns that this caller had a `row` at all.
+2. The request never learns that this caller had a `row` at all, or a `chosen_service`.
 
 That is what makes one request file usable from a form, a view, a klyft's submit and another request's polling loop without editing it.
 
@@ -70,27 +70,27 @@ This is the part that surprises people, so here it is plainly.
 !!! danger "A matching name is not a connection"
     A form receives only what its step wired in `[step.input]`. It does **not** receive what an earlier step collected, even when the names match exactly. A request receives only its declared inputs. An unwired name is undefined, not inherited.
 
-```toml title="klyfts/provision.toml" hl_lines="8 9"
+```toml title="klyfts/deploy.toml" hl_lines="8 9"
 [[step]]
-form = "pick-node"          # collects a value called `node`
+form = "pick-project"       # collects a value called `project`
 
 [[step]]
-form = "size-disk"          # declares an input called `node`
+form = "pick-environment"   # declares an input called `project`
 
-# Without this block, `node` is undefined inside size-disk,
+# Without this block, `project` is undefined inside pick-environment,
 # even though the step above collected exactly that name.
 [step.input]
-node = "{{ node }}"
+project = "{{ project }}"
 ```
 
 Leave it out and klyft refuses to load:
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ klyfts/provision.toml
-        step does not supply required input "node"
+      ✗ klyfts/deploy.toml
+        step does not supply required input "project"
 
-          forms/size-disk.toml takes:  node (required)
+          forms/pick-environment.toml takes:  project (required)
     ```
 
 The reason is portability. A unit's `[input]` block is the complete list of what it needs. You can read one file and know what it requires, move it into another klyft, and it will either wire up or fail at load. If scopes leaked, a form would work in one place and break in another for reasons visible in neither file.
@@ -100,18 +100,18 @@ The reason is portability. A unit's `[input]` block is the complete list of what
 Outputs are the same idea in reverse. A unit names what it produces; everything else stays local.
 
 === "A request"
-    ```toml title="requests/list-nodes.toml"
+    ```toml title="requests/list-projects.toml"
     [output]
-    nodes = "{{ map(response.data, .node) }}"
+    projects = "{{ map(response.data, .id) }}"
     ```
 
-    Only `nodes` enters the caller's state. The raw response does not, and nor does anything else evaluated on the way.
+    Only `projects` enters the caller's state. The raw response does not, and nor does anything else evaluated on the way.
 
 === "A form"
-    ```toml title="forms/pick-guest.toml"
+    ```toml title="forms/pick-environment.toml"
     [output]
-    node = "{{ node }}"
-    guest = "{{ guest }}"
+    project = "{{ project }}"
+    environment = "{{ environment }}"
     ```
 
     A form's controls are local to it. The klyft sees only what `[output]` names, so a scratch field used to filter a dropdown never leaks upward.

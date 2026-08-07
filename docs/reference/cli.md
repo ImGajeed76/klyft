@@ -71,14 +71,14 @@ klyft verify -config /etc/klyft
       klyft verify  /etc/klyft
 
       klyft.toml                                              ! 1 warning
-      forms/pick-guest.toml                                   ✓ ok
-      klyfts/reboot-guest.toml                                ✓ ok
-      requests/list-guests.toml                               ✓ ok
-      views/dashboard.toml                                    ✓ ok
+      forms/pick-environment.toml                             ✓ ok
+      klyfts/deploy.toml                                      ✓ ok
+      requests/list-deployments.toml                          ✓ ok
+      views/deployments.toml                                  ✓ ok
 
       ! klyft.toml
-        the preset asks for style, font, font_heading, chart_color, which klyft
-        does not have; the rest of it applies
+        the preset asks for font, font_heading, chart_color, which klyft does
+        not have; the rest of it applies
 
       5 files, 0 errors, 1 warning
     ```
@@ -89,7 +89,7 @@ It also refuses a key it does not recognise, anywhere in any file, and suggests 
 
 !!! output { type=danger }
     ```text
-      ✗ requests/reboot-guest.toml
+      ✗ requests/deploy.toml
         unknown key "send.mehtod"
 
         → Did you mean "method"?
@@ -113,7 +113,7 @@ Validates, then signals the running process to reload. If validation fails, noth
       klyft apply  /etc/klyft
 
       ✗ views/dashboard.toml
-        widget stat value reads "guests", which is not in scope here
+        widget stat value reads "deployments", which is not in scope here
 
           Nothing is in scope at this point.
 

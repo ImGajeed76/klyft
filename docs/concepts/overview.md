@@ -37,9 +37,9 @@ klyft is the wiring, already written. You describe the API in TOML and get an in
 
 ## The config is the product
 
-klyft ships with no integrations. It does not know what Proxmox is, or Grafana, or your internal billing service. It knows HTTP, and it knows how to read four kinds of file.
+klyft ships with no integrations. It does not know what your hypervisor is, or Grafana, or your internal billing service. It knows HTTP, and it knows how to read four kinds of file.
 
-That constraint is what the rest of the design hangs off. klyft will not guess that a button reboots a machine, that a field holds a hostname, or that a request is dangerous. Anything with meaning attached lives in your config, where you can read it.
+That constraint is what the rest of the design hangs off. klyft will not guess that a button tears down a server, that a field holds a hostname, or that a request is dangerous. Anything with meaning attached lives in your config, where you can read it.
 
 !!! tip "The test for a klyft feature"
     If a default would only make sense for one particular API, it does not belong in klyft. An icon, a button style, a validation pattern: those are things the config author knows and klyft cannot.
@@ -74,14 +74,14 @@ One `klyft.toml` for the instance, then a directory per kind. A file's name is i
 
 - klyft.toml # the instance: api, credentials, sidebar, theme
 - requests
-    - list-nodes.toml
-    - reboot-guest.toml
+    - list-deployments.toml
+    - deploy.toml
 - forms
-    - pick-guest.toml
+    - pick-environment.toml
 - klyfts
-    - reboot.toml
+    - deploy.toml
 - views
-    - dashboard.toml
+    - deployments.toml
 
 { .tree }
 

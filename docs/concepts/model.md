@@ -39,43 +39,43 @@ A form, a klyft and a view are the same shape: an ordered sequence of blocks. In
 
 They execute strictly top to bottom, and **a block affects only what comes after it**.
 
-```toml title="forms/pick-guest.toml" hl_lines="4 11 16"
+```toml title="forms/pick-environment.toml" hl_lines="4 11 16"
 [[element]]
-name = "node"
+name = "project"
 type = "select"
 options = "{{ nodes }}"
 
 [[request]]
-use = "list-guests"
+use = "list-environments"
 
 [request.input]
-node = "{{ node }}"      # (1)!
+project = "{{ project }}"     # (1)!
 
 [[element]]
-name = "guest"
+name = "environment"
 type = "select"
-options = "{{ guests }}" # (2)!
+options = "{{ environments }}" # (2)!
 ```
 
-1. `node` exists here because the element above it declared that name. Nothing else put it in scope.
-2. `guests` exists because the request above it named that output. Move this element above the request and the name is simply not there yet.
+1. `project` exists here because the element above it declared that name. Nothing else put it in scope.
+2. `environments` exists because the request above it named that output. Move this element above the request and the name is simply not there yet.
 
 ```mermaid
 graph LR
-    A["element: node"] --> B["request: list-guests"]
-    B --> C["element: guest"]
-    A -. "node" .-> B
-    B -. "guests" .-> C
+    A["element: project"] --> B["request: list-environments"]
+    B --> C["element: environment"]
+    A -. "project" .-> B
+    B -. "environments" .-> C
 ```
 
 !!! danger "Reversing two blocks is not a different behaviour"
-    Putting the `guest` element above the request does not produce a dropdown that fills in later. It produces a load error, because `guests` is not in scope at that point. klyft would rather refuse to start than render a page whose controls quietly never populate.
+    Putting the `environment` element above the request does not produce a dropdown that fills in later. It produces a load error, because `environments` is not in scope at that point. klyft would rather refuse to start than render a page whose controls quietly never populate.
 
 ## State is the merge of block outputs
 
 Each block's output is stored against that block. The state visible at block N is the merge of the outputs of blocks 0 through N-1, with later blocks winning where names collide.
 
-Re-running a block **replaces** its output rather than adding to it. Change the `node` dropdown and the request below runs again; everything it produced last time is discarded. It cannot leave a stale `guests` behind for the element underneath to show.
+Re-running a block **replaces** its output rather than adding to it. Change the `project` dropdown and the request below runs again; everything it produced last time is discarded. It cannot leave a stale `environments` behind for the element underneath to show.
 
 ## Why the constraint is worth it
 

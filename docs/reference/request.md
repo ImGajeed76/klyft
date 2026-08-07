@@ -138,7 +138,7 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 | ---------- | ---------- | ------- | ------- |
 | `use` | request id | required | The request to poll with. |
 | `input` | table | | Wires that request's inputs, with the outer response in scope. |
-| `interval` | duration | 2s | The wait between polls. There is a floor, so `"0s"` cannot hammer the upstream. |
+| `interval` | duration | 2s | The wait between polls. There is a floor, so `"0s"` is a fast poll rather than no wait at all. |
 | `timeout` | duration | 5m | How long klyft keeps waiting. |
 | `until` | expression | required | When polling stops. |
 | `success` | expression | | Whether the finished operation worked. |
@@ -157,6 +157,8 @@ Inside `until`, `success` and `error`, the name `poll` holds the most recent pol
 
 !!! warning "`timeout` here is not `send.timeout`"
     `send.timeout` bounds one HTTP call. `send.poll.timeout` bounds the whole wait. Reaching the poll timeout produces the `timed out` outcome, which does not cancel anything upstream.
+
+    An attempt that never answers, because it exceeded the polled request's own `send.timeout` or the upstream was briefly unreachable, does not end the wait. Consecutive failures are spaced further apart, up to 30s, and never closer together than `interval`. If the wait runs out and nothing ever answered, the outcome says so.
 
 ## `[output]`
 

@@ -168,8 +168,11 @@ func (b *Builder) resolveInputs(
 		local[config.BuiltinCredential] = creds
 	}
 
-	for name, decl := range r.Input {
-		v, err := b.resolveInput(name, decl, wiring[name], scope, supplied)
+	// Sorted, so a default reading a sibling sees the same order klyft checked at
+	// load, and so a config cannot depend on Go's map iteration.
+	for _, name := range sortedNames(r.Input) {
+		decl := r.Input[name]
+		v, err := b.resolveInput(name, decl, wiring[name], scope, local, supplied)
 		if err != nil {
 			return nil, err
 		}
@@ -196,12 +199,16 @@ func (b *Builder) resolveInputs(
 // already resolved, which beats the environment, which beats the declared
 // default. Nothing reads the surrounding scope by name: an unwired input is
 // undefined.
+// own is the request's inputs resolved so far, which is what a value or a
+// default reads. Not the caller's scope: a request receives only its declared
+// inputs, and reading past them lets a name nobody wired reach it, and makes a
+// default disagree with the value the call site actually supplied.
 func (b *Builder) resolveInput(
-	name string, decl config.InputDecl, wired config.Expr, scope, supplied eval.Scope,
+	name string, decl config.InputDecl, wired config.Expr, scope, own, supplied eval.Scope,
 ) (any, error) {
 	switch {
 	case !decl.Value.IsZero():
-		return b.evalInput(name, decl.Value, scope)
+		return b.evalInput(name, decl.Value, own)
 
 	case !wired.IsZero():
 		v, err := b.cache.Eval(string(wired), scope)
@@ -225,10 +232,10 @@ func (b *Builder) resolveInput(
 		if decl.Default.IsZero() {
 			return "", nil
 		}
-		return b.evalInput(name, decl.Default, scope)
+		return b.evalInput(name, decl.Default, own)
 
 	case !decl.Default.IsZero():
-		return b.evalInput(name, decl.Default, scope)
+		return b.evalInput(name, decl.Default, own)
 
 	default:
 		return nil, nil
@@ -515,3 +522,14 @@ var ErrNoBaseURL = errors.New("no base_url configured")
 // ErrMissingRequired means a required input resolved to nothing, so the request
 // should be skipped rather than sent with a hole in it.
 var ErrMissingRequired = errors.New("required input not set")
+
+// sortedNames orders a declaration map, so resolution is deterministic rather
+// than following Go's map iteration.
+func sortedNames(in map[string]config.InputDecl) []string {
+	out := make([]string, 0, len(in))
+	for name := range in {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}

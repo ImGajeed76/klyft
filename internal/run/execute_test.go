@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -735,5 +736,172 @@ func TestNoMetaLeavesTheRunUndescribed(t *testing.T) {
 
 	if res.Title != "" || res.Details != nil {
 		t.Errorf("a request with no meta describes nothing, got %q %#v", res.Title, res.Details)
+	}
+}
+
+func TestPollSurvivesAnUnreachableAttempt(t *testing.T) {
+	var polls atomic.Int64
+
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/clone" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			return
+		}
+		// The first poll outruns the request timeout, the way a loaded upstream
+		// does.
+		if polls.Add(1) == 1 {
+			time.Sleep(80 * time.Millisecond)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{"status": "stopped", "exitstatus": "OK"},
+		})
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}/status"
+timeout = "20ms"
+
+[output]
+status = "{{ response.data.status }}"
+exitstatus = "{{ response.data.exitstatus }}"
+`)
+	cloneReq := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+timeout = "30s"
+until = "{{ poll.status == 'stopped' }}"
+success = "{{ poll.exitstatus == 'OK' }}"
+
+[send.poll.input]
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+	res := e.Do(t.Context(), cloneReq, nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s), want the poll to have carried on", res.Outcome, res.Message)
+	}
+}
+
+func TestPollThatNeverGetsAnAnswerSaysWhy(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/clone" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			return
+		}
+		time.Sleep(80 * time.Millisecond)
+	})
+
+	statusReq := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}/status"
+timeout = "20ms"
+
+[output]
+status = "{{ response.data.status }}"
+`)
+	cloneReq := decodeRequest(t, `
+[send]
+method = "POST"
+path = "/clone"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+timeout = "60ms"
+until = "{{ poll.status == 'stopped' }}"
+
+[send.poll.input]
+upid = "{{ response.data }}"
+`)
+
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
+	res := e.Do(t.Context(), cloneReq, nil, nil)
+
+	if res.Outcome != OutcomeTimedOut {
+		t.Fatalf("outcome: got %s (%s), want timed out", res.Outcome, res.Message)
+	}
+	if !strings.Contains(res.Message, "last attempt failed") {
+		t.Errorf("the message does not say nothing ever answered: %q", res.Message)
+	}
+	if res.Polls == 0 {
+		t.Error("attempts that never answered were not counted")
+	}
+}
+
+func TestPollBacksOffWhileNothingAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		interval time.Duration
+		fails    int
+		want     time.Duration
+	}{
+		// An answer puts the configured interval straight back.
+		{time.Second, 0, time.Second},
+		{time.Second, 1, 2 * time.Second},
+		{time.Second, 3, 8 * time.Second},
+		{time.Second, 6, MaxPollBackoff},
+		{time.Second, 40, MaxPollBackoff},
+
+		// A config asking for a slower poll than the cap keeps it. Capping alone
+		// made failing upstreams polled TEN TIMES more often than configured.
+		{5 * time.Minute, 0, 5 * time.Minute},
+		{5 * time.Minute, 1, 5 * time.Minute},
+		{5 * time.Minute, 40, 5 * time.Minute},
+		{time.Minute, 1, time.Minute},
+	} {
+		if got := backoffFor(tc.interval, tc.fails); got != tc.want {
+			t.Errorf("backoffFor(%s, %d) = %s, want %s", tc.interval, tc.fails, got, tc.want)
+		}
+		if got := backoffFor(tc.interval, tc.fails); got < tc.interval {
+			t.Errorf("backoffFor(%s, %d) = %s, faster than the config asked for",
+				tc.interval, tc.fails, got)
+		}
+	}
+}
+
+// A request receives only its declared inputs, so a default must resolve against
+// those, not against whatever the caller happened to have in scope. Reading the
+// caller's scope makes a name nobody wired reach the request, and makes a
+// default disagree with the value the call site actually supplied.
+func TestAnInputDefaultReadsTheRequestsOwnInputs(t *testing.T) {
+	var got string
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Path
+		writeJSON(w, http.StatusOK, map[string]any{})
+	})
+
+	req := decodeRequest(t, `
+[input]
+node = { required = true }
+storage = { default = "{{ node }}" }
+
+[send]
+method = "POST"
+path = "/touch/{{ node }}/{{ storage }}"
+`)
+
+	// The caller has its own node, and wires something different.
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req,
+		map[string]config.Expr{"node": "{{ node + '-wired' }}"},
+		eval.Scope{"node": "alpha"})
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if got != "/touch/alpha-wired/alpha-wired" {
+		t.Errorf("path = %s; the default read the caller's node, not the wired one", got)
 	}
 }

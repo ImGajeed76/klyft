@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint test test-root build clean tools css css-watch
+.PHONY: check check-fast fmt lint test race test-root build clean tools css css-watch
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
@@ -70,7 +70,7 @@ css-watch: $(TWSTAMP)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --watch
 
 # The gate. Run this before every commit.
-check: fmt lint test
+check: fmt lint test race
 
 # While iterating. Skips the slower whole-repo lint pass.
 check-fast: fmt
@@ -85,6 +85,16 @@ lint: $(STAMP)
 
 test:
 	go test ./...
+
+# klyft runs a submitted klyft in its own goroutine, serves other requests while
+# it does, and swaps the whole config under readers on reload. None of that is
+# visible to the linter, and a race is the one class of bug that passes every
+# other check and then only shows up on someone else's machine.
+#
+# Part of the gate rather than a separate target: it is seconds once the
+# instrumented build is cached, and a check nobody remembers to run is not one.
+race:
+	go test -race ./...
 
 # `klyft install` creates a system account and writes into /etc and
 # /usr/local/bin, so it cannot run on the machine you are working on. A

@@ -1,9 +1,3 @@
-// Package run builds and executes the HTTP requests a klyft config describes.
-//
-// Building is separated from executing on purpose. Turning a request file plus
-// a set of values into an http.Request is a pure function with no network and no
-// clock, which is the single highest-value thing to test in klyft: a wrong body
-// does not crash, it quietly creates the wrong thing upstream.
 package run
 
 import (

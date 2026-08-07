@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -147,23 +148,34 @@ func NewExecutor(
 	}
 }
 
-// refuseCrossHostRedirect keeps a request on the host the builder approved.
+// refuseCrossHostRedirect keeps a request on the origin the builder approved.
 //
 // Credentials are attached only to requests resolving against the base URL, and
 // that is decided once at build time. A redirect is the only way the bytes can
 // leave. Go drops Authorization and Cookie across origins by itself, but
 // `attach = "header"` takes any name, and X-Api-Token is not on Go's list.
+//
+// The scheme matters as well as the host. An https to http hop keeps the host,
+// so Go does not see a domain change and keeps the header, and the token would
+// go out in clear text. An upgrade the other way is allowed: a server that
+// enforces TLS redirects that way, and arriving on https is not a leak.
 func refuseCrossHostRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 {
 		return nil
 	}
-	from := via[0].URL.Host
-	if !strings.EqualFold(from, req.URL.Host) {
-		return fmt.Errorf(
-			"refused a redirect from %s to %s: klyft does not follow a redirect off the host it was pointed at",
-			from, req.URL.Host)
+	from := via[0].URL
+	switch {
+	case !strings.EqualFold(from.Host, req.URL.Host):
+		return refusedRedirect(from, req.URL, "off the host it was pointed at")
+	case strings.EqualFold(from.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https"):
+		return refusedRedirect(from, req.URL, "from https down to plain HTTP")
 	}
 	return nil
+}
+
+func refusedRedirect(from, to *url.URL, why string) error {
+	return fmt.Errorf("refused a redirect from %s://%s to %s://%s: klyft does not follow a redirect %s",
+		from.Scheme, from.Host, to.Scheme, to.Host, why)
 }
 
 // Do runs one request to completion, polling if it is async.

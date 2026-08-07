@@ -1675,3 +1675,35 @@ value = "1"
 		t.Error("the sidebar does not use the view's own icon")
 	}
 }
+
+// A view is fetched with GET, from a link, a prefetch, a restored tab or an
+// <img src> on someone else's page, so it is the one chain CSRF checking cannot
+// cover. It has to refuse a write itself, the way a form's and a klyft's
+// request blocks already do.
+func TestAViewDoesNotRunAWriteOnLoad(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "write"
+
+  [request.input]
+  target = "on-load"
+
+[[widget]]
+type = "stat"
+label = "Items"
+value = "1"
+`
+	s := newServer(t, up, files)
+
+	if w := get(t, s, "/views/dash", unlocked()); w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("loading a view wrote upstream: %v", calls)
+	}
+}

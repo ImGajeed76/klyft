@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -963,5 +964,36 @@ func TestAnUpstreamEchoingACredentialIsRedacted(t *testing.T) {
 	// would cost the reader the reason.
 	if !strings.Contains(res.Message, "is not valid") {
 		t.Errorf("redacting swallowed the upstream's message: %q", res.Message)
+	}
+}
+
+// The guard exists because `attach = "header"` takes any name and Go only drops
+// its own known headers across a domain change. A scheme downgrade on the same
+// host is not a domain change, so Go keeps the header and the comparison passed:
+// url.Host is "api.example" for both https and http.
+func TestARedirectCannotDowngradeTheScheme(t *testing.T) {
+	hop := func(from, to string) error {
+		t.Helper()
+		a, err := url.Parse(from)
+		if err != nil {
+			t.Fatalf("parsing %s: %v", from, err)
+		}
+		c, err := url.Parse(to)
+		if err != nil {
+			t.Fatalf("parsing %s: %v", to, err)
+		}
+		return refuseCrossHostRedirect(&http.Request{URL: c}, []*http.Request{{URL: a}})
+	}
+
+	if hop("https://api.example/things", "http://api.example/things") == nil {
+		t.Error("a redirect from https to http was followed with the credential attached")
+	}
+	// The ordinary case still works, or nothing that redirects would.
+	if err := hop("https://api.example/things", "https://api.example/elsewhere"); err != nil {
+		t.Errorf("a same-origin redirect was refused: %v", err)
+	}
+	// An upgrade is not a leak: a server enforcing TLS redirects this way.
+	if err := hop("http://api.example/things", "https://api.example/things"); err != nil {
+		t.Errorf("an http to https upgrade was refused: %v", err)
 	}
 }

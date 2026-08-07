@@ -82,8 +82,13 @@ func (s *Server) runViewChain(
 		}
 		call := &view.Request[ref.Index]
 
+		// Only reads, the same rule a form's and a klyft's request blocks
+		// follow. A view is fetched with GET, from a link, a prefetch, a
+		// restored tab or an image on someone else's page, so it is the one
+		// chain no CSRF check can cover and it has to refuse writes itself.
+		// Load already warns about a mutating request here.
 		target, ok := s.conf().Request[call.Use]
-		if !ok || s.callDisabled(call, scope) {
+		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
 			continue
 		}
 

@@ -112,6 +112,8 @@ name = "{{ hostname }}"  # (2)!
 1. A plain TOML value keeps its type. This reaches the API as a JSON boolean.
 2. A lone expression keeps whatever type it evaluated to. See [Expressions](../concepts/expressions.md#a-lone-expression-keeps-its-type).
 
+A body is always sent as JSON, with `Content-Type: application/json`. There is no form-encoded option. An API that wants form encoding takes it in `[send.query]` instead.
+
 ### `success`
 
 Defaults to a status of at least 200 and below 400, which is almost always right and almost never written. It exists for APIs that answer `200` with an error in the body:
@@ -144,7 +146,7 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 | `success` | expression | | Whether the finished operation worked. |
 | `error` | expression | | The message shown when `success` is false. |
 
-Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt's result.
+Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, which is what the example above relies on.
 
 ??? note "Why one mechanism covers every async API"
     Asynchronous APIs look different but differ only in *where* you poll and *how* you know it finished:

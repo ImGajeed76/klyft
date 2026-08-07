@@ -64,6 +64,9 @@ value = "Bearer {{ credential.token }}" # (4)!
 
     The cookie is a different question. It lasts a month, so restarting klyft does not sign anyone out. `POST /forget` expires it.
 
+!!! note "A redirect off the host is refused"
+    klyft follows a redirect only while it stays on the host it was pointed at, and never from `https` down to plain `http`. A redirect is the one way bytes can leave an approved origin after the credential has been attached, and Go drops only the headers it knows about, while `attach = "header"` takes any name. A refused redirect ends the request with the `error` outcome and says what it refused.
+
 === "env = \"NAME\""
     The value is read from the process environment at run time and the visitor is never asked. This is the right choice for an instance that acts as one identity, and for anything running unattended.
 

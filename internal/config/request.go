@@ -29,6 +29,12 @@ type InputDecl struct {
 	Value Value `toml:"value"`
 }
 
+// AnswersItself reports whether the declaration supplies a value without the
+// caller saying anything, which is what excuses a call site from wiring it.
+func (d InputDecl) AnswersItself() bool {
+	return !d.Default.IsZero() || !d.Value.IsZero() || d.Env != ""
+}
+
 // Poll describes how to wait for an operation that outlives its response.
 //
 // A request is async precisely when it has one of these. There is no separate

@@ -107,9 +107,7 @@ func (v *validator) checkDeclaredInputs(
 		if _, supplied := wiring[name]; supplied {
 			continue
 		}
-		// A default, a fixed value, or an environment variable all satisfy a
-		// requirement without the caller saying anything.
-		if !decl.Default.IsZero() || !decl.Value.IsZero() || decl.Env != "" {
+		if decl.AnswersItself() {
 			continue
 		}
 

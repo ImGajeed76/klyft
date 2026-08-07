@@ -336,9 +336,7 @@ func (v *validator) checkStepWiresEverything(file, where string, form *Form, s *
 			continue
 		}
 		decl := form.Input[name]
-		// A default, a fixed value or an environment variable is the form
-		// answering its own question, so the step has nothing to supply.
-		if !decl.Default.IsZero() || !decl.Value.IsZero() || decl.Env != "" {
+		if decl.AnswersItself() {
 			continue
 		}
 		// Required inputs are already reported, with a better message.
@@ -567,7 +565,7 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 	}
 
 	v.checkExprInScope(file, where+" disabled", s.Disabled, scope)
-	v.checkDeclaredInputs(file, where, formInputNames(form), s.Input, scope, form.File)
+	v.checkDeclaredInputs(file, where, form.Input, s.Input, scope, form.File)
 	v.checkStepWiresEverything(file, where, form, s)
 
 	for _, name := range sortedMapKeys(form.Output) {
@@ -725,7 +723,7 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 	}
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
-		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
+		v.checkDeclaredInputs(file, where, target.Input, a.Input, scope, target.File)
 	}
 	v.checkKlyftPrefill(file, where, a, scope)
 
@@ -919,9 +917,6 @@ func typeNames[T ~string](in []T) []string {
 	slices.Sort(out)
 	return out
 }
-
-func formInputNames(f *Form) map[string]InputDecl       { return f.Input }
-func requestInputNames(r *Request) map[string]InputDecl { return r.Input }
 
 // widgetLabel names a widget in a diagnostic.
 //

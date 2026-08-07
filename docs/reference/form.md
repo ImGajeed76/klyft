@@ -190,6 +190,9 @@ Common fields, whatever the type:
 !!! danger "An empty options list renders an empty control"
     klyft does not hide a select whose options resolved to nothing, and does not substitute a message. If that should not be shown, say so: `visible = "{{ len(guests) > 0 }}"`. A rule a reader cannot find in the file is a rule they cannot reason about.
 
+!!! note "What load refuses in a form"
+    Five mistakes are errors rather than surprises in the browser: two elements sharing a `name`, an element that collects a value with no `name` at all, a `select`, `multiselect` or `radio` with no `options`, setting one of `option_value` and `option_label` without the other, and a `validate` rule that sets nothing.
+
 ## `validate`
 
 A list of rules, so each carries its own message and "too small" and "too big" can say different things.

@@ -87,7 +87,7 @@ The one exception is inside a table column, where the names come from a row klyf
 !!! tip "Put it in CI"
     `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.
 
-Errors stop a config loading. Warnings do not, and name things that are legal but usually mistakes, such as a write request wired to run on view load.
+Errors stop a config loading. Warnings do not, and name things that are legal but usually mistakes, such as a write request wired to run on view load. That one is also skipped when the view draws: a view is fetched with GET, so it runs reads only.
 
 ## `klyft apply`
 

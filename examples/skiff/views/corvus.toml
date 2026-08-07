@@ -9,20 +9,27 @@ use = "list-deployments"
   [request.input]
   project = "corvus"
 
+# Both of these are for the empty case only. Once the project has something in
+# it the page is the table and nothing else, which is why they are gated rather
+# than left as a permanent header above real data.
 [[widget]]
 type = "text"
 span = 8
 label = "About"
 value = "Corvus is the newest project. It has one environment, staging, and nothing running in it."
+visible = "{{ len(deployments) == 0 }}"
 
-# An empty page should say what to do next rather than only that it is empty,
-# so the action sits beside the table instead of in the copy below it.
+# An empty page should say what to do next rather than only that it is empty.
+# Secondary, not primary: nothing here is urgent, and a full-span primary button
+# is the loudest thing on the screen.
 [[widget]]
 type = "button"
 span = 4
 label = "Deploy a service"
 icon = "rocket"
+style = "secondary"
 klyft = "deploy"
+visible = "{{ len(deployments) == 0 }}"
 
 [[widget]]
 type = "table"

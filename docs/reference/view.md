@@ -164,7 +164,7 @@ Every widget takes `label` and `visible`. `empty` applies to the four that displ
 ![A view with nothing to list, showing a written explanation and a button to the klyft that fills it](../images/empty-state-light.png){ .light-only }
 ![A view with nothing to list, showing a written explanation and a button to the klyft that fills it](../images/empty-state-dark.png){ .dark-only }
 
-An empty page is also the one most in need of a way forward, and klyft supplies none on its own. The button above is an ordinary `button` widget pointing at a klyft, and the sentence beside it is a `text` widget. Both are in the file.
+An empty page is also the one most in need of a way forward, and klyft supplies none on its own. The sentence above is a `text` widget and the action beside it is a `button` widget pointing at a klyft. Both carry `visible = "{{ len(deployments) == 0 }}"`, so they are the empty state rather than a permanent header: once the project has something in it, the page is the table and nothing else.
 
 ## Table columns
 

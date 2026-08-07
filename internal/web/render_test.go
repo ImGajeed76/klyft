@@ -59,9 +59,11 @@ func guestRow(name, vmid, node, status string) RowView {
 		{Kind: "text", Text: node, Mono: true},
 		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(status)},
 		{
-			Kind: "button", Text: "Reboot", Icon: "rotate-cw",
-			RowName: name, Post: "/actions/reboot-guest",
-			Confirm: "Reboot " + name + "?",
+			Kind: "button", Text: "Reboot", RowName: name,
+			ActionView: ActionView{
+				Icon: "rotate-cw", Post: "/actions/reboot-guest",
+				Confirm: "Reboot " + name + "?",
+			},
 		},
 	}}
 }

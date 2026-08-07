@@ -160,14 +160,16 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 
 func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Scope) web.WidgetView {
 	out := web.WidgetView{
-		Type:        string(w.Type),
-		Label:       w.Label,
-		Span:        w.SpanOrDefault(),
-		MaxHeight:   w.MaxHeight,
-		Icon:        w.Icon,
-		ButtonClass: web.ButtonClassFor(w.Style),
-		Confirm:     s.confirmText(w.Action, scope),
-		Empty:       s.text(w.Empty, scope),
+		Type:      string(w.Type),
+		Label:     w.Label,
+		Span:      w.SpanOrDefault(),
+		MaxHeight: w.MaxHeight,
+		Empty:     s.text(w.Empty, scope),
+		ActionView: web.ActionView{
+			Icon:        w.Icon,
+			ButtonClass: web.ButtonClassFor(w.Style),
+			Confirm:     s.confirmText(w.Action, scope),
+		},
 	}
 
 	if !w.Value.IsZero() {

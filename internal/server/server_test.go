@@ -572,9 +572,9 @@ value = "hello"
 	}
 }
 
-// A column's visible was validated and then never read, so a config could hide
-// a column and klyft would draw it anyway. Evaluated once per table, because a
-// header with cells under only some rows would not line up.
+// A column's `visible` has to be read, not merely validated, and both halves of
+// it have to go: a header with no cells under it is as wrong as cells with no
+// header.
 func TestAHiddenColumnDropsItsHeaderAndItsCells(t *testing.T) {
 	up := newUpstream(t)
 
@@ -1471,8 +1471,8 @@ func TestARunReportsItsKind(t *testing.T) {
 	}
 }
 
-// `refresh` used to render a badge saying "30s" and nothing else, so a view that
-// asked to refresh never did. The label has to come with the mechanism.
+// A badge saying "30s" is not the feature. The label has to come with the
+// mechanism, or a view that asks to refresh never does.
 func TestAViewThatAsksToRefreshActuallyPolls(t *testing.T) {
 	up := newUpstream(t)
 
@@ -1828,10 +1828,9 @@ value = "1"
 	}
 }
 
-// klyft embeds every asset and talks to nothing but its own origin, so the
-// policy costs nothing. frame-ancestors is the one that matters most: a klyft
-// inside someone else's iframe posts same-site, so the Sec-Fetch-Site check
-// would pass and a click could be aimed at it.
+// Every response rather than the pages alone, because the policy is set in one
+// place for all of them and a route added later must not be able to slip past
+// it. See setSecurityHeaders for what each directive is for.
 func TestEveryResponseCarriesASecurityPolicy(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())

@@ -362,7 +362,14 @@ type WidgetView struct {
 	Columns []ColumnView
 	Rows    []RowView
 
-	// Action fields, set when the widget is a button.
+	ActionView
+}
+
+// ActionView is what a widget or a cell needs to be a button.
+//
+// One definition, because a button in a table and a button beside a stat are
+// the same thing drawn in two places.
+type ActionView struct {
 	Icon     string
 	Post     string
 	Href     string
@@ -398,16 +405,8 @@ type CellView struct {
 	// RowName identifies which row a button acts on, so its accessible label
 	// says "Reboot web-01" rather than just "Reboot". During an incident that
 	// is the difference between restarting the right guest and the wrong one.
-	RowName  string
-	Icon     string
-	Post     string
-	Href     string
-	Confirm  string
-	Disabled bool
-
-	// ButtonClass is the style modifier, chosen in Go so the mapping from a
-	// config word to a class lives in one testable place.
-	ButtonClass string
+	RowName string
+	ActionView
 }
 
 // Theme values for [Page.Theme].

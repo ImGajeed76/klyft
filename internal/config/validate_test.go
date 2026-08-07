@@ -603,9 +603,9 @@ help = "{{ let trimmed = trim(a); upper(trimmed) }}"
 }
 
 // A form's [input] is a parameter list. Every declared name must be wired by
-// the step, required or not: klyft used to hand a form the whole accumulated
-// scope, so an unwired input arrived anyway whenever an earlier step happened
-// to collect that name.
+// the step, required or not. Handing a form the accumulated scope instead lets
+// an unwired input arrive whenever an earlier step happened to collect that
+// name, which works until the form is reused somewhere that does not.
 func TestStepMustWireEveryFormInput(t *testing.T) {
 	config := map[string]string{
 		"klyft.toml": minimalGlobal,

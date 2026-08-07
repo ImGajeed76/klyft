@@ -53,10 +53,9 @@ type Action struct {
 
 	// Icon is a Lucide name drawn before the label.
 	//
-	// Declared, never inferred. klyft used to pick a rotate icon for any request
-	// button and a trash for a destructive one, which only makes sense if the
-	// upstream happens to be the one it was written against. No icon means no
-	// icon.
+	// Declared, never inferred: a rotate for every request button and a trash for
+	// every destructive one only makes sense if the upstream is the one klyft was
+	// written against. No icon means no icon.
 	Icon string `toml:"icon"`
 }
 

@@ -1853,6 +1853,17 @@ func TestEveryResponseCarriesASecurityPolicy(t *testing.T) {
 		if h.Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s: X-Content-Type-Options = %q", path, h.Get("X-Content-Type-Options"))
 		}
+		// A half-finished flow travels in hidden inputs, so these pages carry
+		// what the visitor typed and what the upstream returned.
+		if h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: Cache-Control = %q", path, h.Get("Cache-Control"))
+		}
+	}
+
+	// The exception, or every page load re-fetches the stylesheet. The asset URL
+	// carries a content hash, so it is safe to keep.
+	if cc := get(t, s, web.AssetPrefix+"app.css").Header().Get("Cache-Control"); !strings.Contains(cc, "max-age") {
+		t.Errorf("a hashed asset is not cacheable: Cache-Control = %q", cc)
 	}
 }
 

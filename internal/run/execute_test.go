@@ -1273,3 +1273,33 @@ path = "/x/{{ mode }}"
 		t.Errorf("upstream saw %d calls, want 1", n)
 	}
 }
+
+// An API that answers a failure with a useless message and the real reason
+// somewhere else makes klyft report the useless one, because klyft has to
+// guess which key means something. A config that declares `error` does not.
+func TestAFailureMessageCanBeDeclared(t *testing.T) {
+	const body = `{"message":"ok","errors":["disk full","quota exceeded"]}`
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		//nolint:errcheck // nothing consumes a failed write in a test handler
+		w.Write([]byte(body))
+	})
+
+	guessed := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/x"
+`), nil, nil)
+	if !strings.Contains(guessed.Message, "ok") {
+		t.Fatalf("expected the guess to pick the useless key, got %q", guessed.Message)
+	}
+
+	declared := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/x"
+error = "{{ join(response.errors, '; ') }}"
+`), nil, nil)
+	if !strings.Contains(declared.Message, "disk full; quota exceeded") {
+		t.Errorf("declared error: got %q, want the real reason", declared.Message)
+	}
+}

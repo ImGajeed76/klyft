@@ -105,6 +105,13 @@ type Send struct {
 	// written; it exists for APIs that answer 200 with an error in the body.
 	Success Expr `toml:"success"`
 
+	// Error names which part of a failed response is worth showing, with the
+	// response in scope. Without it klyft looks for a few keys APIs commonly
+	// use and falls back to the whole body, which is a guess about your API:
+	// one that answers a failure with {"message":"ok","errors":[...]} reports
+	// "ok". Declare this and there is no guess.
+	Error Expr `toml:"error"`
+
 	Header map[string]Value `toml:"header"`
 	Query  map[string]Value `toml:"query"`
 	Body   map[string]Value `toml:"body"`

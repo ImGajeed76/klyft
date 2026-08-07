@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"time"
@@ -218,7 +219,7 @@ func (e *Executor) execute(
 	}
 	if !ok {
 		res.Outcome = OutcomeFailed
-		res.Message = shorten(e.redact(upstreamMessage(body, status)))
+		res.Message = shorten(e.redact(e.failureMessage(r, local, body, status)))
 		res.Elapsed = e.now().Sub(start)
 		return res
 	}
@@ -240,6 +241,22 @@ func (e *Executor) execute(
 	res.Outcome = OutcomeOK
 	res.Elapsed = e.now().Sub(start)
 	return res
+}
+
+// failureMessage is what the run panel shows for a failed request.
+//
+// The config's own `error` wins, because only it knows which part of a failure
+// body means something. An expression that fails or comes out empty falls back
+// rather than replacing a real message with nothing.
+func (e *Executor) failureMessage(
+	r *config.Request, scope eval.Scope, body []byte, status int,
+) string {
+	if !r.Send.Error.IsZero() {
+		if text, err := e.cache.EvalString(string(r.Send.Error), scope); err == nil && text != "" {
+			return fmt.Sprintf("%d: %s", status, text)
+		}
+	}
+	return upstreamMessage(body, status)
 }
 
 func (e *Executor) lookupRequest(id string) *config.Request {

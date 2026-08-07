@@ -58,6 +58,7 @@ func (v *validator) checkRequest(r *Request) {
 
 	// success and output run after the call, so they may read the response.
 	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse)
+	v.checkExprInScope(file, "error", r.Send.Error, scope, BuiltinResponse)
 	for _, name := range sortedMapKeys(r.Output) {
 		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
 	}

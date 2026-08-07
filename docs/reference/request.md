@@ -107,6 +107,7 @@ The only part of a request that touches the network.
 | `tls_verify` | boolean | the global setting | Overrides certificate checking for this request. |
 | `credential` | list of names | see below | Which credentials attach. |
 | `success` | expression | a 2xx or 3xx status | Whether the response counts as working. |
+| `error` | expression | see below | Which part of a failed response to show. |
 
 And three tables of values:
 
@@ -144,6 +145,18 @@ success = "{{ response.ok == true }}"
 ```
 
 It sees the request's inputs and the response, and no credential: klyft builds that scope without one, so naming it is a load error rather than an empty value at run time.
+
+### `error`
+
+What the run panel shows when `success` is false. It sees the same scope, so it reads the failed body:
+
+```toml
+[send]
+error = "{{ join(response.errors, '; ') }}"
+```
+
+!!! warning "Without it, klyft guesses"
+    It looks for `message`, `error`, `errors` and `detail`, in that order, and falls back to the whole body. That is a guess about your API, and it is wrong for one that answers a failure with `{"message": "ok", "errors": [...]}`: klyft reports `ok`. If your failures are shaped like that, say so here.
 
 ### `credential`
 

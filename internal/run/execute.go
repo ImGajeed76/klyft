@@ -259,15 +259,31 @@ func (e *Executor) lookupRequest(id string) *config.Request {
 //
 // Returns a result when nothing more should happen, which is ordinary rather
 // than a failure: a value nobody has chosen yet, or a request turned off.
+// alwaysDisabled reports whether a condition is off whatever anything holds,
+// which is the only thing worth asking once the inputs have failed to resolve.
+func (e *Executor) alwaysDisabled(disabled config.Expr) bool {
+	if disabled.IsZero() {
+		return false
+	}
+	t, err := e.cache.Get(string(disabled))
+	if err != nil || len(t.Deps()) > 0 {
+		return false
+	}
+	off, err := e.cache.EvalBool(string(disabled), eval.Scope{})
+	return err == nil && off
+}
+
 func (e *Executor) settle(
 	r *config.Request, scope eval.Scope, start time.Time, res *Result,
 	inputs func() (eval.Scope, error),
 ) (resolved, local eval.Scope, stop *Result) {
 	resolved, err := inputs()
 	if err != nil {
-		// `disabled` reads the request's own inputs, and those are what just
-		// failed. Only a condition reading none of them can still be answered.
-		if off, offErr := e.cache.EvalBool(string(r.Disabled), eval.Scope{}); offErr == nil && off {
+		// Only a condition that reads nothing at all. `disabled` reads the
+		// request's own inputs and those are what just failed, and an unknown
+		// name evaluates to nil here rather than refusing, so `{{ mode != 'x' }}`
+		// would come back true against an empty scope and hide the failure.
+		if e.alwaysDisabled(r.Disabled) {
 			return nil, nil, e.skip(res, start, "disabled")
 		}
 		// Not an error: the value simply is not chosen yet. Skipping is what

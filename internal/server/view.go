@@ -35,9 +35,13 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		page.Refresh = view.Refresh.String()
 		// Milliseconds rather than the config's own spelling, because htmx parses
 		// its own duration syntax and "1m30s" is not one of its. Not whole
-		// seconds, which drop the remainder and round anything under a second
-		// down to no wait at all.
-		page.RefreshEvery = strconv.FormatInt(d.Milliseconds(), 10)
+		// seconds, which drop the remainder and round anything under one down to
+		// zero.
+		//
+		// Floored at a millisecond, the same floor a poll gets, because zero is
+		// not a fast refresh: htmx reads "every 0ms" as no trigger at all, so the
+		// page would sit still while the bar above it said it was refreshing.
+		page.RefreshEvery = strconv.FormatInt(max(d.Milliseconds(), 1), 10)
 		page.RefreshURL = "/views/" + id
 	}
 

@@ -1225,3 +1225,30 @@ upid = "{{ 'UPID:1234' }}"
 		t.Errorf("an output reading the poll target's own input was empty: %q", res.Message)
 	}
 }
+
+// An unknown name evaluates to nil rather than refusing, so a condition written
+// in the negative comes back true against an empty scope. Answering `disabled`
+// that way once the inputs have failed hides the failure behind a skip, and a
+// submit chain continues past a skip.
+func TestADisabledConditionThatReadsAnInputCannotAnswerWithoutOne(t *testing.T) {
+	for _, tc := range []struct {
+		name, disabled string
+		want           Outcome
+	}{
+		{"reads an input", `{{ mode != 'live' }}`, OutcomeError},
+		{"reads nothing", `{{ true }}`, OutcomeSkipped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+			res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t,
+				"disabled = \""+tc.disabled+"\"\n\n[input]\nmode = { value = \"live\" }\n"+
+					"token = { env = \"KLYFT_TEST_NOT_SET_EVER\", required = true }\n\n"+
+					"[send]\nmethod = \"POST\"\npath = \"/create\"\n"), nil, nil)
+
+			if res.Outcome != tc.want {
+				t.Errorf("outcome %s (%q), want %s", res.Outcome, res.Message, tc.want)
+			}
+		})
+	}
+}

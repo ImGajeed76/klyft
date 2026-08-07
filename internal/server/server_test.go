@@ -2110,3 +2110,20 @@ func TestARefreshKeepsTheIntervalItAsksFor(t *testing.T) {
 		}
 	}
 }
+
+// htmx reads "every 0ms" as no trigger at all, so a refresh finer than a
+// millisecond would leave the page still while the bar above it said otherwise.
+func TestASubMillisecondRefreshStillRefreshes(t *testing.T) {
+	up := newUpstream(t)
+	files := fixture()
+	files["views/dash.toml"] = "title = \"Dash\"\nrefresh = \"500us\"\n\n" +
+		"[[widget]]\ntype = \"stat\"\nlabel = \"One\"\nvalue = \"1\"\n"
+
+	body := get(t, newServer(t, up, files), "/views/dash", unlocked()).Body.String()
+	if strings.Contains(body, "every 0ms") {
+		t.Error("the view renders a trigger htmx will never fire")
+	}
+	if !strings.Contains(body, "every 1ms") {
+		t.Error("the refresh was not floored to the shortest wait klyft honours")
+	}
+}

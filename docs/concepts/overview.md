@@ -103,6 +103,14 @@ One `klyft.toml` for the instance, then a directory per kind. A file's name is i
 !!! warning "klyft does not authorize anything"
     klyft enforces nothing the API does not already enforce. If a token cannot delete a machine, the button is still drawn and the API still refuses, in its own words. Hiding a control is presentation, never protection. See [Credentials](./credentials.md).
 
+## How klyft was built
+
+The idea and the architecture are Oliver's: what klyft is for, the four file kinds, strict top to bottom, and the rule that nothing is implicit.
+
+The code was written by Claude Opus 5, against tests, and reviewed as it went by Oliver and by other agents. This page says so because it is true and worth knowing, not as a caveat.
+
+klyft is also software he runs himself, which is the part that matters for anyone deciding whether to use it: what breaks gets fixed, and what is missing gets added.
+
 ## Where to go next
 
 !!! cards { cols=2 }

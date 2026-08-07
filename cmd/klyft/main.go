@@ -33,6 +33,18 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
+// The command names, as constants because each appears in the dispatch below,
+// in the flag set it builds, and in the header it prints.
+const (
+	cmdServeName   = "serve"
+	cmdVerifyName  = "verify"
+	cmdApplyName   = "apply"
+	cmdInstallName = "install"
+	cmdDebugName   = "debug"
+	cmdVersionName = "version"
+	cmdHelpName    = "help"
+)
+
 // run returns the process exit code, so main stays a single line and everything
 // below is testable without exiting the test binary.
 func run(args []string) int {
@@ -42,21 +54,21 @@ func run(args []string) int {
 
 	command, rest := args[0], args[1:]
 	switch command {
-	case "serve":
+	case cmdServeName:
 		// Bare `klyft` also serves, but "serve" is what a person types, so it
 		// should not be an error.
 		return cmdServe(rest)
-	case "verify":
+	case cmdVerifyName:
 		return cmdVerify(rest)
-	case "apply":
+	case cmdApplyName:
 		return cmdApply(rest)
-	case "install":
+	case cmdInstallName:
 		return cmdInstall(rest)
-	case "debug":
+	case cmdDebugName:
 		return cmdDebug(rest)
-	case "version":
+	case cmdVersionName:
 		return cmdVersion()
-	case "help", "-h", "--help":
+	case cmdHelpName, "-h", "--help":
 		usage()
 		return 0
 	default:
@@ -97,14 +109,14 @@ func configFlags(name string) (*flag.FlagSet, *string) {
 // cmdVerify loads the config and reports what is wrong with it, without
 // starting anything.
 func cmdVerify(args []string) int {
-	fs, dir := configFlags("verify")
+	fs, dir := configFlags(cmdVerifyName)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
 	r := cli.NewStdoutReporter()
 	root := resolveDir(*dir)
-	r.Header("verify", root)
+	r.Header(cmdVerifyName, root)
 
 	cfg, diags, err := config.LoadAndValidate(root)
 	if err != nil {
@@ -205,7 +217,7 @@ func resolveDir(dir string) string {
 }
 
 func cmdServe(args []string) int {
-	fs, dir := configFlags("serve")
+	fs, dir := configFlags(cmdServeName)
 	port := fs.Int("port", 0, "override the configured port")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -222,9 +234,9 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	r := cli.NewStdoutReporter()
 	root := resolveDir(dir)
 
-	name := "serve"
+	name := cmdServeName
 	if debug {
-		name = "debug"
+		name = cmdDebugName
 	}
 	r.Banner()
 	r.Header(name, root)
@@ -320,14 +332,14 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 // worse than one that never happens, because the server was working a moment
 // ago and now is not.
 func cmdApply(args []string) int {
-	fs, dir := configFlags("apply")
+	fs, dir := configFlags(cmdApplyName)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
 	r := cli.NewStdoutReporter()
 	root := resolveDir(*dir)
-	r.Header("apply", root)
+	r.Header(cmdApplyName, root)
 
 	cfg, diags, err := config.LoadAndValidate(root)
 	if err != nil {
@@ -367,7 +379,7 @@ func cmdApply(args []string) int {
 
 // cmdInstall writes the systemd unit and puts the binary where it belongs.
 func cmdInstall(args []string) int {
-	fs, dir := configFlags("install")
+	fs, dir := configFlags(cmdInstallName)
 	andStart := fs.Bool("and-start", false, "start the service after installing")
 	dryRun := fs.Bool("dry-run", false, "print what would happen and stop")
 	if err := fs.Parse(args); err != nil {
@@ -377,7 +389,7 @@ func cmdInstall(args []string) int {
 	r := cli.NewStdoutReporter()
 	root := resolveDir(*dir)
 	r.Banner()
-	r.Header("install", root)
+	r.Header(cmdInstallName, root)
 
 	plan, err := service.Plan(root)
 	if err != nil {
@@ -426,7 +438,7 @@ func cmdInstall(args []string) int {
 }
 
 func cmdDebug(args []string) int {
-	fs, dir := configFlags("debug")
+	fs, dir := configFlags(cmdDebugName)
 	allowWrite := fs.Bool("allow-write", false, "permit write requests in debug mode")
 	port := fs.Int("port", 0, "override the debug port")
 	if err := fs.Parse(args); err != nil {

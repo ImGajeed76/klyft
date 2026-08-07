@@ -51,6 +51,11 @@ value = "Bearer {{ credential.token }}" # (4)!
 3. One of `header`, `cookie`, or `query`, with the matching field name beside it.
 4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
+!!! info "A credential never comes back out"
+    Every message klyft records, in the run panel, the run JSON and the log, has its credential values replaced with `[redacted]` first, including their percent-encoded forms, since a credential attached to the query is part of a URL and a URL is what a transport error prints. An upstream that echoes a rejected token back is covered by the same pass.
+
+    A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
+
 ## Where the secret lives
 
 === "input = true"

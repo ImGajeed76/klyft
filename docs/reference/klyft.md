@@ -117,6 +117,9 @@ form = "pick-node"
 nodes = "{{ nodes }}"
 ```
 
+!!! note "These run again at submit"
+    Submitting re-walks the klyft rather than trusting what the browser posted back, so every `[[request]]` block runs once more. A next free id is only true at the moment it is asked for, and submitting on one read minutes earlier is how two people are handed the same one. The cost is that these blocks are fetched again on the way to a submit.
+
 ## `[[submit]]`
 
 The write. Submit entries are **not** part of the block order: they always run after every step, in the order they are written.

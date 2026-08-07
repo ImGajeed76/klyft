@@ -147,7 +147,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
       Fires one request or opens one klyft. See [Buttons](#buttons).
 
-Every widget takes `label`, `visible`, `disabled`, and `empty`.
+Every widget takes `label`, `visible`, `disabled`, and `empty`. A `label` is plain text: an expression in one is refused at load, the same as a form's, because a heading that changes as you read moves the ground under you.
 
 !!! tip "`empty` is an authored empty state"
     Shown in place of the widget's value when there is none. Without it a table falls back to a flat "Nothing to show.", and a stat to a dash, which say only that klyft has nothing rather than what the reader should make of it. The right sentence depends on what the widget is, which is why writing it is worth the line.
@@ -156,7 +156,7 @@ Every widget takes `label`, `visible`, `disabled`, and `empty`.
 
 | Field | Type | Meaning |
 | ---------- | ---------- | ------- |
-| `label` | string | The column heading. |
+| `label` | plain string | The column heading, or a button column's text. An expression in it is refused at load. |
 | `value` | expression | Evaluated per row, with `row` and `index` in scope. |
 | `type` | string | `badge` renders the cell as a status pill, `button` as a per-row button. Omitted, the cell is text. |
 | `mono` | boolean | Set the column in tabular monospace. |

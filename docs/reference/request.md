@@ -93,7 +93,7 @@ The only part of a request that touches the network.
 | Field | Type | Default | Meaning |
 | ------------ | -------- | ------- | ------- |
 | `method` | string | `GET` | The HTTP method. |
-| `path` | expression | required | Absolute when it carries a scheme, otherwise relative to `base_url`. |
+| `path` | expression | required | Absolute when it carries a scheme, otherwise relative to `base_url`. Expression results are escaped; see below. |
 | `timeout` | duration | the global `api.timeout`, else 30s | Bounds this single HTTP call. |
 | `tls_verify` | boolean | the global setting | Overrides certificate checking for this request. |
 | `credential` | list of names | see below | Which credentials attach. |
@@ -117,6 +117,13 @@ name = "{{ hostname }}"  # (2)!
 2. A lone expression keeps whatever type it evaluated to. See [Expressions](../concepts/expressions.md#a-lone-expression-keeps-its-type).
 
 A body is always sent as JSON, with `Content-Type: application/json`. There is no form-encoded option. An API that wants form encoding takes it in `[send.query]` instead.
+
+!!! note "What an expression in a path may become"
+    Each expression result is escaped for where it lands: as a path segment before the `?`, and as a query value after it. So a value with a slash or a space in it addresses the resource you named rather than a different one.
+
+    Three results are refused outright, and the request fails: an empty string, `.`, and `..`. Escaping cannot help, since `%2E` decodes back to a dot and a server resolving `..` reaches an endpoint the config never named. An empty segment disappears on any proxy that merges slashes.
+
+    A path that is nothing but one expression is passed through unescaped, because then it is the whole URL rather than a piece of one.
 
 ### `success`
 
@@ -157,6 +164,8 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 
     It also rides through the checks that keep writes out of a view and out of a form redrawn on every keystroke, which is why the rule lives on the poll block rather than on each of those.
 
+    A `use` naming the request it sits in is refused too: it would never terminate.
+
 Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, which is what the example above relies on.
 
 ??? note "Why one mechanism covers every async API"
@@ -167,6 +176,9 @@ Inside `until`, `success` and `error`, the name `poll` holds the most recent pol
     - re-reading the resource until its own status field says ready.
 
     All three are the same shape: point `use` at a request and wire its inputs from the first response. That is why there is no `async = true`, no callback registry, and no second kind of request.
+
+!!! note "A redirect is followed at most ten times"
+    The same cap Go applies by default. An upstream redirecting to itself would otherwise turn one request into thousands, all carrying the credential, bounded only by the send timeout. See [Credentials](../concepts/credentials.md) for the two redirects klyft refuses outright.
 
 !!! warning "`timeout` here is not `send.timeout`"
     `send.timeout` bounds one HTTP call. `send.poll.timeout` bounds the whole wait. Reaching the poll timeout produces the `timed out` outcome, which does not cancel anything upstream.

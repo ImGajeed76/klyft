@@ -905,3 +905,63 @@ path = "/touch/{{ node }}/{{ storage }}"
 		t.Errorf("path = %s; the default read the caller's node, not the wired one", got)
 	}
 }
+
+// A query-attached credential is part of the URL, and the URL goes into the
+// error when a request cannot be made. That message is logged and handed to the
+// browser, which keeps it in localStorage, so a transport failure, the normal
+// state of a homelab upstream after a reboot, writes the token to disk.
+func TestATransportErrorDoesNotCarryAQueryCredential(t *testing.T) {
+	const secret = "s3cret-token-value"
+
+	global := &config.Global{}
+	// A port nothing is listening on, so the send fails at the transport.
+	global.API.BaseURL = "http://127.0.0.1:1"
+	global.Credential = []config.Credential{{
+		Name: "token", Attach: config.AttachQuery, Query: "api_key",
+		Value: config.Expr("{{ credential.token }}"),
+	}}
+
+	e := NewExecutor(global, eval.NewCache(),
+		map[string]string{"token": secret}, func(string) *config.Request { return nil })
+
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/things\"\n"), nil, nil)
+
+	if res.Outcome != OutcomeError {
+		t.Fatalf("outcome: got %s (%s), want an error", res.Outcome, res.Message)
+	}
+	if strings.Contains(res.Message, secret) {
+		t.Errorf("the credential is in the message klyft logs and stores:\n%s", res.Message)
+	}
+}
+
+// klyft passes an upstream's own wording through, which is usually what a
+// reader needs. An API that echoes the key it rejected must not have that
+// echoed onward into the journal and the browser's storage.
+func TestAnUpstreamEchoingACredentialIsRedacted(t *testing.T) {
+	const secret = "s3cret-token-value"
+
+	up := newUpstream(t, jsonHandler(http.StatusUnauthorized, map[string]any{
+		upstreamFieldMessage: "the key " + secret + " is not valid",
+	}))
+
+	global := &config.Global{}
+	global.API.BaseURL = up.URL
+	global.Credential = []config.Credential{{
+		Name: "token", Attach: config.AttachHeader, Header: "Authorization",
+		Value: config.Expr("{{ credential.token }}"),
+	}}
+
+	e := NewExecutor(global, eval.NewCache(),
+		map[string]string{"token": secret}, func(string) *config.Request { return nil })
+
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/things\"\n"), nil, nil)
+
+	if strings.Contains(res.Message, secret) {
+		t.Errorf("the credential came back through the upstream's message:\n%s", res.Message)
+	}
+	// The rest of the upstream's wording still has to survive, or redacting
+	// would cost the reader the reason.
+	if !strings.Contains(res.Message, "is not valid") {
+		t.Errorf("redacting swallowed the upstream's message: %q", res.Message)
+	}
+}

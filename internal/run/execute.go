@@ -95,6 +95,10 @@ type Executor struct {
 	global  *config.Global
 	lookup  func(id string) *config.Request
 
+	// secrets are the credential values, kept so they can be scrubbed back out
+	// of anything klyft reports. See redact.
+	secrets []string
+
 	// clients are memoised per TLS setting, because a config may legitimately
 	// mix a self-signed upstream with a public API and each needs its own
 	// transport.
@@ -127,6 +131,7 @@ func NewExecutor(
 		cache:     cache,
 		global:    global,
 		lookup:    lookup,
+		secrets:   secretValues(credentials),
 		verifying: &http.Client{CheckRedirect: refuseCrossHostRedirect},
 		skipping: &http.Client{
 			CheckRedirect: refuseCrossHostRedirect,
@@ -178,7 +183,44 @@ func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eva
 	})
 }
 
+// run reports what one request did, with every credential value scrubbed out.
+//
+// A message reaches the journal and the browser's storage, and a credential
+// attached to the query string is part of the URL, which lands in a transport
+// error twice over: once in klyft's own wording and once inside the *url.Error
+// underneath it. Scrubbing the values is the only thing that catches both, and
+// it covers an upstream that echoes a key back in its error body too.
 func (e *Executor) run(
+	ctx context.Context, r *config.Request, scope eval.Scope, build func() (*Built, error),
+) *Result {
+	res := e.execute(ctx, r, scope, build)
+	res.Message = e.redact(res.Message)
+	return res
+}
+
+// redact replaces every credential value with a marker.
+func (e *Executor) redact(text string) string {
+	for _, secret := range e.secrets {
+		text = strings.ReplaceAll(text, secret, "[redacted]")
+	}
+	return text
+}
+
+// secretValues collects the values worth scrubbing. A short one is skipped: a
+// credential of "1" would blank every digit in every message.
+func secretValues(credentials map[string]string) []string {
+	const shortest = 6
+
+	out := make([]string, 0, len(credentials))
+	for _, v := range credentials {
+		if len(v) >= shortest {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (e *Executor) execute(
 	ctx context.Context, r *config.Request, scope eval.Scope, build func() (*Built, error),
 ) *Result {
 	start := e.now()

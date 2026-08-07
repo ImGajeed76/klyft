@@ -180,16 +180,12 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 
 func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Scope) web.WidgetView {
 	out := web.WidgetView{
-		Type:      string(w.Type),
-		Label:     w.Label,
-		Span:      w.SpanOrDefault(),
-		MaxHeight: w.MaxHeight,
-		Empty:     s.text(w.Empty, scope),
-		ActionView: web.ActionView{
-			Icon:        w.Icon,
-			ButtonClass: web.ButtonClassFor(w.Style),
-			Confirm:     s.confirmText(w.Action, scope),
-		},
+		Type:       string(w.Type),
+		Label:      w.Label,
+		Span:       w.SpanOrDefault(),
+		MaxHeight:  w.MaxHeight,
+		Empty:      s.text(w.Empty, scope),
+		ActionView: s.actionView(w.Action, scope),
 	}
 
 	if !w.Value.IsZero() {
@@ -202,18 +198,32 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		out.Disabled = disabled
 	}
 
-	// Where it goes, and nothing about what it looks like. klyft has no idea
-	// what a request does, so it picks no icon: the config says or it stays
-	// bare.
-	switch {
-	case w.Klyft != "":
-		out.Href = withInputs("/klyfts/"+w.Klyft, w.Input, scope, s)
-	case w.Request != "":
-		out.Post = withInputs("/actions/"+w.Request, w.Input, scope, s)
-	}
-
 	if w.Type == config.WidgetTable {
 		out.Columns, out.Rows = s.buildTable(view, w, scope)
+	}
+	return out
+}
+
+// actionView renders everything a button needs except whether it is disabled,
+// which a widget and a column each declare in their own right.
+//
+// Shared because a button in a table row and a button beside a stat differ in
+// what scope they read, and in nothing else.
+//
+// It says where the button goes and nothing about what it means: klyft has no
+// idea what a request does, so it picks no icon. The config says, or it stays
+// bare.
+func (s *Server) actionView(a config.Action, scope eval.Scope) web.ActionView {
+	out := web.ActionView{
+		Icon:        a.Icon,
+		ButtonClass: web.ButtonClassFor(a.Style),
+		Confirm:     s.confirmText(a, scope),
+	}
+	switch {
+	case a.Klyft != "":
+		out.Href = withInputs("/klyfts/"+a.Klyft, a.Input, scope, s)
+	case a.Request != "":
+		out.Post = withInputs("/actions/"+a.Request, a.Input, scope, s)
 	}
 	return out
 }
@@ -314,16 +324,8 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 	case config.WidgetButton:
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
-		cell.Confirm = s.confirmText(c.Action, rowScope)
-		cell.ButtonClass = web.ButtonClassFor(c.Style)
-		cell.Icon = c.Icon
 		cell.RowName = rowLabel(fields)
-		switch {
-		case c.Klyft != "":
-			cell.Href = withInputs("/klyfts/"+c.Klyft, c.Input, rowScope, s)
-		case c.Request != "":
-			cell.Post = withInputs("/actions/"+c.Request, c.Input, rowScope, s)
-		}
+		cell.ActionView = s.actionView(c.Action, rowScope)
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:
 		// Rendered as text.

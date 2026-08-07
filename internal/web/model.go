@@ -3,6 +3,7 @@ package web
 import (
 	"html/template"
 
+	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/run"
 )
 
@@ -476,15 +477,15 @@ const (
 // rejected; this only guards a view built without validation.
 func ButtonClassFor(style string) string {
 	switch style {
-	case "secondary":
+	case config.StyleSecondary:
 		return ButtonSecondary
-	case "destructive":
+	case config.StyleDestructive:
 		return ButtonDestructive
-	case "outline":
+	case config.StyleOutline:
 		return ButtonOutline
-	case "ghost":
+	case config.StyleGhost:
 		return ButtonGhost
-	case "link":
+	case config.StyleLink:
 		return ButtonLink
 	default:
 		return ButtonDefault

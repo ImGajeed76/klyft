@@ -330,7 +330,7 @@ func (e *Executor) execute(
 	}
 	if !ok {
 		res.Outcome = OutcomeFailed
-		res.Message = e.upstreamMessage(body, status)
+		res.Message = shorten(e.redact(upstreamMessage(body, status)))
 		res.Elapsed = e.now().Sub(start)
 		return res
 	}
@@ -635,10 +635,7 @@ const upstreamFieldMessage = "message"
 // Upstream errors name the exact permission or constraint that failed, which is
 // usually all a reader needs, so klyft passes them through rather than
 // paraphrasing.
-//
-// Scrubbed before it is shortened: cutting first can land inside a credential
-// the upstream echoed back, leaving a prefix that no longer matches anything.
-func (e *Executor) upstreamMessage(body []byte, status int) string {
+func upstreamMessage(body []byte, status int) string {
 	text := ""
 	var decoded map[string]any
 	if err := json.Unmarshal(body, &decoded); err == nil {
@@ -653,16 +650,23 @@ func (e *Executor) upstreamMessage(body []byte, status int) string {
 		text = string(body)
 	}
 
-	text = e.redact(text)
-
-	const maxInline = 300
-	if len(text) > maxInline {
-		text = text[:maxInline] + "..."
-	}
 	if text == "" {
 		return strconv.Itoa(status)
 	}
 	return fmt.Sprintf("%d: %s", status, text)
+}
+
+// shorten caps a message for the run panel.
+//
+// Always applied after scrubbing, never before: cutting first can land inside a
+// credential the upstream echoed back, leaving a prefix that no longer matches
+// anything to scrub.
+func shorten(text string) string {
+	const maxInline = 300
+	if len(text) > maxInline {
+		return text[:maxInline] + "..."
+	}
+	return text
 }
 
 // cloneScope copies a scope so a request cannot alter its caller's state.

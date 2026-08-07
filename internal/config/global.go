@@ -152,10 +152,8 @@ func (g *Global) BindsBeyondLoopback() bool {
 
 // IsLoopbackHost reports whether a host name or address is this machine.
 //
-// One definition, because the rebinding guard asks the same question of an
-// inbound Host header that this asks of the configured bind, and two spellings
-// of it drift: EqualFold matters here, since "Localhost" binds loopback just as
-// well and missing that turns the guard off without saying anything.
+// EqualFold matters: bind = "Localhost" is loopback, and treating it as wide
+// turns the rebinding guard off without saying anything.
 func IsLoopbackHost(name string) bool {
 	if strings.EqualFold(name, "localhost") {
 		return true

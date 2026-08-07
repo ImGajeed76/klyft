@@ -93,17 +93,11 @@ func (v *validator) checkDeclaredInputs(
 ) {
 	for _, name := range sortedMapKeys(wiring) {
 		if _, ok := declared[name]; !ok {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     file,
-				Summary:  fmt.Sprintf("%s supplies %q, which is not one of its inputs", where, name),
-				Detail:   declaredInputsDetail(declared, targetFile),
-				Hint:     hintNearest(name, sortedMapKeys(declared)),
-			})
-			continue
+			continue // Already reported by checkWiredNames.
 		}
 		v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), wiring[name], scope, builtins...)
 	}
+	v.checkWiredNames(file, where, declared, wiring, targetFile)
 
 	for _, name := range sortedMapKeys(declared) {
 		decl := declared[name]
@@ -131,6 +125,29 @@ func (v *validator) checkDeclaredInputs(
 			d.Hint = fmt.Sprintf("%q is in scope here. Wire it with: %s = \"{{ %s }}\"", name, name, name)
 		}
 		v.diags.Add(d)
+	}
+}
+
+// checkWiredNames refuses a call site supplying a name the target never
+// declared.
+//
+// Separate from the expressions, which need a scope. A table column has none:
+// its values read a row klyft cannot know without running the request. The
+// names are still knowable, so they are still checked.
+func (v *validator) checkWiredNames(
+	file, where string, declared map[string]InputDecl, wiring map[string]Expr, targetFile string,
+) {
+	for _, name := range sortedMapKeys(wiring) {
+		if _, ok := declared[name]; ok {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s supplies %q, which is not one of its inputs", where, name),
+			Detail:   declaredInputsDetail(declared, targetFile),
+			Hint:     hintNearest(name, sortedMapKeys(declared)),
+		})
 	}
 }
 

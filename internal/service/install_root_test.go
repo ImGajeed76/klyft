@@ -21,8 +21,7 @@ func requireRoot(t *testing.T) {
 	}
 }
 
-// The account exists to drop privileges to, so the things that make it useless
-// are a login shell and a home directory nobody asked for.
+// A home directory nobody asked for makes the drop-privileges account useless.
 func TestEnsureUserCreatesASystemAccount(t *testing.T) {
 	requireRoot(t)
 
@@ -123,8 +122,8 @@ func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	}
 }
 
-// The link is planted at the name the install used to write, which is the one
-// an attacker could have predicted.
+// The link is planted at target + ".new", the predictable name. Nothing writes
+// there now, so this fails only if someone reintroduces a fixed one.
 func TestInstallBinaryDoesNotWriteThroughAPlantedLink(t *testing.T) {
 	requireRoot(t)
 

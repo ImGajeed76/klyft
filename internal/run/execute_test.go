@@ -999,8 +999,9 @@ func TestAnUpstreamEchoingACredentialIsRedacted(t *testing.T) {
 func TestALongMessageIsScrubbedBeforeItIsShortened(t *testing.T) {
 	const secret = "s3cret-token-value-that-is-long-enough-to-straddle"
 
-	// Not JSON, so it takes the path that shortens, and positioned so the cut
-	// lands inside the token: an HTML error page from a gateway looks like this.
+	// Not JSON, so the whole body becomes the message and runs past the cut,
+	// positioned so the cut lands inside the token. A gateway's HTML error page
+	// is the ordinary way that happens.
 	body := strings.Repeat("x", 255) + " the key " + secret + " is not valid"
 
 	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -1126,5 +1127,54 @@ size = "{{ disk.size }}"
 	}
 	if n := up.requests.Load(); n != 0 {
 		t.Errorf("a disabled request was sent, upstream saw %d", n)
+	}
+}
+
+// A request that fails partway through its outputs must contribute none of
+// them. The chains that draw a page merge whatever comes back, so a partial set
+// makes two identical page loads render differently.
+func TestAFailedRequestContributesNoOutputs(t *testing.T) {
+	for range 20 {
+		up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"a": 1}))
+
+		res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/x"
+
+[output]
+good = "{{ response.a }}"
+bad = "{{ response.missing.deep }}"
+`), nil, nil)
+
+		if res.Outcome != OutcomeError {
+			t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeError)
+		}
+		if len(res.Outputs) != 0 {
+			t.Fatalf("a failed request contributed %v", res.Outputs)
+		}
+	}
+}
+
+// An input that cannot resolve must not defeat `disabled`. A required env var
+// nobody set is the ordinary shape: the request is turned off, so whether its
+// environment is complete was never going to matter.
+func TestADisabledRequestIsSkippedWhenAnInputCannotResolve(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+disabled = "{{ true }}"
+
+[input]
+token = { env = "KLYFT_TEST_DEFINITELY_NOT_SET", required = true }
+
+[send]
+path = "/thing"
+`), nil, nil)
+
+	if res.Outcome != OutcomeSkipped || res.Message != "disabled" {
+		t.Errorf("outcome %s (%q), want skipped (\"disabled\")", res.Outcome, res.Message)
+	}
+	if n := up.requests.Load(); n != 0 {
+		t.Errorf("upstream saw %d calls", n)
 	}
 }

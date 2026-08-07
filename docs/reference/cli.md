@@ -82,7 +82,19 @@ klyft verify -config /etc/klyft
 
 Because klyft can compute the exact scope at every block without running anything, `verify` catches wiring mistakes rather than only syntax: a name nothing declares, a step that leaves an input unwired, a widget span outside 1 to 12, a destructive action with no confirmation.
 
-The one exception is inside a table column, where the names come from a row klyft has not fetched. There it checks the syntax and stops. See [Wiring and scope](../concepts/wiring.md).
+It also refuses a key it does not recognise, anywhere in any file, and suggests the nearest one it does:
+
+!!! output { type=danger }
+    ```text
+      ✗ requests/reboot-guest.toml
+        unknown key "send.mehtod"
+
+        → Did you mean "method"?
+    ```
+
+    A key klyft ignored would be a line in the file that does nothing, which is the failure this whole design exists to prevent.
+
+The one exception is the expressions inside a table column, where the names come from a row klyft has not fetched. Those it checks for syntax and no more; a button column's own wiring is still checked in full. See [Wiring and scope](../concepts/wiring.md).
 
 !!! tip "Put it in CI"
     `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.

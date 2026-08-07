@@ -84,9 +84,7 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 // checkPathResolves refuses a relative path with nothing to resolve against.
 //
 // Otherwise the request builds fine and fails on the first click, which is the
-// shape of error klyft exists to catch earlier. A path starting with an
-// expression, or carrying a scheme anywhere, is left alone: it might render its
-// own host.
+// shape of error klyft exists to catch earlier.
 func (v *validator) checkPathResolves(r *Request) {
 	path := strings.TrimSpace(string(r.Send.Path))
 	if v.cfg.Global.API.BaseURL != "" || path == "" {
@@ -533,9 +531,6 @@ func (v *validator) checkKlyft(k *Klyft) {
 // checkKlyftRequest validates a request block between a klyft's steps.
 //
 // The block runs while a step is drawn, and a step is drawn again on every
-// keystroke, so klyft only runs a read there. A write is therefore not a risky
-// thing that happens, it is a thing that never happens, and its outputs stay
-// unset for everything below.
 func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
 	v.checkUseRef(k.File, "request", ref, scope)
 
@@ -543,12 +538,7 @@ func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
 }
 
 // checkRedrawnRequestIsRead refuses a write in a chain that runs while a page is
-// being drawn.
-//
-// A form is redrawn on every keystroke and a klyft's steps redraw with it, so
-// klyft runs only a read in either. A write there is not a risky thing that
-// happens, it is a thing that never happens, and its outputs stay unset for
-// everything below.
+// being drawn: a form redraws on every keystroke, and a klyft's steps with it.
 func (v *validator) checkRedrawnRequestIsRead(file, where string, ref *UseRef) {
 	target, ok := v.cfg.Request[ref.Use]
 	if !ok || target.IsSafe() {
@@ -709,6 +699,9 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	case c.Type == WidgetButton:
 		v.checkActionShape(file, where, c.Label, c.Action)
 		v.checkKlyftPrefill(file, where, c.Action, nil)
+		if target, ok := v.cfg.Request[c.Request]; ok {
+			v.checkWiredNames(file, where, target.Input, c.Input, target.File)
+		}
 	case c.IsSet():
 		v.diags.Add(notAButton(file, where))
 	}
@@ -725,8 +718,7 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	}
 }
 
-// notAButton reports wiring that is checked and then never drawn, because only
-// a button acts on it.
+// notAButton reports wiring that is checked and then never drawn.
 func notAButton(file, where string) Diagnostic {
 	return Diagnostic{
 		Severity: SeverityError,
@@ -757,12 +749,9 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 	}
 }
 
-// checkKlyftPrefill checks what a button opening a klyft hands it.
-//
-// A klyft declares no inputs, so these are not wiring in the usual sense: they
-// arrive as the first step's answers, and the names have to be that form's
-// controls. Nothing prefills a name that matches none, so it is the shape klyft
-// refuses everywhere else, a config saying something that never happens.
+// checkKlyftPrefill checks what a button opening a klyft hands it. A klyft
+// declares no inputs, so these arrive as the first step's answers and the names
+// have to be that form's controls.
 func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope) {
 	target, ok := v.cfg.Klyft[a.Klyft]
 	if !ok || len(target.Step) == 0 {
@@ -800,11 +789,8 @@ func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope
 }
 
 // checkActionShape validates a button's destination and how it is drawn, and
-// reports whether it names one at all.
-//
-// Everything here is independent of scope, which is what lets a column share it:
-// a column's expressions read a row klyft cannot know, so they are compiled and
-// no more.
+// reports whether it names one at all. Independent of scope throughout, which is
+// what lets a column share it.
 func (v *validator) checkActionShape(file, where, label string, a Action) bool {
 	if !a.IsSet() {
 		v.diags.Errorf(file, 0, "%s is a button but names neither a request nor a klyft", where)

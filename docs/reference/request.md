@@ -81,6 +81,8 @@ Values arrive from the call site, which maps its own names onto these. Nothing i
 
 `default` and `value` are expressions like any other, so they are compiled and scope-checked at load. They are resolved in name order, and each one sees the inputs settled before it and not itself, which is the order klyft checks them in.
 
+Setting both `env` and `value` on one input is a load error: a fixed value can never be overridden, so the environment would be read and discarded.
+
 !!! warning "Precedence when more than one applies"
     A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
 

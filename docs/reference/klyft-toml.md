@@ -99,7 +99,7 @@ The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` bind
 | `tls_verify` | boolean | `true` | Whether upstream certificates are checked. Requests may override it. |
 | `timeout` | duration | `30s` | The default bound on a single HTTP call. Requests may override it. |
 
-`base_url` is optional. A config whose requests all use absolute paths does not need one, though a request with a relative path and no base is a load error.
+`base_url` is optional. A config whose requests all use absolute paths does not need one, though a request whose path is relative and does not start with an expression is a load error. A path starting with `{{` is left alone, since it may render its own scheme and host; if it turns out not to, the request fails when it runs.
 
 !!! warning "It carries a scheme, a host and a path, and nothing else"
     A request joins its own path onto those three. A query or a fragment on the base is refused at load, because neither would ever be sent and an API key put in one would quietly go nowhere. For a key in the query string, use a credential with `attach = "query"`.

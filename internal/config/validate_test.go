@@ -434,7 +434,6 @@ func TestCredentialChecks(t *testing.T) {
 	}
 }
 
-// maps merges file maps so a test can vary one file against a fixed base.
 // filesWith is base plus extra, so a table can vary one file of a fixture.
 // Named around what it builds rather than how, since "maps" shadowed the
 // standard library package of that name for the whole package.
@@ -766,8 +765,6 @@ func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 	})
 }
 
-// The last three rows are the ones that must NOT be refused: a path that might
-// render its own host, and a scheme appearing somewhere other than the front.
 func TestARelativePathWithNoBaseURLIsRefused(t *testing.T) {
 	for path, wantRefused := range map[string]bool{
 		"/nodes":                     true,
@@ -1193,4 +1190,17 @@ func TestAWidgetButtonMayNotReadARow(t *testing.T) {
 
 	wantError(t, loadAndValidate(t, view(`confirm = "Really delete {{ row.name }}?"`)), `reads "row"`)
 	wantNoErrors(t, loadAndValidate(t, view(`confirm = "Really delete this?"`)))
+}
+
+// A column's expressions cannot be scope-checked, because they read a row klyft
+// has not fetched. The names they are wired to are still knowable, and a
+// misspelled one means the input is never supplied.
+func TestAColumnButtonsWiredNamesAreChecked(t *testing.T) {
+	wantError(t, loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/r.toml": "[input]\nnode = { required = true }\n\n[send]\npath = \"/x/{{ node }}\"\n",
+		"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\nsource = \"{{ [] }}\"\n\n" +
+			"[[widget.column]]\ntype = \"button\"\nlabel = \"Go\"\nrequest = \"r\"\n\n" +
+			"[widget.column.input]\nnodde = \"{{ row.name }}\"\n",
+	}), `supplies "nodde"`)
 }

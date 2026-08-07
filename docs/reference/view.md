@@ -186,7 +186,7 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 
     A wiring that renders to nothing is left out rather than sent empty, so the target's own `default` still applies.
 
-    A column's `input` keys are not checked against what the target declares, for the same reason nothing else in a column is: the row is unknown until the request runs. A misspelled key means the target's input is never supplied, and the run comes back `skipped`.
+    A column's `input` keys are checked like anywhere else: against the request's declared inputs, or against the first step's control names when the button opens a klyft. Only the expressions on the right of them are exempt, since they read a row klyft has not fetched.
 
 ```toml
 [[widget.column]]

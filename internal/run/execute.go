@@ -261,45 +261,9 @@ func (e *Executor) execute(
 	start := e.now()
 	res := &Result{Outputs: map[string]any{}}
 
-	// Inputs first, then `disabled`, then the wire. In that order because
-	// `disabled` is scope-checked at load against the request's own declarations,
-	// so it cannot be read before those resolve; and because a request the config
-	// turned off must not be able to fail on a path or a body it was never going
-	// to send.
-	resolved, err := inputs()
-	if err != nil {
-		// Not an error: the value simply is not chosen yet. Skipping is what
-		// keeps the chain running end to end and the page rendering.
-		if errors.Is(err, ErrMissingRequired) {
-			res.Outcome = OutcomeSkipped
-			res.Message = err.Error()
-			res.Elapsed = e.now().Sub(start)
-			return res
-		}
-		return e.fail(res, start, "%v", err)
-	}
-
-	// The request's own declared inputs, laid over the caller's scope. A request
-	// says what it reads; its success condition, its outputs and its poll block
-	// are all part of it, so they see those names rather than having to hope the
-	// caller spelled them the same way.
-	local := cloneScope(scope)
-	for name, v := range resolved {
-		if name == config.BuiltinCredential {
-			continue
-		}
-		local[name] = v
-	}
-
-	disabled, err := e.cache.EvalBool(string(r.Disabled), local)
-	if err != nil {
-		return e.fail(res, start, "evaluating disabled: %v", err)
-	}
-	if disabled {
-		res.Outcome = OutcomeSkipped
-		res.Message = "disabled"
-		res.Elapsed = e.now().Sub(start)
-		return res
+	resolved, local, stop := e.settle(r, scope, start, res, inputs)
+	if stop != nil {
+		return stop
 	}
 
 	built, err := build(resolved)
@@ -527,16 +491,22 @@ func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result)
 // than failing the request. The error surfaces where the value is consumed,
 // which is where it means something.
 func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Result) error {
-	for name, expr := range r.Output {
-		v, err := e.cache.Eval(string(expr), scope)
+	// Built aside and assigned only once every expression has evaluated. Writing
+	// into the result as it goes leaves a failed request carrying whichever
+	// outputs happened to be reached first, and the order is Go's map iteration,
+	// so the same failure produces a different scope on the next page load.
+	out := make(map[string]any, len(r.Output))
+	for _, name := range sortedKeys(r.Output) {
+		v, err := e.cache.Eval(string(r.Output[name]), scope)
 		if err != nil {
 			return fmt.Errorf("output %q: %w", name, err)
 		}
 		if v == nil {
 			continue
 		}
-		res.Outputs[name] = v
+		out[name] = v
 	}
+	res.Outputs = out
 	return nil
 }
 
@@ -667,6 +637,65 @@ func shorten(text string) string {
 		return text[:maxInline] + "..."
 	}
 	return text
+}
+
+// settle resolves a request's inputs and answers `disabled` from them, before
+// anything touches the wire.
+//
+// That order because `disabled` is scope-checked at load against the request's
+// own declarations, so it cannot be read any earlier; and because a request the
+// config turned off must not be able to fail on a path, a body or an input it
+// was never going to use.
+//
+// Returns a result when nothing more should happen, which is ordinary rather
+// than a failure: a value nobody has chosen yet, or a request turned off.
+func (e *Executor) settle(
+	r *config.Request, scope eval.Scope, start time.Time, res *Result,
+	inputs func() (eval.Scope, error),
+) (resolved, local eval.Scope, stop *Result) {
+	resolved, err := inputs()
+	if err != nil {
+		// Asked without them. A condition that does read one cannot be answered,
+		// and falls through to the error below.
+		if off, offErr := e.cache.EvalBool(string(r.Disabled), scope); offErr == nil && off {
+			return nil, nil, e.skip(res, start, "disabled")
+		}
+		// Not an error: the value simply is not chosen yet. Skipping is what
+		// keeps the chain running end to end and the page rendering.
+		if errors.Is(err, ErrMissingRequired) {
+			return nil, nil, e.skip(res, start, err.Error())
+		}
+		return nil, nil, e.fail(res, start, "%v", err)
+	}
+
+	// The request's own declared inputs, laid over the caller's scope. A request
+	// says what it reads; its success condition, its outputs and its poll block
+	// are all part of it, so they see those names rather than having to hope the
+	// caller spelled them the same way.
+	local = cloneScope(scope)
+	for name, v := range resolved {
+		if name == config.BuiltinCredential {
+			continue
+		}
+		local[name] = v
+	}
+
+	off, err := e.cache.EvalBool(string(r.Disabled), local)
+	if err != nil {
+		return nil, nil, e.fail(res, start, "evaluating disabled: %v", err)
+	}
+	if off {
+		return nil, nil, e.skip(res, start, "disabled")
+	}
+	return resolved, local, nil
+}
+
+// skip ends a run that deliberately did nothing.
+func (e *Executor) skip(res *Result, start time.Time, msg string) *Result {
+	res.Outcome = OutcomeSkipped
+	res.Message = msg
+	res.Elapsed = e.now().Sub(start)
+	return res
 }
 
 // cloneScope copies a scope so a request cannot alter its caller's state.

@@ -112,16 +112,10 @@ func (s *Server) executorFor(creds map[string]string) *run.Executor {
 // runReadBlock runs one request block from a chain that draws a page, merging
 // what it produced into the scope the blocks below will see.
 //
-// The read-only test lives here rather than at each call site because it is the
-// rule that keeps writes out of anything a GET renders, and three chains draw:
-// a view, a form, and a klyft between its steps. Written out three times, a
-// fourth chain has to remember it. A form and a klyft refuse a write at load,
-// so there this is the second guard; a view only warns, because a view is the
-// one chain anything can trigger and it has to refuse writes itself.
+// A form and a klyft refuse a write at load, so there the read-only test is a
+// second guard; a view only warns, so here it is the only one.
 //
-// Returns nil when the block did not run, which is not a failure: a disabled
-// call site and a request that is not a read both mean the config asked for
-// nothing here.
+// Returns nil when the block did not run: unknown, not a read, or disabled.
 func (s *Server) runReadBlock(
 	ctx context.Context, exec *run.Executor, call *config.UseRef, scope eval.Scope,
 ) *run.Result {
@@ -206,13 +200,6 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 
 // actionView renders everything a button needs except whether it is disabled,
 // which a widget and a column each declare in their own right.
-//
-// Shared because a button in a table row and a button beside a stat differ in
-// what scope they read, and in nothing else.
-//
-// It says where the button goes and nothing about what it means: klyft has no
-// idea what a request does, so it picks no icon. The config says, or it stays
-// bare.
 func (s *Server) actionView(a config.Action, scope eval.Scope) web.ActionView {
 	out := web.ActionView{
 		Icon:        a.Icon,

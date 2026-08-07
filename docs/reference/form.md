@@ -200,6 +200,7 @@ Common fields, whatever the type:
     - setting one of `option_value` and `option_label` without the other
     - a `validate` rule that sets nothing
     - constraints on any `validate` rule but the first
+    - an `[input]` entry setting both `env` and `value`
     - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
     - an expression in a `label` or a `placeholder`
     - a `pattern` that will not compile

@@ -110,11 +110,8 @@ func (b *Builder) build(
 	return b.buildWith(r, local)
 }
 
-// Inputs resolves a request's declared inputs without touching the wire.
-//
-// Separate because `disabled` is answered from them, and a request the config
-// turned off must not be able to fail on a path or a body it was never going to
-// send. See Executor.execute.
+// Inputs resolves a request's declared inputs without touching the wire, so
+// Executor.execute can answer `disabled` between the two.
 func (b *Builder) Inputs(
 	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
 ) (eval.Scope, error) {

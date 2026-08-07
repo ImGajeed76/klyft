@@ -1354,3 +1354,36 @@ func TestAnInputMayNotTakeANameKlyftSupplies(t *testing.T) {
 	}
 	wantNoErrors(t, loadAndValidate(t, request("project")))
 }
+
+// The load rule and the run-time rule have to answer the same question the same
+// way, or a config verifies clean and then behaves differently. Both branch on
+// whether the path is absolute and compare scheme and host case-insensitively,
+// so these are the shapes where that could come apart.
+func TestTheBaseURLRuleMatchesHowAPathActuallyResolves(t *testing.T) {
+	files := func(path string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+input = true
+label = "T"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.api }}"
+`,
+			"requests/r.toml": "[send]\npath = \"" + path + "\"\n\n[send.header]\nX-Key = \"{{ credential.api }}\"\n",
+		}
+	}
+
+	// A scheme-less authority is not resolved as one: resolveURL keeps the
+	// base's host and drops it, so this stays on base and may read a credential.
+	wantNoErrors(t, loadAndValidate(t, files("//elsewhere.test/x")))
+	// Userinfo naming the base does not make the host the base.
+	wantError(t, loadAndValidate(t, files("https://example.test@elsewhere.test/x")),
+		"does not stay on the base URL")
+	// An expression inside the authority is unknowable, so it counts as leaving.
+	wantError(t, loadAndValidate(t, files("https://{{ host }}/x")),
+		"does not stay on the base URL")
+	// One after the authority is not.
+	wantNoErrors(t, loadAndValidate(t, files("https://example.test/api/{{ 1 }}")))
+}

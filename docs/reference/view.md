@@ -70,7 +70,7 @@ value = "{{ row.status }}"
 | --------- | -------- | ------- | ------- |
 | `title` | string | the id | The page heading and sidebar name. |
 | `icon` | string | none | A [Lucide](https://lucide.dev/icons) name. |
-| `refresh` | duration | off | Re-run the view's chain on a timer. |
+| `refresh` | duration | off | Re-run the view's chain on a timer. Shorter than a millisecond is refused at load: a refresh re-runs every request in the view, from every open tab. |
 
 !!! warning "`refresh` generates traffic for as long as the tab is open"
     Leave it off for a reference view nobody watches. When you do set it, remember that klyft re-runs the whole chain, so prefer one request that returns everything over several small ones. Views poll only when their config asks.

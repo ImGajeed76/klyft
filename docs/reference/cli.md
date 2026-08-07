@@ -39,6 +39,8 @@ docolin:
     klyft install         install the systemd service
     klyft debug           run on its own port, refusing writes
     klyft version         print the version
+
+    -config <dir>         config directory (default /etc/klyft)
     ```
 
 Every command except `version` takes `-config <dir>`, defaulting to `/etc/klyft`. `klyft help` prints the same summary as above.
@@ -95,7 +97,7 @@ It also refuses a key it does not recognise, anywhere in any file, and suggests 
 
     A key klyft ignored would be a line in the file that does nothing, which is the failure this whole design exists to prevent.
 
-The one exception is the expressions inside a table column, where the names come from a row klyft has not fetched. Those it checks for syntax and no more; a button column's own wiring is still checked in full. See [Wiring and scope](../concepts/wiring.md).
+The one exception is a column's row-reading expressions, `value`, `disabled`, `confirm` and its `input` wiring, where the names come from a row klyft has not fetched. Those it checks for syntax and no more. A column's `visible` is checked in full, since it is answered before any row exists, and so is a button column's own wiring. See [Wiring and scope](../concepts/wiring.md).
 
 !!! tip "Put it in CI"
     `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.

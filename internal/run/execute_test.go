@@ -1252,3 +1252,25 @@ func TestADisabledConditionThatReadsAnInputCannotAnswerWithoutOne(t *testing.T) 
 		})
 	}
 }
+
+// A declared default is a value, and load counts one as satisfying `required`.
+// Refusing ahead of it at run time would reject what load accepted, and a form
+// resolving the same declaration falls through to the default.
+func TestARequiredInputFallsBackToItsDefaultWhenTheVariableIsUnset(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[input]
+mode = { required = true, env = "KLYFT_TEST_NOT_SET_EVER", default = "fallback" }
+
+[send]
+path = "/x/{{ mode }}"
+`), nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%q), want %s", res.Outcome, res.Message, OutcomeOK)
+	}
+	if n := up.requests.Load(); n != 1 {
+		t.Errorf("upstream saw %d calls, want 1", n)
+	}
+}

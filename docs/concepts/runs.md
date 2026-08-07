@@ -109,7 +109,7 @@ Failed runs are described too. The run you most want named is usually the one th
 
 !!! cards { cols=2 }
     - **The server remembers briefly**{ type=note icon=server }
-      In memory only, never on disk. A finished run is dropped 15 minutes after it ends, and a restart forgets everything.
+      In memory only, never on disk. A finished run is dropped once it is over 15 minutes old and another run starts, and a restart forgets everything.
 
     - **Your browser keeps the history**{ type=note icon=history }
       The panel's list lives in your own browser, so the durable record is yours and klyft still has no database.

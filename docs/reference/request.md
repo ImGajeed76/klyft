@@ -64,9 +64,9 @@ Declares what the request needs. Each entry is a table of options; all four are 
 
 | Field | Type | Meaning |
 | ---------- | ---------- | ------- |
-| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error, unless the input answers itself with `default`, `value` or `env`. A value that resolves to nothing at run time skips the request; a `required` input whose `env` variable is not set at all ends the run with `error`, since nothing could later supply it. |
+| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error, unless the input answers itself with `default`, `value` or `env`. A value that resolves to nothing at run time skips the request; a `required` input whose `env` variable is unset and which declares no `default` ends the run with `error`, since nothing could later supply it. |
 | `default` | any | Used when the caller omits one. |
-| `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. An unset variable falls through to `default`, or to an empty string when there is none. |
+| `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. An unset variable falls through to `default`; with no default, a `required` input ends the run with `error` and any other resolves to an empty string. |
 | `value` | any | Fixed to a constant. The caller has no say. |
 
 ```toml

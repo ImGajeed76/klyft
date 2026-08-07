@@ -78,19 +78,20 @@ func (b *Builder) resolveInput(
 	case supplied != nil && supplied[name] != nil:
 		return supplied[name], nil
 
-	// An unset variable falls through to the default below; only required
-	// makes it an error.
 	case decl.Env != "":
 		if v, ok := os.LookupEnv(decl.Env); ok {
 			return v, nil
 		}
+		// The default first, then the refusal. A declared default is a value, and
+		// load already counts one as satisfying `required`, so erroring ahead of
+		// it would refuse at run time what it accepted at load.
+		if !decl.Default.IsZero() {
+			return b.evalInput(name, decl.Default, own)
+		}
 		if decl.Required {
 			return nil, fmt.Errorf("input %q needs environment variable %s, which is not set", name, decl.Env)
 		}
-		if decl.Default.IsZero() {
-			return "", nil
-		}
-		return b.evalInput(name, decl.Default, own)
+		return "", nil
 
 	case !decl.Default.IsZero():
 		return b.evalInput(name, decl.Default, own)

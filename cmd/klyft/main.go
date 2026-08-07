@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -154,10 +155,7 @@ func reportPerFile(r *cli.Reporter, cfg *config.Config, diags config.Diagnostics
 		rows[f] = true
 	}
 
-	names := make([]string, 0, len(rows))
-	for f := range rows {
-		names = append(names, f)
-	}
+	names := slices.Collect(maps.Keys(rows))
 	// The global file leads, then everything else alphabetically, so the table
 	// reads the same way every run regardless of map order.
 	rank := func(name string) int {

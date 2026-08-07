@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -23,6 +24,16 @@ type RunStep struct {
 
 // Done reports whether the run has finished.
 func (r *Run) Done() bool { return !r.Finished.IsZero() }
+
+// stepIndex finds the plan entry for request that is in one of states, or -1.
+//
+// Matching on state as well as name is what lets a plan naming the same request
+// twice fill in the one actually in flight.
+func (r *Run) stepIndex(request string, states ...string) int {
+	return slices.IndexFunc(r.Steps, func(st RunStep) bool {
+		return st.Request == request && slices.Contains(states, st.Outcome)
+	})
+}
 
 // RunStore keeps runs in memory only.
 //
@@ -62,11 +73,8 @@ func (s *RunStore) StepStarted(id, request string) {
 	if !ok {
 		return
 	}
-	for i := range r.Steps {
-		if r.Steps[i].Request == request && r.Steps[i].Outcome == web.OutcomePending {
-			r.Steps[i].Outcome = web.OutcomeRunning
-			return
-		}
+	if i := r.stepIndex(request, web.OutcomePending); i >= 0 {
+		r.Steps[i].Outcome = web.OutcomeRunning
 	}
 }
 
@@ -82,12 +90,9 @@ func (s *RunStore) DescribeStep(id, request, title string, details []run.Detail)
 	if !ok {
 		return
 	}
-	for i := range r.Steps {
-		if r.Steps[i].Request == request && r.Steps[i].Outcome == web.OutcomeRunning {
-			r.Steps[i].Title = title
-			r.Steps[i].Details = details
-			return
-		}
+	if i := r.stepIndex(request, web.OutcomeRunning); i >= 0 {
+		r.Steps[i].Title = title
+		r.Steps[i].Details = details
 	}
 }
 
@@ -103,12 +108,9 @@ func (s *RunStore) StepFinished(id string, step RunStep) {
 	if !ok {
 		return
 	}
-	for i := range r.Steps {
-		if r.Steps[i].Request == step.Request &&
-			(r.Steps[i].Outcome == web.OutcomePending || r.Steps[i].Outcome == web.OutcomeRunning) {
-			r.Steps[i] = step
-			return
-		}
+	if i := r.stepIndex(step.Request, web.OutcomePending, web.OutcomeRunning); i >= 0 {
+		r.Steps[i] = step
+		return
 	}
 	r.Steps = append(r.Steps, step)
 }
@@ -135,11 +137,9 @@ func (s *RunStore) finishLocked(id string, res *run.Result) *Run {
 // them.
 func (s *RunStore) sweepLocked() {
 	cutoff := time.Now().Add(-runTTL)
-	for id, r := range s.runs {
-		if r.Done() && r.Finished.Before(cutoff) {
-			delete(s.runs, id)
-		}
-	}
+	maps.DeleteFunc(s.runs, func(_ string, r *Run) bool {
+		return r.Done() && r.Finished.Before(cutoff)
+	})
 }
 
 // runTTL is how long a finished run stays fetchable.
@@ -224,13 +224,9 @@ func (s *RunStore) DropPending(id string) {
 	if !ok {
 		return
 	}
-	kept := r.Steps[:0]
-	for _, st := range r.Steps {
-		if st.Outcome != web.OutcomePending {
-			kept = append(kept, st)
-		}
-	}
-	r.Steps = kept
+	r.Steps = slices.DeleteFunc(r.Steps, func(st RunStep) bool {
+		return st.Outcome == web.OutcomePending
+	})
 }
 
 // Finish records how a single request's run ended, including what its meta

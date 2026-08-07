@@ -2065,3 +2065,32 @@ func TestAPrefillIsNotCarriedTwice(t *testing.T) {
 		t.Error("the prefill is also carried under its bare name, which nothing reads")
 	}
 }
+
+// A form's inputs resolve like a request's, in one pass in name order. The two
+// used to differ in ways nothing declared: an unset env var left the name
+// undefined here and empty there, and a wiring that evaluated to nil fell
+// through to the default here but won outright there.
+func TestAFormResolvesAnUnsetEnvLikeARequestDoes(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[input]
+region = { env = "KLYFT_TEST_DEFINITELY_NOT_SET" }
+
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+visible = "{{ region == '' }}"
+
+[output]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/klyfts/flow", unlocked()).Body.String()
+	if !strings.Contains(body, formField(0, "target")) {
+		t.Error("an unset env var left the name undefined, so the control did not draw")
+	}
+}

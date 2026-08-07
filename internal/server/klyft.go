@@ -281,50 +281,60 @@ func (s *Server) landOn(
 // back, and then it fails somewhere else entirely with nothing pointing at the
 // cause.
 func (s *Server) stepScope(step klyftStep, outer eval.Scope) eval.Scope {
-	scope := make(eval.Scope, len(step.wiring))
-	for name, expr := range step.wiring {
-		v, err := s.exprCache().Eval(string(expr), outer)
-		if err != nil {
-			s.log.Warn("step input", "input", name, "error", err)
-			continue
-		}
-		scope[name] = v
+	if step.form == nil {
+		return eval.Scope{}
 	}
-	s.answerOwnInputs(step.form, scope)
+
+	scope := make(eval.Scope, len(step.form.Input))
+	// One pass in name order, the same shape as run.Builder.resolveInputs. A
+	// name is settled once, so a default reads the siblings settled before it
+	// and nothing else, which is what load checks against. Wiring the step in
+	// first instead would let a default read a sibling that sorts after it, and
+	// only when the caller happened to wire that one, so the same form file
+	// would answer differently per klyft.
+	for _, name := range slices.Sorted(maps.Keys(step.form.Input)) {
+		scope[name] = s.resolveStepInput(name, step.form.Input[name], step.wiring[name], outer, scope)
+	}
 	return scope
 }
 
-// answerOwnInputs fills the declarations a form answers for itself.
+// resolveStepInput finds one of a form's inputs, in the order of authority a
+// request uses: a fixed value, then what the step wired, then the environment,
+// then the declared default.
 //
-// The wiring check lets a step omit an input that has a value, an env var or a
-// default, on the grounds that the form already answered it. Nothing applied
-// them, so the exemption was a hole: the config passed verify and the name was
-// empty in the browser.
-//
-// The order is a request's, from run.Builder.resolveInput: a fixed value always
-// wins, then whatever the caller wired, then env, then default.
-func (s *Server) answerOwnInputs(form *config.Form, scope eval.Scope) {
-	if form == nil {
-		return
-	}
-	// Sorted, like a request's, so a default reading a sibling resolves the same
-	// way on every load rather than following Go's map iteration.
-	for _, name := range slices.Sorted(maps.Keys(form.Input)) {
-		decl := form.Input[name]
-		switch {
-		case !decl.Value.IsZero():
-			scope[name] = s.evalIn(name, decl.Value, scope)
-		case scope[name] != nil:
-			// The step wired it.
-		case decl.Env != "":
-			if v, ok := os.LookupEnv(decl.Env); ok {
-				scope[name] = v
-			} else if !decl.Default.IsZero() {
-				scope[name] = s.evalIn(name, decl.Default, scope)
-			}
-		case !decl.Default.IsZero():
-			scope[name] = s.evalIn(name, decl.Default, scope)
+// Wiring is evaluated against the klyft's scope and everything else against the
+// form's own, because a form receives only what its step hands over.
+func (s *Server) resolveStepInput(
+	name string, decl config.InputDecl, wired config.Expr, outer, own eval.Scope,
+) any {
+	switch {
+	case !decl.Value.IsZero():
+		return s.evalIn(name, decl.Value, own)
+
+	case !wired.IsZero():
+		v, err := s.exprCache().Eval(string(wired), outer)
+		if err != nil {
+			s.log.Warn("step input", "input", name, "error", err)
+			return nil
 		}
+		return v
+
+	case decl.Env != "":
+		if v, ok := os.LookupEnv(decl.Env); ok {
+			return v
+		}
+		if decl.Default.IsZero() {
+			// Empty rather than unset, so a form and a request answer an unset
+			// variable the same way and `{{ x == '' }}` means the same in both.
+			return ""
+		}
+		return s.evalIn(name, decl.Default, own)
+
+	case !decl.Default.IsZero():
+		return s.evalIn(name, decl.Default, own)
+
+	default:
+		return nil
 	}
 }
 

@@ -258,16 +258,6 @@ func (v *validator) checkForm(f *Form) {
 	file := f.File
 	scope := NewScope()
 
-	// Everything the step has to wire, declared before any of the form's own
-	// answers are checked. That is the order stepScope resolves them in: all the
-	// wiring first, then the form's answers over the top. So a default may read a
-	// wired sibling whatever order the two sort in, and only a sibling the form
-	// answers itself has to come first.
-	for _, name := range sortedMapKeys(f.Input) {
-		if decl := f.Input[name]; decl.Default.IsZero() && decl.Value.IsZero() && decl.Env == "" {
-			scope.Declare(name, fromInput)
-		}
-	}
 	v.checkInputDecls(file, f.Input, scope)
 
 	elementNames := make(map[string]bool)

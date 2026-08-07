@@ -302,7 +302,7 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 
 		// Length, bounds, step and pattern are checked here, not just rendered:
 		// a browser check is a convenience, and anything can post this form.
-		if i == 0 && !constraintsHold(view) {
+		if i == 0 && !s.constraintsHold(view) {
 			view.Invalid = true
 			view.Message = s.text(rule.Message, scope)
 			return
@@ -329,7 +329,7 @@ func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope
 //
 // Mirrors HTML: runes for length, numeric bounds, a step counted from min, and
 // a pattern matched against the whole value.
-func constraintsHold(v *web.ElementView) bool {
+func (s *Server) constraintsHold(v *web.ElementView) bool {
 	value := v.Value
 
 	if n, ok := atoiOK(v.MinLength); ok && len([]rune(value)) < n {
@@ -351,7 +351,7 @@ func constraintsHold(v *web.ElementView) bool {
 		}
 	}
 
-	return patternHolds(v.Pattern, value)
+	return s.patternHolds(v.Pattern, value)
 }
 
 // stepHolds checks a number lands on the step grid.
@@ -383,15 +383,20 @@ func stepHolds(v *web.ElementView, num float64) bool {
 // semantics. Anchoring both ends is what makes it match the whole value the way
 // a browser does; without that "my test run" would pass by matching "my".
 //
-// An unparseable pattern passes rather than failing everything, because a
-// config mistake should not silently reject every value a person types. Load
-// refuses one, so this is unreachable from a config klyft agreed to start.
-func patternHolds(pattern, value string) bool {
+// An unparseable pattern passes rather than failing everything, because a config
+// mistake should not silently reject every value a person types.
+//
+// Load refuses a literal one, so reaching here means the pattern was assembled
+// from an expression and rendered to something regexp cannot read. Logged,
+// because a rule that silently stopped applying is worse than one that never
+// applied at all.
+func (s *Server) patternHolds(pattern, value string) bool {
 	if pattern == "" {
 		return true
 	}
 	re, err := regexp.Compile("^(?:" + pattern + ")$")
 	if err != nil {
+		s.log.Warn("validate pattern", "pattern", pattern, "error", err)
 		return true
 	}
 	return re.MatchString(value)

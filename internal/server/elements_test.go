@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/ImGajeed76/klyft/internal/web"
@@ -60,9 +61,10 @@ func TestConstraintsHold(t *testing.T) {
 		{"decimal step tolerated", web.ElementView{Value: "0.3", Step: "0.1"}, true},
 	}
 
+	s := &Server{log: slog.New(slog.DiscardHandler)}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := constraintsHold(&tc.view); got != tc.want {
+			if got := s.constraintsHold(&tc.view); got != tc.want {
 				t.Errorf("constraintsHold(%+v) = %v, want %v", tc.view, got, tc.want)
 			}
 		})

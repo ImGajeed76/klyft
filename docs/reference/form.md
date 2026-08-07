@@ -203,7 +203,7 @@ Common fields, whatever the type:
     - an `[input]` entry setting both `env` and `value`
     - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
     - an expression in a `label` or a `placeholder`
-    - a `pattern` that will not compile
+    - a literal `pattern` that will not compile
     - a `[[request]]` block naming anything but a read
 
 ## `validate`
@@ -237,6 +237,9 @@ message = "{{ hostname }} is already taken on {{ node }}."
     An element cannot have two different `max` attributes, so a constraint on a later rule is refused at load rather than quietly ignored. Put your bounds in the first rule and use `check` for everything a bound cannot express, such as two fields that have to agree.
 
 The HTML attributes are there so the browser can participate and the reader gets an answer without a round trip, not because they are the check: the server evaluates the rules too.
+
+!!! warning "A `pattern` built from an expression is not checked at load"
+    klyft compiles a literal one and refuses it if it will not read. A `pattern` assembled from an expression can only be compiled once it has rendered, and one that will not read at that point matches everything rather than nothing, so the rule quietly stops applying. klyft logs it when that happens. A fixed pattern plus a `check` for the part that varies avoids the question.
 
 !!! note "A `check` waits until there is something to check"
     An empty control is one nobody has reached yet, and complaining before they get there is noise, so a `check` is skipped while the value is empty. Use `required` for "must have a value".

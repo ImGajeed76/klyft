@@ -69,6 +69,17 @@ function body(src: string): { text: string; offset: number } {
   return { text: src.slice(cut), offset: src.slice(0, cut).split("\n").length - 1 };
 }
 
+// quoted pulls the value out of `key="…"` in a code fence's meta, or null.
+// A string scan rather than a pattern, which is this repo's default.
+function quoted(meta: string, key: string): string | null {
+  const at = meta.indexOf(key);
+  if (at < 0) return null;
+  const open = meta.indexOf('"', at + key.length);
+  if (open < 0) return null;
+  const close = meta.indexOf('"', open + 1);
+  return close < 0 ? null : meta.slice(open + 1, close);
+}
+
 function check(file: string, src: string): Problem[] {
   const found: Problem[] = [];
   const { text, offset } = body(src);
@@ -101,12 +112,17 @@ function check(file: string, src: string): Problem[] {
     // points past the end or at a blank line, so an edit that adds or removes
     // a line leaves the bars silently pointing at the wrong thing.
     if (node.type === "code" && typeof node.meta === "string") {
-      const spec = /hl_lines="([^"]*)"/.exec(node.meta);
-      if (spec) {
+      const spec = quoted(node.meta, "hl_lines=");
+      if (spec !== null) {
         const lines = String(node.value ?? "").split("\n");
-        for (const part of spec[1].trim().split(/\s+/)) {
+        for (const part of spec.trim().split(" ").filter(Boolean)) {
           const n = Number(part);
-          if (!Number.isInteger(n) || n < 1) continue;
+          // A range or comma form is not something docolin reads, and Number()
+          // turns it into NaN, which would slip past every test below.
+          if (!Number.isInteger(n) || n < 1) {
+            found.push({ file, line: at(node), msg: `hl_lines has ${JSON.stringify(part)}, which is not a line number` });
+            continue;
+          }
           if (n > lines.length) {
             found.push({ file, line: at(node), msg: `hl_lines has ${n}, but the block has ${lines.length} lines` });
           } else if (lines[n - 1].trim() === "") {
@@ -122,14 +138,15 @@ function check(file: string, src: string): Problem[] {
   return found;
 }
 
-const problems = markdownFiles(DOCS).flatMap((p) =>
+const files = markdownFiles(DOCS);
+const problems = files.flatMap((p) =>
   check(relative(join(import.meta.dir, "..", ".."), p), readFileSync(p, "utf8")),
 );
 
 for (const p of problems) console.error(`${p.file}:${p.line}  ${p.msg}`);
 console.error(
   problems.length === 0
-    ? `docomd: ${markdownFiles(DOCS).length} files, no problems`
+    ? `docomd: ${files.length} files, no problems`
     : `docomd: ${problems.length} problems`,
 );
 process.exit(problems.length === 0 ? 0 : 1);

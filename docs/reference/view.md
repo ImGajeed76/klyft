@@ -245,7 +245,7 @@ The names are shadcn's, so a design put together against their docs uses the sam
         → If that is deliberate, ignore this. Otherwise move it behind a button.
     ```
 
-It is legal, and klyft will start. The request is then skipped every time the view draws, because a view is fetched with GET and that chain runs reads only. So the warning is about a block that says something and never happens, which is worth knowing either way.
+It is legal, and klyft will start. The request is then skipped every time the view draws, because a view runs only requests whose own method is a read. So the warning is about a block that says something and never happens, which is worth knowing either way.
 
 ## See also
 

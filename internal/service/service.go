@@ -219,12 +219,17 @@ func Plan(configDir string) (*InstallPlan, error) {
 		Unit:      Unit(BinaryPath, configDir),
 	}
 
+	// Install's own order: the account first, because the config directory is
+	// created owned by its group. A plan that lists them differently is a plan
+	// nobody can check against what happens.
+	p.Steps = append(p.Steps,
+		"create the system user "+ServiceUser,
+		"create "+configDir+" if it does not exist",
+	)
 	if self != BinaryPath {
 		p.Steps = append(p.Steps, "copy "+self+" to "+BinaryPath)
 	}
 	p.Steps = append(p.Steps,
-		"create the system user "+ServiceUser,
-		"create "+configDir+" if it does not exist",
 		"write "+UnitPath,
 		"systemctl daemon-reload",
 	)

@@ -173,7 +173,7 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 
     A `use` naming the request it sits in is refused too: it would never terminate.
 
-Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, which is what the example above relies on.
+Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, so name the output something else if you want both.
 
 ??? note "Why one mechanism covers every async API"
     Asynchronous APIs look different but differ only in *where* you poll and *how* you know it finished:

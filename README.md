@@ -110,8 +110,9 @@ go build -o klyft ./cmd/klyft
 ./klyft serve  -config ./examples/skiff
 ```
 
-Skiff is the same example the documentation walks through, so everything
-written there is something you can run.
+Skiff is the example the reference and concept pages are written against, so
+what you read there is what this config does. The tutorial deliberately points
+at the GitHub API instead, so it needs nothing running at all.
 
 For a real install, `klyft install` writes a systemd unit and a service account,
 and `klyft apply` reloads a running instance only if the new config validates.

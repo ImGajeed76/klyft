@@ -40,7 +40,7 @@ Credentials are global, in `klyft.toml`. Each says where it comes from and where
 name = "token"                          # (1)!
 input = true                            # (2)!
 label = "API token"
-help = "Create one under Datacenter, Permissions, API Tokens"
+help = "Create one on your account page, under API tokens"
 attach = "header"                       # (3)!
 header = "Authorization"
 value = "Bearer {{ credential.token }}" # (4)!

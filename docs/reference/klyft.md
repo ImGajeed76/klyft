@@ -144,7 +144,9 @@ version = "{{ version }}"
 use = "run-migrations"
 
 [submit.input]
-deployment = "{{ new_deployment }}"   # an output of deploy
+project = "{{ project }}"
+environment = "{{ environment }}"
+after = "{{ task }}"        # an output of deploy
 ```
 
 !!! warning "A failing step stops the chain"

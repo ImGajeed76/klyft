@@ -3,6 +3,15 @@ package config
 // DefaultPort is klyft's listening port: KLYFT on a phone keypad.
 const DefaultPort = 55938
 
+// DefaultBind keeps klyft on the machine it runs on until a config says
+// otherwise.
+//
+// klyft carries the operator's upstream credentials and authenticates nobody:
+// authorization is the upstream's job, and an instance whose credentials come
+// from env asks a visitor for nothing at all. Listening on every interface by
+// default would hand the API to anyone who can reach the port.
+const DefaultBind = "127.0.0.1"
+
 // AttachMode says where a credential is placed on an outgoing request.
 type AttachMode string
 
@@ -66,6 +75,13 @@ type SidebarEntry struct {
 type ServerConfig struct {
 	Port int `toml:"port"`
 
+	// Bind is the address to listen on, defaulting to loopback.
+	//
+	// klyft holds the operator's upstream credentials and has no accounts of
+	// its own, so reaching the port is reaching the API. Anything wider than
+	// loopback is a decision, and a decision belongs in the file.
+	Bind string `toml:"bind"`
+
 	// DebugPort is used by `klyft debug`, which binds its own port so a debug
 	// instance can never be mistaken for the real one.
 	DebugPort int `toml:"debug_port"`
@@ -119,6 +135,14 @@ type ThemeConfig struct {
 	// set explicitly above, so a code is a starting point rather than a
 	// replacement for saying what you mean.
 	Preset string `toml:"preset"`
+}
+
+// BindOrDefault returns the address to listen on.
+func (g *Global) BindOrDefault() string {
+	if g.Server.Bind == "" {
+		return DefaultBind
+	}
+	return g.Server.Bind
 }
 
 // PortOrDefault returns the configured port, or DefaultPort.

@@ -284,9 +284,13 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	if portOverride > 0 {
 		port = portOverride
 	}
-	addr := net.JoinHostPort("0.0.0.0", strconv.Itoa(port))
+	bind := cfg.Global.BindOrDefault()
+	addr := net.JoinHostPort(bind, strconv.Itoa(port))
 
 	r.Line("listening on " + cli.Link("http://localhost:"+strconv.Itoa(port)))
+	if bind != config.DefaultBind {
+		r.Line("bound to " + bind + ", so anything that can reach this port can use the upstream")
+	}
 	if debug && !allowWrite {
 		r.Line("debug mode: write requests are refused")
 	}

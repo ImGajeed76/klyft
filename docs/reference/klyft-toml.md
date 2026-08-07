@@ -78,10 +78,16 @@ radius = "small"
 
 | Field | Type | Default | Meaning |
 | ------------ | ------- | ------------- | ------- |
+| `bind` | string | `127.0.0.1` | The address klyft listens on. |
 | `port` | integer | `55938` | The port klyft listens on. |
 | `debug_port` | integer | `port + 1` | The port `klyft debug` binds. |
 
 The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` binds its own port so a debug instance can never be mistaken for the real one.
+
+!!! danger "Reaching the port is reaching your API"
+    klyft holds the credentials you gave it and authenticates nobody. Authorization is the upstream's job, and a config whose credentials all come from `env` asks a visitor for nothing at all: there is no unlock screen, because there is nothing to unlock.
+
+    So it listens on loopback until you say otherwise. Set `bind = "0.0.0.0"` to reach it from another machine, and put something in front of it that does ask, as [Credentials](../concepts/credentials.md) describes. klyft says which address it bound on startup when it is not loopback.
 
 ## `[api]`
 

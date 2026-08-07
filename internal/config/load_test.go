@@ -388,3 +388,36 @@ func TestLoadFailsOnMissingRoot(t *testing.T) {
 		t.Error("a directory that cannot be opened yields nothing to report on")
 	}
 }
+
+// klyft carries the operator's upstream credentials and authenticates nobody,
+// so reaching the port is reaching the API. Listening wider than the machine it
+// runs on is a decision, and it belongs in the file.
+func TestBindDefaultsToLoopback(t *testing.T) {
+	cfg := loadForBind(t, minimalGlobal)
+	if got := cfg.Global.BindOrDefault(); got != DefaultBind {
+		t.Errorf("bind = %q, want %q", got, DefaultBind)
+	}
+	if DefaultBind != "127.0.0.1" {
+		t.Errorf("DefaultBind = %q, which is not loopback", DefaultBind)
+	}
+}
+
+func TestBindIsConfigurable(t *testing.T) {
+	cfg := loadForBind(t, strings.Replace(minimalGlobal,
+		"port = 55938", "port = 55938\nbind = \"0.0.0.0\"", 1))
+	if got := cfg.Global.BindOrDefault(); got != "0.0.0.0" {
+		t.Errorf("bind = %q, want the configured one", got)
+	}
+}
+
+func loadForBind(t *testing.T, global string) *Config {
+	t.Helper()
+	cfg, diags, err := Load(writeConfig(t, map[string]string{"klyft.toml": global}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if diags.HasErrors() {
+		t.Fatalf("unexpected errors: %v", summaries(diags))
+	}
+	return cfg
+}

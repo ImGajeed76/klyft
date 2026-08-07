@@ -160,14 +160,14 @@ func reportPerFile(r *cli.Reporter, cfg *config.Config, diags config.Diagnostics
 	}
 	// The global file leads, then everything else alphabetically, so the table
 	// reads the same way every run regardless of map order.
-	slices.SortFunc(names, func(a, b string) int {
-		if (a == config.GlobalFile) != (b == config.GlobalFile) {
-			if a == config.GlobalFile {
-				return -1
-			}
-			return 1
+	rank := func(name string) int {
+		if name == config.GlobalFile {
+			return 0
 		}
-		return cmp.Compare(a, b)
+		return 1
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a, b))
 	})
 
 	for _, f := range names {

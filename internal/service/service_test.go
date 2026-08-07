@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -98,12 +99,12 @@ func TestWritePIDFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 
+	// Which of the two comes back depends on privilege: the system path is
+	// tried first and root can write it, so assert the contract rather than the
+	// outcome of running unprivileged.
 	path := WritePIDFile()
-	// The system path is tried first and is unwritable in a test, so the user
-	// one is what should come back.
-	want := filepath.Join(dir, "klyft.pid")
-	if path != want {
-		t.Fatalf("WritePIDFile() = %q, want %q", path, want)
+	if !slices.Contains(PIDFiles(), path) {
+		t.Fatalf("WritePIDFile() = %q, which Reload does not look in: %v", path, PIDFiles())
 	}
 
 	body, err := os.ReadFile(path)
@@ -169,9 +170,16 @@ func TestReloadSignalsARealKlyft(t *testing.T) {
 	}
 
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	pidFile := filepath.Join(dir, "klyft.pid")
-	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
-		t.Fatalf("writing the pid file: %v", err)
+	// Every path Reload looks in, not only the user one. As root the system path
+	// is writable too, so another test can leave one there and reloadViaPIDFile
+	// reads that first.
+	for _, path := range PIDFiles() {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
+			continue
+		}
 	}
 	if err := reloadViaPIDFile(); err != nil {
 		t.Errorf("reload refused a real klyft: %v", err)

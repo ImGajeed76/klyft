@@ -1,9 +1,11 @@
-.PHONY: check check-fast fmt lint test build clean tools css css-watch
+.PHONY: check check-fast fmt lint test test-root build clean tools css css-watch
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
 GOLANGCI_VERSION := v2.12.2
 TAILWIND_VERSION := v4.3.3
+# The image `make test-root` runs the install against.
+GO_IMAGE := 1.26
 
 BIN      := $(CURDIR)/bin
 LINT     := $(BIN)/golangci-lint
@@ -83,6 +85,20 @@ lint: $(STAMP)
 
 test:
 	go test ./...
+
+# `klyft install` creates a system account and writes into /etc and
+# /usr/local/bin, so it cannot run on the machine you are working on. A
+# container is disposable, so it can, and reading the code is not the same as
+# watching it work.
+#
+# Deliberately not part of `check`: it needs podman and pulls an image, and the
+# gate has to stay fast enough to run constantly.
+.PHONY: test-root
+test-root:
+	podman run --rm -v "$(CURDIR)":/src:ro,Z \
+	  -e KLYFT_ROOT_TESTS=1 -e GOFLAGS=-buildvcs=false \
+	  docker.io/library/golang:$(GO_IMAGE) \
+	  sh -c 'cp -a /src /build && cd /build && go test ./internal/service/ -v'
 
 build:
 	go build -o klyft ./cmd/klyft

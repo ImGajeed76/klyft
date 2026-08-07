@@ -1707,3 +1707,60 @@ value = "1"
 		t.Errorf("loading a view wrote upstream: %v", calls)
 	}
 }
+
+// klyft embeds every asset and talks to nothing but its own origin, so the
+// policy costs nothing. frame-ancestors is the one that matters most: a klyft
+// inside someone else's iframe posts same-site, so the Sec-Fetch-Site check
+// would pass and a click could be aimed at it.
+func TestEveryResponseCarriesASecurityPolicy(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, path := range []string{"/views/dash", "/klyfts/flow", "/unlock"} {
+		h := get(t, s, path, unlocked()).Header()
+		csp := h.Get("Content-Security-Policy")
+		for _, want := range []string{
+			"frame-ancestors 'none'", "object-src 'none'",
+			"base-uri 'none'", "form-action 'self'",
+		} {
+			if !strings.Contains(csp, want) {
+				t.Errorf("%s: the policy is missing %q\n%s", path, want, csp)
+			}
+		}
+		if h.Get("X-Frame-Options") != "DENY" {
+			t.Errorf("%s: X-Frame-Options = %q", path, h.Get("X-Frame-Options"))
+		}
+		if h.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", path, h.Get("X-Content-Type-Options"))
+		}
+	}
+}
+
+// The policy admits no inline script except the one the page repeats the nonce
+// on. If the two disagree the theme block is blocked and every dark-mode
+// visitor gets a white flash, so they have to be checked together.
+func TestTheInlineScriptCarriesTheNoncePolicyAdmits(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := get(t, s, "/views/dash", unlocked())
+	csp := w.Header().Get("Content-Security-Policy")
+
+	_, rest, found := strings.Cut(csp, "'nonce-")
+	if !found {
+		t.Fatalf("the policy admits no inline script at all:\n%s", csp)
+	}
+	nonce, _, _ := strings.Cut(rest, "'")
+	if nonce == "" {
+		t.Fatal("the policy carries an empty nonce")
+	}
+	if !strings.Contains(w.Body.String(), `<script nonce="`+nonce+`">`) {
+		t.Error("the inline script does not carry the nonce the policy admits")
+	}
+
+	// Two responses must not share one, or a nonce is only decoration.
+	other := get(t, s, "/views/dash", unlocked()).Header().Get("Content-Security-Policy")
+	if other == csp {
+		t.Error("two responses were given the same nonce")
+	}
+}

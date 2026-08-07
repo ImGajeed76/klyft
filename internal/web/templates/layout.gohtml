@@ -18,7 +18,7 @@
 <script src="{{asset "app.js"}}" defer></script>
 {{/* Runs before first paint so a dark-mode user never sees a white flash.
      Inline because an external file would arrive too late. */}}
-<script>
+<script{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>
 (function () {
   var el = document.documentElement;
   if (el.dataset.themeKnown === "1") return;

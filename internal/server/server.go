@@ -7,10 +7,14 @@
 package server
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -130,7 +134,62 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 
 // ServeHTTP implements http.Handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.router.ServeHTTP(w, r)
+	nonce := newNonce()
+	setSecurityHeaders(w, nonce)
+	s.router.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonceKey{}, nonce)))
+}
+
+// nonceKey carries the per-response script nonce from the header to the page
+// that has to repeat it.
+type nonceKey struct{}
+
+// newNonce returns a value for one response's inline script.
+//
+// A nonce rather than a hash of the script: the inline block is written in a
+// template, and a hash would be a constant somewhere else that silently stops
+// matching the day someone edits it.
+func newNonce() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		// Without a usable nonce the safe answer is a policy that admits no
+		// inline script at all, rather than one with a guessable hole.
+		return ""
+	}
+	// URL alphabet, so the value never needs HTML escaping in the attribute
+	// that has to repeat it exactly.
+	return base64.RawURLEncoding.EncodeToString(buf[:])
+}
+
+// setSecurityHeaders states what a klyft page is allowed to do.
+//
+// klyft embeds every asset and talks to nothing but its own origin, so the
+// policy can be strict without costing anything. frame-ancestors is the one
+// that matters most: a klyft in someone else's iframe posts same-site, so the
+// Sec-Fetch-Site check would pass and a click could be aimed at it.
+//
+// style-src allows inline, because a handful of attributes carry a computed
+// transform or height. Those values come from the server, never from an
+// upstream, and a style is not a script.
+func setSecurityHeaders(w http.ResponseWriter, nonce string) {
+	script := "'self'"
+	if nonce != "" {
+		script += " 'nonce-" + nonce + "'"
+	}
+	h := w.Header()
+	h.Set("Content-Security-Policy", strings.Join([]string{
+		"default-src 'self'",
+		"script-src " + script,
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data:",
+		"connect-src 'self'",
+		"frame-ancestors 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"object-src 'none'",
+	}, "; "))
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
 }
 
 // handleIndex sends a visitor to the first thing the sidebar points at.
@@ -212,11 +271,24 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 	return web.Page{
 		SiteTitle: s.conf().Global.TitleOrDefault(),
 		Title:     title,
+		Nonce:     nonceFrom(r),
 		Theme:     themeFromCookie(r),
 		ThemeCSS:  s.themeCSS(),
 		Sidebar:   s.sidebarFor(current),
 		RunsOpen:  cookieIsSet(r, runPanelCookie),
 	}
+}
+
+// nonceFrom returns the nonce this response's policy admits.
+//
+// Absent means the policy admitted none, so the script tag carries none either
+// and the pair still agrees.
+func nonceFrom(r *http.Request) string {
+	nonce, ok := r.Context().Value(nonceKey{}).(string)
+	if !ok {
+		return ""
+	}
+	return nonce
 }
 
 // cookieIsSet reads a plain on/off preference the page wrote for itself.

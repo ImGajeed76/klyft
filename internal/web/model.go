@@ -37,6 +37,10 @@ type Page struct {
 	SiteTitle string
 	Title     string
 
+	// Nonce is what this response's content security policy admits, repeated on
+	// the one inline script so it may run.
+	Nonce string
+
 	// Theme is "dark", "light", or empty.
 	//
 	// Empty means the server does not know and the browser decides before first

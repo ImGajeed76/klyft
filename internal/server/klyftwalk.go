@@ -202,12 +202,7 @@ func (s *Server) stepDisabled(st klyftStep, scope eval.Scope) bool {
 	if st.disabled.IsZero() {
 		return false
 	}
-	off, err := s.exprCache().EvalBool(string(st.disabled), scope)
-	if err != nil {
-		s.log.Warn("step disabled", "step", st.title, "error", err)
-		return false
-	}
-	return off
+	return s.off(st.disabled, scope, "step disabled", st.title)
 }
 
 // walkKlyft collects what the step at limit needs to be drawn.

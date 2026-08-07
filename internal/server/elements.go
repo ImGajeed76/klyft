@@ -162,9 +162,7 @@ func (s *Server) buildElement(
 		Text:        s.text(e.Text, scope),
 	}
 
-	if disabled, err := s.exprCache().EvalBool(string(e.Disabled), scope); err == nil {
-		view.Disabled = disabled
-	}
+	view.Disabled = s.off(e.Disabled, scope, "element disabled", e.Name)
 
 	// A posted value wins over a default: the default is what to start from,
 	// not what to keep reverting to.
@@ -196,14 +194,34 @@ func (s *Server) buildElement(
 // One definition, because drawing the form and reading its answers back have to
 // agree: a control the form hid contributes nothing either way.
 func (s *Server) elementVisible(e *config.Element, scope eval.Scope) bool {
-	if e.Visible.IsZero() {
+	return s.shown(e.Visible, scope, "element visible", e.Name)
+}
+
+// shown and off answer the two optional conditions a config writes, which
+// differ only in what an absent one means: a thing is shown unless it says
+// otherwise, and enabled unless it says otherwise.
+//
+// One place, because there were eight, and three of them dropped the error
+// while the rest logged it. An unreadable condition takes the default rather
+// than hiding a control or disabling a button, since a config mistake should
+// not quietly remove something the reader is looking for.
+func (s *Server) shown(e config.Expr, scope eval.Scope, what, which string) bool {
+	if e.IsZero() {
 		return true
 	}
-	visible, err := s.exprCache().EvalBool(string(e.Visible), scope)
+	return s.condition(e, scope, what, which)
+}
+
+func (s *Server) off(e config.Expr, scope eval.Scope, what, which string) bool {
+	return s.condition(e, scope, what, which)
+}
+
+func (s *Server) condition(e config.Expr, scope eval.Scope, what, which string) bool {
+	v, err := s.exprCache().EvalBool(string(e), scope)
 	if err != nil {
-		s.log.Warn("element visible", "element", e.Name, "error", err)
+		s.log.Warn(what, "name", which, "error", err)
 	}
-	return visible
+	return v
 }
 
 // emptyIsAnAnswer reports whether a control posting nothing has still been

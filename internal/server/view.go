@@ -142,12 +142,7 @@ func (s *Server) runReadBlock(
 // request file's own `disabled`: the same request is often wanted in one place
 // and not in another.
 func (s *Server) callDisabled(call *config.UseRef, scope eval.Scope) bool {
-	off, err := s.exprCache().EvalBool(string(call.Disabled), scope)
-	if err != nil {
-		s.log.Warn("call site disabled", "request", call.Use, "error", err)
-		return false
-	}
-	return off
+	return s.off(call.Disabled, scope, "call site disabled", call.Use)
 }
 
 // buildWidgets evaluates each widget against the scope the chain produced.
@@ -164,11 +159,7 @@ func (s *Server) buildWidgets(view *config.View, scope eval.Scope) []web.WidgetV
 		}
 		w := &view.Widget[ref.Index]
 
-		visible, err := s.exprCache().EvalBool(string(w.Visible), scope)
-		if err != nil {
-			s.log.Warn("widget visible", "view", view.ID, "error", err)
-		}
-		if !w.Visible.IsZero() && !visible {
+		if !s.shown(w.Visible, scope, "widget visible", view.ID) {
 			continue
 		}
 
@@ -195,9 +186,7 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	if w.Type == config.WidgetBadge {
 		out.BadgeClass = web.BadgeClassFor(out.Value)
 	}
-	if disabled, err := s.exprCache().EvalBool(string(w.Disabled), scope); err == nil {
-		out.Disabled = disabled
-	}
+	out.Disabled = s.off(w.Disabled, scope, "widget disabled", view.ID)
 
 	if w.Type == config.WidgetTable {
 		out.Columns, out.Rows = s.buildTable(view, w, scope)
@@ -236,14 +225,8 @@ func (s *Server) buildTable(
 	columns := make([]web.ColumnView, 0, len(w.Column))
 	for i := range w.Column {
 		c := &w.Column[i]
-		if !c.Visible.IsZero() {
-			visible, err := s.exprCache().EvalBool(string(c.Visible), scope)
-			if err != nil {
-				s.log.Warn("column visible", "view", view.ID, "error", err)
-			}
-			if !visible {
-				continue
-			}
+		if !s.shown(c.Visible, scope, "column visible", view.ID) {
+			continue
 		}
 		shown[i] = true
 
@@ -323,9 +306,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 		// An unset type is the common case and means text.
 	}
 
-	if disabled, err := s.exprCache().EvalBool(string(c.Disabled), rowScope); err == nil {
-		cell.Disabled = disabled
-	}
+	cell.Disabled = s.off(c.Disabled, rowScope, "column disabled", c.Label)
 	cell.Mono = c.Mono
 	return cell
 }

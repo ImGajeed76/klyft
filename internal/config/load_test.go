@@ -434,6 +434,8 @@ func TestBindsBeyondLoopbackDecidesOnTheAddress(t *testing.T) {
 		"::1":         false,
 		"[::1]":       false,
 		"localhost":   false,
+		"Localhost":   false,
+		"LOCALHOST":   false,
 		"0.0.0.0":     true,
 		"::":          true,
 		"192.168.1.5": true,

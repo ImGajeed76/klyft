@@ -1696,6 +1696,45 @@ target = "{{ 'cell-to-klyft' }}"
 	}
 }
 
+// A wiring expression that renders to nothing must not be sent as an empty
+// value. Present beats a declared default at both ends: for a request through
+// resolveInput's supplied case, and for a klyft because the prefilled field
+// counts as answered. So a row missing the field would blank whatever the
+// callee said to fall back to, and nothing in the config would explain it.
+func TestAButtonDropsAWiringThatRenderedToNothing(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+label = "Guests"
+source = "{{ items }}"
+
+[[widget.column]]
+type = "button"
+label = "Open"
+klyft = "flow"
+
+[widget.column.input]
+target = "{{ row.missing_field }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	if strings.Contains(body, "target=") {
+		t.Error("a wiring that rendered to nothing was sent as an empty value")
+	}
+	if !strings.Contains(body, "/klyfts/flow") {
+		t.Fatal("the button did not render at all")
+	}
+}
+
 // A form is re-rendered on every keystroke, and each render runs the form's
 // request blocks. Those calls ran on a background context, so a visitor who
 // typed another character, or closed the tab, left the previous call running to

@@ -459,10 +459,17 @@ func withInputs(target string, inputs map[string]config.Expr, scope eval.Scope, 
 }
 
 // encodeInputs renders a call site's wiring into query parameters.
+//
+// A pair that rendered to nothing is left out rather than sent empty. Present
+// beats a declared default at both ends, so a row missing the field would
+// otherwise blank whatever the callee said to fall back to, and the config
+// would say `default = "safe"` while the wire said "".
 func encodeInputs(inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
 	q := make(url.Values, len(inputs))
 	for name, expr := range inputs {
-		q.Set(name, s.render(string(expr), scope))
+		if v := s.render(string(expr), scope); v != "" {
+			q.Set(name, v)
+		}
 	}
 	return q.Encode()
 }

@@ -148,7 +148,10 @@ type ThemeConfig struct {
 // loopback too, and comparing against DefaultBind would call them wide.
 func (g *Global) BindsBeyondLoopback() bool {
 	bind := g.BindOrDefault()
-	if bind == "localhost" {
+	// EqualFold: a host name is case insensitive, so "Localhost" binds loopback
+	// just the same. Missing that reports a wide bind, and the rebinding guard
+	// that keys off this turns itself off without saying anything.
+	if strings.EqualFold(bind, "localhost") {
 		return false
 	}
 	ip := net.ParseIP(strings.Trim(bind, "[]"))

@@ -230,11 +230,19 @@ func authorityIsDynamic(path string) bool {
 		return false
 	}
 
+	// A path is only absolute when its "://" comes before any /, ? or #.
+	// Otherwise the "://" is inside a path segment or a query, and the path is
+	// relative however many of them it contains.
 	scheme := strings.Index(path, "://")
-	if scheme < 0 || scheme > open {
-		// No "://" before it means the expression could render the scheme and
-		// host itself.
+	if scheme < 0 || strings.ContainsAny(path[:scheme], "/?#") {
+		// Relative, unless the whole value is an expression, which could render
+		// its own scheme and host.
 		return strings.HasPrefix(strings.TrimSpace(path), exprOpen)
+	}
+	if open < scheme {
+		// The expression is in the scheme, so it decides how the rest is read:
+		// "htt{{ p }}://elsewhere" is an absolute URL nothing here can see.
+		return true
 	}
 
 	rest := path[scheme+len("://"):]

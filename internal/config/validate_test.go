@@ -1384,6 +1384,14 @@ value = "Bearer {{ credential.api }}"
 	// An expression inside the authority is unknowable, so it counts as leaving.
 	wantError(t, loadAndValidate(t, files("https://{{ host }}/x")),
 		"does not stay on the base URL")
+	// So is one in the scheme, which decides how everything after it is read.
+	// "htt{{ p }}://elsewhere" is an absolute URL that reads as relative until
+	// it renders, which is how it slipped past the first version of this rule.
+	wantError(t, loadAndValidate(t, files("htt{{ 'p' }}://elsewhere.test/x")),
+		"does not stay on the base URL")
+	// A "://" inside a segment or a query does not make a path absolute, so a
+	// relative path carrying one is still on the base.
+	wantNoErrors(t, loadAndValidate(t, files("/proxy/{{ 1 }}?target=https://elsewhere.test")))
 	// One after the authority is not.
 	wantNoErrors(t, loadAndValidate(t, files("https://example.test/api/{{ 1 }}")))
 }

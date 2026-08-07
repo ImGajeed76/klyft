@@ -116,7 +116,9 @@ Installs the systemd service. Every step is idempotent, so running it twice is s
 !!! steps "What it does"
     1. Creates a system account for the service to run as, with no login shell and no home. klyft needs an identity to drop privileges to, not a user anyone signs in as.
 
-    2. Creates the config directory if it is absent. It is left empty; klyft writes no starter config.
+    2. Creates the config directory if it is absent, owned by root and readable by the service group. klyft reads its config and never writes it. It is left empty; klyft writes no starter config.
+
+        A directory that already exists is left exactly as it is, permissions included. If klyft cannot read it, the service will not start.
 
     3. Copies this executable into place, written beside the target and renamed, because a partial copy over a running binary is how a service comes back broken.
 

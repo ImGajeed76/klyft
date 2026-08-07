@@ -1,11 +1,16 @@
 package service
 
 import (
+	"errors"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestUnitIsHardened(t *testing.T) {
@@ -107,5 +112,141 @@ func TestWritePIDFile(t *testing.T) {
 	}
 	if got := string(body); got != strconv.Itoa(os.Getpid()) {
 		t.Errorf("pid file holds %q, want this process id", got)
+	}
+}
+
+func TestReloadRefusesAPIDThatIsNotKlyft(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+
+	// A live process that is not klyft: the shape of a recycled pid.
+	pid := os.Getpid()
+	path := filepath.Join(dir, "klyft.pid")
+	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)), 0o600); err != nil {
+		t.Fatalf("writing the pid file: %v", err)
+	}
+
+	// Caught so that a regression reports a failure instead of killing the run.
+	got := make(chan os.Signal, 1)
+	signal.Notify(got, syscall.SIGHUP)
+	defer signal.Stop(got)
+
+	err := reloadViaPIDFile()
+	if err == nil {
+		t.Error("reload signalled a process that is not klyft")
+	} else if !errors.Is(err, ErrNotRunning) {
+		t.Errorf("error = %v, want one wrapping ErrNotRunning", err)
+	}
+
+	select {
+	case <-got:
+		t.Error("SIGHUP was delivered to a process that is not klyft")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// The guard must also accept a real klyft, or apply never works. A symlink named
+// klyft is enough: the kernel fills comm from the path it executed.
+func TestReloadSignalsARealKlyft(t *testing.T) {
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep on this machine")
+	}
+	dir := t.TempDir()
+	impostor := filepath.Join(dir, filepath.Base(BinaryPath))
+	if err := os.Symlink(sleep, impostor); err != nil {
+		t.Fatalf("linking: %v", err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), impostor, "30")
+	// CommandContext kills the process when the test's context is cancelled.
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting: %v", err)
+	}
+
+	if !processIsKlyft(cmd.Process.Pid) {
+		t.Fatalf("pid %d, running %s, was not recognised as klyft", cmd.Process.Pid, impostor)
+	}
+
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	pidFile := filepath.Join(dir, "klyft.pid")
+	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+		t.Fatalf("writing the pid file: %v", err)
+	}
+	if err := reloadViaPIDFile(); err != nil {
+		t.Errorf("reload refused a real klyft: %v", err)
+	}
+}
+
+func TestEnsureConfigDirIsReadableByTheService(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "klyft")
+
+	if err := ensureConfigDir(dir, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatalf("ensureConfigDir: %v", err)
+	}
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o750 {
+		t.Errorf("mode = %o, want 750", perm)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Skip("no unix stat on this platform")
+	}
+	if int(st.Gid) != os.Getgid() {
+		t.Errorf("group = %d, want %d, so the service cannot read it", st.Gid, os.Getgid())
+	}
+}
+
+func TestEnsureConfigDirLeavesAnExistingOneAlone(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	if err := ensureConfigDir(dir, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatalf("ensureConfigDir: %v", err)
+	}
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Errorf("mode = %o, want the 700 it already had", perm)
+	}
+}
+
+func TestPlanDescribesTheInstall(t *testing.T) {
+	p, err := Plan("/srv/klyft-config")
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+
+	if p.ConfigDir != "/srv/klyft-config" {
+		t.Errorf("ConfigDir = %q", p.ConfigDir)
+	}
+	if p.Binary != BinaryPath {
+		t.Errorf("Binary = %q, want %q", p.Binary, BinaryPath)
+	}
+	// The unit has to serve the config dir the plan was made for.
+	if !strings.Contains(p.Unit, "-config /srv/klyft-config") {
+		t.Errorf("the planned unit does not serve the planned config:\n%s", p.Unit)
+	}
+
+	// The test binary is not the install target, so the copy is part of the plan.
+	joined := strings.Join(p.Steps, "\n")
+	for _, want := range []string{
+		"to " + BinaryPath,
+		"create the system user " + ServiceUser,
+		"write " + UnitPath,
+		"systemctl daemon-reload",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the plan does not mention %q:\n%s", want, joined)
+		}
 	}
 }

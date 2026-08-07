@@ -163,6 +163,10 @@ func reloadViaPIDFile() error {
 		return fmt.Errorf("pid file %s does not contain a pid: %w", PIDFile, err)
 	}
 
+	if !processIsKlyft(pid) {
+		return fmt.Errorf("%w: pid %d is not klyft", ErrNotRunning, pid)
+	}
+
 	proc, err := os.FindProcess(pid)
 	if err != nil {
 		return fmt.Errorf("%w: pid %d", ErrNotRunning, pid)
@@ -171,6 +175,20 @@ func reloadViaPIDFile() error {
 		return fmt.Errorf("%w: signalling pid %d: %w", ErrNotRunning, pid, err)
 	}
 	return nil
+}
+
+// processIsKlyft reports whether a pid belongs to a klyft.
+//
+// A pid file outlives its writer and pids get reused, so SIGHUP could land on
+// an unrelated process. Unconfirmed counts as no: refusing costs a fallback to
+// systemctl, signalling the wrong process costs whatever it was doing.
+func processIsKlyft(pid int) bool {
+	comm, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
+	if err != nil {
+		return false
+	}
+	// comm holds the executable name, truncated to 15 characters.
+	return strings.TrimSpace(string(comm)) == filepath.Base(BinaryPath)
 }
 
 // InstallPlan is what an install would do, so it can be shown before it is

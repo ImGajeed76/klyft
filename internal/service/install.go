@@ -7,10 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"strconv"
 )
 
 // ErrNeedsRoot means the install cannot proceed without privileges.
 var ErrNeedsRoot = errors.New("installing needs root")
+
+// configDirMode lets the service traverse and read the directory, and nothing
+// else write it.
+const configDirMode = 0o750
 
 // Install performs the plan.
 //
@@ -24,7 +29,11 @@ func Install(ctx context.Context, p *InstallPlan) error {
 	if err := ensureUser(ctx); err != nil {
 		return err
 	}
-	if err := ensureConfigDir(p.ConfigDir); err != nil {
+	gid, err := serviceGroup()
+	if err != nil {
+		return err
+	}
+	if err := ensureConfigDir(p.ConfigDir, 0, gid); err != nil {
 		return err
 	}
 	if err := installBinary(p.Binary); err != nil {
@@ -59,9 +68,37 @@ func ensureUser(ctx context.Context) error {
 	return nil
 }
 
-func ensureConfigDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+// serviceGroup is the group id the service account runs under.
+func serviceGroup() (int, error) {
+	u, err := user.Lookup(ServiceUser)
+	if err != nil {
+		return 0, fmt.Errorf("looking up the %s user: %w", ServiceUser, err)
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return 0, fmt.Errorf("the %s user has group %q: %w", ServiceUser, u.Gid, err)
+	}
+	return gid, nil
+}
+
+// ensureConfigDir creates the config directory the service can read.
+//
+// root owns it and the service group reads it: klyft reads its config, never
+// writes it. An existing directory is left alone; its permissions are the
+// operator's arrangement.
+func ensureConfigDir(dir string, uid, gid int) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(dir, configDirMode); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	// Chmod as well, because MkdirAll subtracts the umask from the mode.
+	if err := os.Chmod(dir, configDirMode); err != nil {
+		return fmt.Errorf("setting permissions on %s: %w", dir, err)
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return fmt.Errorf("giving %s to the %s group: %w", dir, ServiceUser, err)
 	}
 	return nil
 }

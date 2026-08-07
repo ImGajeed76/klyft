@@ -82,10 +82,11 @@ func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
 	}
 	// A row button opening a klyft passes context in the query string. Stored
 	// under step 0's prefix, because a link always opens the first step.
-	for name := range r.URL.Query() {
+	query := r.URL.Query()
+	for name := range query {
 		field := fieldName(fieldPrefix(0), name)
 		if !values.Has(field) {
-			values.Set(field, r.URL.Query().Get(name))
+			values.Set(field, query.Get(name))
 		}
 	}
 	return values, from, to
@@ -516,8 +517,6 @@ func (s *Server) walkKlyft(
 			// the step asked for turned out to be disabled.
 			if index >= limit {
 				state.elements = elements
-				mergeScope(scope, s.formOutputs(st.form, local))
-				return
 			}
 			mergeScope(scope, s.formOutputs(st.form, local))
 		})

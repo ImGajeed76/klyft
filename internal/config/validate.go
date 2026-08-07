@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/eval"
@@ -106,7 +105,7 @@ func (v *validator) suggestName(want string, scope *Scope, builtins map[string]b
 	for b := range builtins {
 		candidates = append(candidates, b)
 	}
-	sort.Strings(candidates)
+	slices.Sort(candidates)
 	return hintNearest(want, candidates)
 }
 

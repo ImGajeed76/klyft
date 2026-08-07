@@ -1,8 +1,9 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -117,17 +118,13 @@ func (ds Diagnostics) Counts() (errs, warns int) {
 // of warnings for the same location, so a diff of two runs shows only what
 // actually changed.
 func (ds Diagnostics) Sorted() Diagnostics {
-	out := make(Diagnostics, len(ds))
-	copy(out, ds)
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.File != b.File {
-			return a.File < b.File
-		}
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		return a.Severity < b.Severity
+	out := slices.Clone(ds)
+	slices.SortStableFunc(out, func(a, b Diagnostic) int {
+		return cmp.Or(
+			cmp.Compare(a.File, b.File),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Severity, b.Severity),
+		)
 	})
 	return out
 }

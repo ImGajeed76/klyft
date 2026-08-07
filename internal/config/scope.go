@@ -1,6 +1,6 @@
 package config
 
-import "sort"
+import "slices"
 
 // Scope is the set of variable names available at a point in a file.
 //
@@ -49,9 +49,7 @@ func (s *Scope) Has(name string) bool {
 
 // Names returns every name in scope, sorted.
 func (s *Scope) Names() []string {
-	out := append([]string(nil), s.order...)
-	sort.Strings(out)
-	return out
+	return slices.Sorted(slices.Values(s.order))
 }
 
 // Len returns how many names are in scope.

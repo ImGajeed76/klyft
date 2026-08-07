@@ -75,7 +75,7 @@ func (s *Server) runViewChain(
 	scope := eval.Scope{}
 	var failures []string
 
-	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+	exec := s.executorFor(creds)
 
 	for _, ref := range view.Blocks {
 		if ref.Kind != config.BlockRequest || ref.Index >= len(view.Request) {

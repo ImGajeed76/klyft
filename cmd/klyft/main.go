@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -12,7 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -159,11 +160,14 @@ func reportPerFile(r *cli.Reporter, cfg *config.Config, diags config.Diagnostics
 	}
 	// The global file leads, then everything else alphabetically, so the table
 	// reads the same way every run regardless of map order.
-	sort.Slice(names, func(i, j int) bool {
-		if (names[i] == config.GlobalFile) != (names[j] == config.GlobalFile) {
-			return names[i] == config.GlobalFile
+	slices.SortFunc(names, func(a, b string) int {
+		if (a == config.GlobalFile) != (b == config.GlobalFile) {
+			if a == config.GlobalFile {
+				return -1
+			}
+			return 1
 		}
-		return names[i] < names[j]
+		return cmp.Compare(a, b)
 	})
 
 	for _, f := range names {

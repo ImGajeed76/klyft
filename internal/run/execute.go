@@ -194,7 +194,7 @@ func (e *Executor) Do(
 	ctx context.Context, r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
 ) *Result {
 	return e.run(ctx, r, scope,
-		func() (eval.Scope, error) { return e.builder.Inputs(r, wiring, scope, nil) },
+		func() (eval.Scope, error) { return e.builder.resolveInputs(r, wiring, scope, nil) },
 		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
 }
 
@@ -202,7 +202,7 @@ func (e *Executor) Do(
 // expressions. See [Builder.BuildSupplied].
 func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eval.Scope) *Result {
 	return e.run(ctx, r, inputs,
-		func() (eval.Scope, error) { return e.builder.Inputs(r, nil, inputs, inputs) },
+		func() (eval.Scope, error) { return e.builder.resolveInputs(r, nil, inputs, inputs) },
 		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
 }
 

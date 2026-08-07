@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/icons"
@@ -917,21 +916,17 @@ func (v *validator) checkWidgetSpan(view *View, w *Widget, where string) {
 func joinElementTypes() string { return strings.Join(elementTypeNames(), ", ") }
 func joinWidgetTypes() string  { return strings.Join(widgetTypeNames(), ", ") }
 
-func elementTypeNames() []string {
-	out := make([]string, 0, len(ElementTypes))
-	for _, t := range ElementTypes {
-		out = append(out, string(t))
-	}
-	sort.Strings(out)
-	return out
-}
+func elementTypeNames() []string { return typeNames(ElementTypes) }
+func widgetTypeNames() []string  { return typeNames(WidgetTypes) }
 
-func widgetTypeNames() []string {
-	out := make([]string, 0, len(WidgetTypes))
-	for _, t := range WidgetTypes {
+// typeNames lists a catalog as sorted plain strings, for a diagnostic that says
+// what klyft does have and suggests the nearest of them.
+func typeNames[T ~string](in []T) []string {
+	out := make([]string, 0, len(in))
+	for _, t := range in {
 		out = append(out, string(t))
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

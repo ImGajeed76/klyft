@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -206,7 +206,7 @@ func loadUnitDir(fsys fs.FS, unit string, cfg *Config, diags *Diagnostics) {
 	// Sorted by full path, which WalkDir does not give: it sorts per directory,
 	// so requests/a.toml and requests/a/b.toml arrive in the opposite order.
 	// Without this, which file a duplicate id blames depends on the nesting.
-	sort.Strings(files)
+	slices.Sort(files)
 
 	for _, p := range files {
 		id := strings.TrimSuffix(path.Base(p), ".toml")
@@ -318,7 +318,7 @@ func reportUnknownKeys(diags *Diagnostics, file string, md toml.MetaData, known 
 	for _, k := range undecoded {
 		keys = append(keys, k.String())
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	for _, k := range keys {
 		d := Diagnostic{

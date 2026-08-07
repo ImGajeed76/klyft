@@ -114,7 +114,7 @@ func TestHTTPErrorIsFailureNotError(t *testing.T) {
 	}
 	// The upstream names the exact constraint that failed, which is usually all
 	// a reader needs, so klyft passes it through rather than paraphrasing.
-	if want := "storage 'flash' does not support resize"; !containsSubstring(res.Message, want) {
+	if want := "storage 'flash' does not support resize"; !strings.Contains(res.Message, want) {
 		t.Errorf("message should carry the upstream text, got %q", res.Message)
 	}
 }
@@ -365,7 +365,7 @@ upid = "{{ response.data }}"
 	if res.Outcome != OutcomeTimedOut {
 		t.Fatalf("outcome: got %s, want %s", res.Outcome, OutcomeTimedOut)
 	}
-	if !containsSubstring(res.Message, "may still be running upstream") {
+	if !strings.Contains(res.Message, "may still be running upstream") {
 		t.Errorf("the message must not imply anything was cancelled, got %q", res.Message)
 	}
 }
@@ -405,7 +405,7 @@ func TestNonJSONResponseIsReadable(t *testing.T) {
 	if res.Outcome != OutcomeFailed {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
 	}
-	if !containsSubstring(res.Message, "Bad Gateway") {
+	if !strings.Contains(res.Message, "Bad Gateway") {
 		t.Errorf("message should carry the body, got %q", res.Message)
 	}
 }
@@ -446,20 +446,6 @@ existing = "{{ response.value }}"
 	if res.Outputs["existing"] != "from-upstream" {
 		t.Errorf("the output should still be produced, got %#v", res.Outputs["existing"])
 	}
-}
-
-func containsSubstring(haystack, needle string) bool {
-	return len(needle) == 0 || (len(haystack) >= len(needle) &&
-		indexOf(haystack, needle) >= 0)
-}
-
-func indexOf(haystack, needle string) int {
-	for i := 0; i+len(needle) <= len(haystack); i++ {
-		if haystack[i:i+len(needle)] == needle {
-			return i
-		}
-	}
-	return -1
 }
 
 // A request declares what it reads. Its poll block is part of that request, so
@@ -722,7 +708,7 @@ value = "{{ credential.token }}"
 	if res.Outcome != OutcomeError {
 		t.Errorf("outcome: got %s, want %s", res.Outcome, OutcomeError)
 	}
-	if !containsSubstring(res.Message, "does not follow a redirect off the host") {
+	if !strings.Contains(res.Message, "does not follow a redirect off the host") {
 		t.Errorf("the message should say what was refused, got %q", res.Message)
 	}
 }

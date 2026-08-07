@@ -47,7 +47,7 @@ func (v Value) IsZero() bool { return v.Expr.IsZero() && v.Literal == nil }
 // expression.
 //
 // A string is treated as an expression only when it contains the delimiters.
-// That keeps ordinary strings ordinary: a label reading "Guest name" is text,
+// That keeps ordinary strings ordinary: a label reading "Service name" is text,
 // not a program, and nothing about it needs escaping.
 func (v *Value) UnmarshalTOML(data any) error {
 	s, ok := data.(string)

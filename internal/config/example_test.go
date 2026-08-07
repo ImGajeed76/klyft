@@ -54,16 +54,16 @@ title = "V"
 [[widget]]
 type = "table"
 span = 6
-source = "{{ guests }}"
+source = "{{ deployments }}"
 
   [[widget.column]]
-  label = "Reboot"
+  label = "Roll back"
   type = "button"
-  request = "reboot-guest"
-  confirm = "Reboot {{ name }}?"
+  request = "rollback"
+  confirm = "Roll back {{ name }}?"
 
     [widget.column.input]
-    vmid = "{{ vmid }}"
+    version = "{{ version }}"
 `,
 	})
 
@@ -81,17 +81,17 @@ source = "{{ guests }}"
 	}
 
 	col := cols[0]
-	if col.Request != "reboot-guest" {
-		t.Errorf("Request: got %q, want %q", col.Request, "reboot-guest")
+	if col.Request != "rollback" {
+		t.Errorf("Request: got %q, want %q", col.Request, "rollback")
 	}
 	if !col.IsSet() {
 		t.Error("IsSet should be true when a request is named")
 	}
-	if got := col.Confirm.String(); got != "Reboot {{ name }}?" {
+	if got := col.Confirm.String(); got != "Roll back {{ name }}?" {
 		t.Errorf("Confirm: got %q", got)
 	}
-	if got := col.Input["vmid"]; got != "{{ vmid }}" {
-		t.Errorf("Input[vmid]: got %q", got)
+	if got := col.Input["version"]; got != "{{ version }}" {
+		t.Errorf("Input[version]: got %q", got)
 	}
 }
 

@@ -57,13 +57,13 @@ base_url = "https://example.test/api"
 func TestLoadReadsAllFourKinds(t *testing.T) {
 	root := writeConfig(t, map[string]string{
 		"klyft.toml": minimalGlobal,
-		"requests/list-nodes.toml": `
+		"requests/list-projects.toml": `
 [send]
 method = "GET"
-path = "/nodes"
+path = "/projects"
 
 [output]
-nodes = "{{ map(response.data, .node) }}"
+projects = "{{ map(response.data, .project) }}"
 `,
 		"forms/basics.toml": `
 [[element]]
@@ -78,8 +78,8 @@ title = "Create"
 title = "Basics"
 form = "basics"
 `,
-		"views/guests.toml": `
-title = "Guests"
+		"views/deployments.toml": `
+title = "Deployments"
 
 [[widget]]
 type = "stat"
@@ -95,7 +95,7 @@ span = 4
 		t.Fatalf("unexpected errors: %v", summaries(diags))
 	}
 
-	if len(cfg.Request) != 1 || cfg.Request["list-nodes"] == nil {
+	if len(cfg.Request) != 1 || cfg.Request["list-projects"] == nil {
 		t.Errorf("requests: got %v", cfg.Request)
 	}
 	if len(cfg.Form) != 1 || cfg.Form["basics"] == nil {
@@ -104,7 +104,7 @@ span = 4
 	if len(cfg.Klyft) != 1 || cfg.Klyft["create"] == nil {
 		t.Errorf("klyfts: got %v", cfg.Klyft)
 	}
-	if len(cfg.View) != 1 || cfg.View["guests"] == nil {
+	if len(cfg.View) != 1 || cfg.View["deployments"] == nil {
 		t.Errorf("views: got %v", cfg.View)
 	}
 
@@ -301,10 +301,10 @@ name = "name"
 type = "text"
 
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 
 [[element]]
-name = "node"
+name = "project"
 type = "select"
 
 [[request]]

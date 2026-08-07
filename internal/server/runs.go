@@ -167,7 +167,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 // scopeFromQuery turns a button's wired inputs into a scope.
 //
 // Values arrive already rendered by the page that drew the button, so a row's
-// vmid reaches the request without the server having to re-derive which row was
+// id reaches the request without the server having to re-derive which row was
 // clicked.
 func scopeFromQuery(q url.Values) eval.Scope {
 	scope := make(eval.Scope, len(q))

@@ -24,50 +24,51 @@ I use klyft myself, so what breaks gets fixed and what is missing gets added.
 A request describes one HTTP call:
 
 ```toml
-# requests/list-guests.toml
+# requests/list-deployments.toml
 [input]
-node = { required = true }
+project = {}
 
 [send]
-path = "/nodes/{{ node }}/qemu"
+path = "/deployments"
+
+[send.query]
+project = "{{ project }}"
 
 [output]
-guests = "{{ response.data }}"
+deployments = "{{ response.data }}"
 ```
 
 A view displays what it returned:
 
 ```toml
-# views/dashboard.toml
-title = "Guests"
+# views/deployments.toml
+title = "Deployments"
 refresh = "30s"
 
 [[request]]
-use = "list-guests"
-
-[request.input]
-node = "node-a"
+use = "list-deployments"
 
 [[widget]]
 type = "stat"
-label = "Running"
+label = "Live"
 span = 4
-value = "{{ len(filter(guests, .status == 'running')) }}"
+value = "{{ len(filter(deployments, .status == 'live')) }}"
 
 [[widget]]
 type = "table"
-source = "{{ guests }}"
-empty = "No guests on this node."
+source = "{{ deployments }}"
+empty = "Nothing deployed yet."
 
 [[widget.column]]
-label = "Name"
-value = "{{ row.name }}"
+label = "Version"
+value = "{{ row.version }}"
 mono = true
 
 [[widget.column]]
 label = "Status"
 type = "badge"
 value = "{{ row.status }}"
+tone = "{{ row.status == 'live' ? 'good' : row.status == 'failed' ? 'bad' : '' }}"
 ```
 
 That is a working page. There is no build step and no code.

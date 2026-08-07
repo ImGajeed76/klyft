@@ -48,7 +48,7 @@ func (t *Template) EvalString(scope Scope) (string, error) {
 }
 
 // EvalURL renders the template as a URL, escaping expression results so a value
-// cannot leave the slot the author wrote it into: /nodes/{{ node }}/status with
+// cannot leave the slot the author wrote it into: /projects/{{ project }}/log with
 // node "../../../access/users" must not address /access/users.
 //
 // A path segment and a query value have different reserved characters, hence the
@@ -149,7 +149,7 @@ func Truthy(v any) bool {
 //
 // Floats that hold whole numbers render without a decimal point, because JSON
 // decoding turns every number into a float64 and a path built from one would
-// otherwise read /nodes/node-a/qemu/9001.000000.
+// otherwise read /deployments/9001.000000.
 func Stringify(v any) string {
 	switch x := v.(type) {
 	case nil:

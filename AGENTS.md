@@ -8,7 +8,7 @@ This file is the canonical project guidance for this repo, shared across every A
 
 klyft is a single self-hosted Go binary that renders a complete web UI from TOML config files. It ships with no integrations and knows nothing about any particular API. You point it at an HTTP API, describe that API in config, and get a usable interface for it: forms that collect input and fire requests, and dashboards that display what the API returns. Nobody writes code; the config is the product.
 
-The first API it is pointed at is Proxmox VE, as a config and a docs example, never as anything built in. Pre-alpha, nothing built yet. The full design lives in `tmp/klyft-spec.md` (gitignored, internal).
+The one API it is pointed at is Skiff, an invented deployment service, as a config and a docs example, never as anything built in. Skiff does not exist: `cmd/klyft-fakeapi` serves it, `examples/skiff` describes it, and the docs walk through it, so nothing in the repo describes anybody's real infrastructure. Pre-alpha, nothing built yet. The full design lives in `tmp/klyft-spec.md` (gitignored, internal).
 
 Core ideas:
 
@@ -17,13 +17,13 @@ Core ideas:
 - **State is the merge of block outputs.** Each block's output is stored against that block; state at block N is the merge of outputs 0 through N-1, later wins. Re-running a block replaces its output wholesale.
 - **Everything statically checkable.** The exact set of names in scope at any block is knowable without running anything, so `klyft verify` catches wiring mistakes before the browser does.
 - **Nothing implicit.** `visible` and `disabled` are expressions the config author writes. No helpful magic, ever. If behaviour is not in the file, it does not happen. This extends to values crossing a boundary: a form receives only what its step wires in `[step.input]`, never what an earlier step happened to collect, and a request receives only its declared inputs. An unwired name is undefined, not inherited. Loading rejects a step that leaves one unwired, so a unit is portable: its `[input]` block is the complete list of what it needs.
-- **klyft has no opinions about your API.** It does not guess that a button is a reboot, that a field is a hostname, or that a request is destructive. Anything klyft would have to *define the meaning of* belongs in the config: an icon, a button `style`, a validation `pattern`. If you find yourself picking a default that only makes sense for Proxmox, that is the bug.
+- **klyft has no opinions about your API.** It does not guess that a button is a reboot, that a field is a hostname, or that a request is destructive. Anything klyft would have to *define the meaning of* belongs in the config: an icon, a button `style`, a validation `pattern`. If you find yourself picking a default that only makes sense for one particular API, that is the bug. A badge colour was exactly this: klyft held a list of status words it thought healthy, which was one API's vocabulary compiled in, so a config now says the `tone` itself.
 
 Design goals:
 
 - **The config is the whole truth.** Any behaviour a reader cannot find in a config file is a bug in the design. This overrides convenience every time.
 - **Fail at load, not in the browser.** Prefer a load-time error naming both files and lines over a runtime surprise. Where something genuinely cannot be proven, say so rather than guessing.
-- **Generic engine, no built-in opinions.** klyft knows HTTP and nothing else. Anything Proxmox-specific belongs in a config file or the docs.
+- **Generic engine, no built-in opinions.** klyft knows HTTP and nothing else. Anything specific to one API belongs in a config file or the docs.
 - **Authorization is the upstream's job.** klyft enforces nothing the API does not already enforce, and surfaces upstream errors verbatim. See 1.7.
 - **Run lean** (1.8) applies: no database, no background jobs, the upstream API is the only source of truth.
 
@@ -32,7 +32,7 @@ Stack & conventions:
 - **Language:** Go (1.26+). Single static binary, no cgo, nothing to install on the server.
 - **Frontend:** server-rendered HTML with `html/template`. All evaluation happens server-side; the browser posts changes and swaps in returned markup.
 - **Styling:** Tailwind CSS, built with the standalone Tailwind CLI. No Node toolchain in the build.
-- **Components:** none installed, but the design system is [shadcn-svelte](https://github.com/huntabyte/shadcn-svelte) reimplemented. Tokens use their names and their literal values (`--background`, `--card`, `--primary`, `--ring`, `--sidebar-*`), so a theme built in their picker renders here unchanged and a `[theme]` block can name any of their palettes. Component classes (`k-btn`, `k-card`, `k-check`) mirror theirs (`cn-button`, `cn-card`, `cn-checkbox`) metric for metric. **Before writing or changing any element, read how shadcn does it and copy that**: clone their repo and look at `docs/src/lib/registry/styles/style-nova.css`. Do not invent a value where they have one. The only klyft-owned tokens are `--good`, `--warn` and `--bad`, because shadcn has no vocabulary for "this guest is running".
+- **Components:** none installed, but the design system is [shadcn-svelte](https://github.com/huntabyte/shadcn-svelte) reimplemented. Tokens use their names and their literal values (`--background`, `--card`, `--primary`, `--ring`, `--sidebar-*`), so a theme built in their picker renders here unchanged and a `[theme]` block can name any of their palettes. Component classes (`k-btn`, `k-card`, `k-check`) mirror theirs (`cn-button`, `cn-card`, `cn-checkbox`) metric for metric. **Before writing or changing any element, read how shadcn does it and copy that**: clone their repo and look at `docs/src/lib/registry/styles/style-nova.css`. Do not invent a value where they have one. The only klyft-owned tokens are `--good`, `--warn` and `--bad`, because shadcn has no vocabulary for "this deployment is live".
 - **Interactivity:** htmx. The browser posts a change and swaps in the HTML the server returns; that is the whole interaction model, and htmx expresses it in attributes (`hx-post`, `hx-trigger="change"`, `hx-target`, and `delay:` for the per-input debounce). Do not add a client-state library: there is no client state by design, and business logic never lives in the browser.
 - **Icons:** Lucide.
 - **i18n:** none. Do not add one without asking.

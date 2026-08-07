@@ -16,7 +16,7 @@ import (
 	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
-// fakeUpstream is a stand-in API. Tests never touch a real cluster: klyft can
+// fakeUpstream is a stand-in API. Tests never touch a real upstream: klyft can
 // create and delete things, and a test suite that can reach production is a
 // test suite that will eventually break it.
 type fakeUpstream struct {
@@ -69,17 +69,17 @@ func jsonHandler(status int, body any) http.HandlerFunc {
 func TestExecuteSimpleRequest(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
 		"data": []any{
-			map[string]any{"node": "node-a"},
-			map[string]any{"node": "node-b"},
+			map[string]any{"project": "atlas"},
+			map[string]any{"project": "beacon"},
 		},
 	}))
 
 	req := decodeRequest(t, `
 [send]
-path = "/nodes"
+path = "/projects"
 
 [output]
-nodes = "{{ map(response.data, .node) }}"
+projects = "{{ map(response.data, .project) }}"
 `)
 
 	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, nil)
@@ -87,12 +87,12 @@ nodes = "{{ map(response.data, .node) }}"
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
 	}
-	nodes, ok := res.Outputs["nodes"].([]any)
+	projects, ok := res.Outputs["projects"].([]any)
 	if !ok {
-		t.Fatalf("nodes: got %#v", res.Outputs["nodes"])
+		t.Fatalf("projects: got %#v", res.Outputs["projects"])
 	}
-	if len(nodes) != 2 || nodes[0] != "node-a" {
-		t.Errorf("nodes: got %#v", nodes)
+	if len(projects) != 2 || projects[0] != "atlas" {
+		t.Errorf("projects: got %#v", projects)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestPollUntilDone(t *testing.T) {
 
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:atlas:0001"})
 			return
 		}
 		// Report running twice, then finished.
@@ -207,10 +207,10 @@ func TestPollUntilDone(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}/status"
+path = "/tasks/{{ task }}/status"
 
 [output]
 status = "{{ response.data.status }}"
@@ -231,10 +231,10 @@ success = "{{ poll.exitstatus == 'OK' }}"
 error = "{{ poll.exitstatus }}"
 
 [send.poll.input]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 
 [output]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
@@ -246,8 +246,8 @@ upid = "{{ response.data }}"
 	if res.Polls != 3 {
 		t.Errorf("polls: got %d, want 3", res.Polls)
 	}
-	if res.Outputs["upid"] != "UPID:node-a:0001" {
-		t.Errorf("upid: got %#v", res.Outputs["upid"])
+	if res.Outputs["task"] != "Task:atlas:0001" {
+		t.Errorf("task: got %#v", res.Outputs["task"])
 	}
 }
 
@@ -256,7 +256,7 @@ upid = "{{ response.data }}"
 func TestPollFinishedButFailed(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:x"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:x"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -269,10 +269,10 @@ func TestPollFinishedButFailed(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}"
+path = "/tasks/{{ task }}"
 
 [output]
 status = "{{ response.data.status }}"
@@ -291,7 +291,7 @@ success = "{{ poll.exitstatus == 'OK' }}"
 error = "{{ poll.exitstatus }}"
 
 [send.poll.input]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
@@ -311,7 +311,7 @@ upid = "{{ response.data }}"
 func TestPollTimeoutSaysStoppedWaiting(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:x"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:x"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -321,10 +321,10 @@ func TestPollTimeoutSaysStoppedWaiting(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}"
+path = "/tasks/{{ task }}"
 
 [output]
 status = "{{ response.data.status }}"
@@ -341,7 +341,7 @@ timeout = "5ms"
 until = "{{ poll.status == 'stopped' }}"
 
 [send.poll.input]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
@@ -371,7 +371,7 @@ upid = "{{ response.data }}"
 }
 
 func TestPollTargetMissingIsAnError(t *testing.T) {
-	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "UPID:x"}))
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "Task:x"}))
 
 	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
 [send]
@@ -452,20 +452,20 @@ existing = "{{ response.value }}"
 // the poll's wiring must see those declared inputs rather than only whatever
 // the caller happened to have in scope.
 //
-// Written after the showcase config failed with `building poll request:
-// required input not set: "node"`. The Proxmox example worked only because a
-// view row put "node" in the caller's scope under the same name; a klyft submit
-// passed it as wiring, and the poll could not see it. That is coupling nobody
-// declared, and it fails on whichever caller names things differently.
+// Found when a config failed with `building poll request: required input not
+// set`. It had worked only because a view row happened to put that name in the
+// caller's scope; a klyft submit passed it as wiring instead, and the poll
+// could not see it. That is coupling nobody declared, and it fails on whichever
+// caller names things differently.
 func TestPollSeesTheRequestsOwnInputs(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/nodes/node-a/reboot" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0007"})
+		if r.URL.Path == "/projects/atlas/rollback" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:atlas:0007"})
 			return
 		}
-		// The poll must have reached this node-scoped path, which it can only do
+		// The poll must have reached this project-scoped path, which it can only do
 		// by reading the outer request's declared input.
-		if r.URL.Path != "/nodes/node-a/tasks/UPID:node-a:0007/status" {
+		if r.URL.Path != "/projects/atlas/tasks/Task:atlas:0007/status" {
 			t.Errorf("poll asked for %q", r.URL.Path)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -475,24 +475,24 @@ func TestPollSeesTheRequestsOwnInputs(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-node = { required = true }
-upid = { required = true }
+project = { required = true }
+task = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/tasks/{{ upid }}/status"
+path = "/projects/{{ project }}/tasks/{{ task }}/status"
 
 [output]
 status = "{{ response.data.status }}"
 exitstatus = "{{ response.data.exitstatus }}"
 `)
 
-	rebootReq := decodeRequest(t, `
+	rollbackReq := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/reboot"
+path = "/projects/{{ project }}/rollback"
 
 [send.poll]
 use = "task-status"
@@ -502,16 +502,16 @@ until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 
 [send.poll.input]
-node = "{{ node }}"
-upid = "{{ response.data }}"
+project = "{{ project }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
 
-	// The caller supplies node as wiring only. Nothing called "node" exists in
+	// The caller supplies project as wiring only. Nothing called "project" exists in
 	// the scope, which is exactly the klyft-submit case.
-	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
-	res := e.Do(t.Context(), rebootReq, wiring, eval.Scope{"chosen": "node-a"})
+	wiring := map[string]config.Expr{"project": "{{ chosen }}"}
+	res := e.Do(t.Context(), rollbackReq, wiring, eval.Scope{"chosen": "atlas"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
@@ -522,34 +522,34 @@ upid = "{{ response.data }}"
 // sorted or shuffled fails here rather than in front of a reader.
 func TestMetaDescribesTheRun(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
-		"data": "UPID:node-a:0000A1B2",
+		"data": "Task:atlas:0000A1B2",
 	}))
 
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/reboot"
+path = "/projects/{{ project }}/rollback"
 
 [meta]
-title = "Reboot {{ node }}"
-zebra = "{{ node }}"
+title = "Roll back {{ project }}"
+zebra = "{{ project }}"
 alpha = "{{ response.data }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"project": "atlas"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
 	}
-	if want := "Reboot node-a"; res.Title != want {
+	if want := "Roll back atlas"; res.Title != want {
 		t.Errorf("title: got %q, want %q", res.Title, want)
 	}
 	want := []Detail{
-		{Name: "zebra", Value: "node-a"},
-		{Name: "alpha", Value: "UPID:node-a:0000A1B2"},
+		{Name: "zebra", Value: "atlas"},
+		{Name: "alpha", Value: "Task:atlas:0000A1B2"},
 	}
 	if !reflect.DeepEqual(res.Details, want) {
 		t.Errorf("details: got %#v, want %#v", res.Details, want)
@@ -564,7 +564,7 @@ func TestMetaNeverFailsTheRun(t *testing.T) {
 	req := decodeRequest(t, `
 [send]
 method = "POST"
-path = "/reboot"
+path = "/rollback"
 
 [meta]
 title = "{{ nothing.at.all }}"
@@ -595,19 +595,19 @@ func TestMetaDescribesARunBeforeItFinishes(t *testing.T) {
 	answer := make(chan struct{})
 	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 		<-answer
-		writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:1"})
+		writeJSON(w, http.StatusOK, map[string]any{"data": "Task:atlas:1"})
 	})
 
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/reboot"
+path = "/projects/{{ project }}/rollback"
 
 [meta]
-title = "Reboot {{ node }}"
+title = "Roll back {{ project }}"
 task = "{{ response.data }}"
 `)
 
@@ -617,12 +617,12 @@ task = "{{ response.data }}"
 
 	done := make(chan *Result, 1)
 	go func() {
-		done <- e.DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
+		done <- e.DoSupplied(t.Context(), req, eval.Scope{"project": "atlas"})
 	}()
 
 	// Blocks until something is described. If meta were only collected after
 	// the response, this would deadlock against the upstream below.
-	if got := <-described; got != "Reboot node-a" {
+	if got := <-described; got != "Roll back atlas" {
 		t.Errorf("title before the response: got %q", got)
 	}
 
@@ -633,10 +633,10 @@ task = "{{ response.data }}"
 	}
 	// The pair that needed the response is filled in by the second pass, and
 	// the title the first pass earned survives it.
-	if res.Title != "Reboot node-a" {
+	if res.Title != "Roll back atlas" {
 		t.Errorf("title after the response: got %q", res.Title)
 	}
-	if want := []Detail{{Name: "task", Value: "UPID:node-a:1"}}; !reflect.DeepEqual(res.Details, want) {
+	if want := []Detail{{Name: "task", Value: "Task:atlas:1"}}; !reflect.DeepEqual(res.Details, want) {
 		t.Errorf("details: got %#v, want %#v", res.Details, want)
 	}
 }
@@ -645,31 +645,31 @@ task = "{{ response.data }}"
 // before the outcome is decided rather than only on the way out of a success.
 func TestMetaDescribesAFailedRun(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusInternalServerError, map[string]any{
-		upstreamFieldMessage: "guest is locked",
+		upstreamFieldMessage: "deployment is locked",
 	}))
 
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/reboot"
+path = "/projects/{{ project }}/rollback"
 
 [meta]
-title = "Reboot {{ node }}"
+title = "Roll back {{ project }}"
 upstream = "{{ response.message }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"project": "atlas"})
 
 	if res.Outcome != OutcomeFailed {
 		t.Fatalf("outcome: got %s", res.Outcome)
 	}
-	if res.Title != "Reboot node-a" {
+	if res.Title != "Roll back atlas" {
 		t.Errorf("a failed run is still described, got title %q", res.Title)
 	}
-	if want := []Detail{{Name: "upstream", Value: "guest is locked"}}; !reflect.DeepEqual(res.Details, want) {
+	if want := []Detail{{Name: "upstream", Value: "deployment is locked"}}; !reflect.DeepEqual(res.Details, want) {
 		t.Errorf("details: got %#v, want %#v", res.Details, want)
 	}
 }
@@ -745,7 +745,7 @@ func TestNoMetaLeavesTheRunUndescribed(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"data": "ok"}))
 
 	res := newExecutor(t, up.URL, nil).Do(t.Context(),
-		decodeRequest(t, "[send]\npath = \"/nodes\"\n"), nil, nil)
+		decodeRequest(t, "[send]\npath = \"/projects\"\n"), nil, nil)
 
 	if res.Title != "" || res.Details != nil {
 		t.Errorf("a request with no meta describes nothing, got %q %#v", res.Title, res.Details)
@@ -757,7 +757,7 @@ func TestPollSurvivesAnUnreachableAttempt(t *testing.T) {
 
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:atlas:0001"})
 			return
 		}
 		// The first poll outruns the request timeout, the way a loaded upstream
@@ -772,10 +772,10 @@ func TestPollSurvivesAnUnreachableAttempt(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}/status"
+path = "/tasks/{{ task }}/status"
 timeout = "20ms"
 
 [output]
@@ -795,7 +795,7 @@ until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 
 [send.poll.input]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
@@ -809,7 +809,7 @@ upid = "{{ response.data }}"
 func TestPollThatNeverGetsAnAnswerSaysWhy(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "Task:atlas:0001"})
 			return
 		}
 		time.Sleep(80 * time.Millisecond)
@@ -817,10 +817,10 @@ func TestPollThatNeverGetsAnAnswerSaysWhy(t *testing.T) {
 
 	statusReq := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}/status"
+path = "/tasks/{{ task }}/status"
 timeout = "20ms"
 
 [output]
@@ -838,7 +838,7 @@ timeout = "60ms"
 until = "{{ poll.status == 'stopped' }}"
 
 [send.poll.input]
-upid = "{{ response.data }}"
+task = "{{ response.data }}"
 `)
 
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": statusReq})
@@ -898,31 +898,31 @@ func TestAnInputDefaultReadsTheRequestsOwnInputs(t *testing.T) {
 
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
-storage = { default = "{{ node }}" }
+project = { required = true }
+storage = { default = "{{ project }}" }
 
 [send]
 method = "POST"
-path = "/touch/{{ node }}/{{ storage }}"
+path = "/touch/{{ project }}/{{ storage }}"
 `)
 
-	// The caller has its own node, and wires something different.
+	// The caller has its own project, and wires something different.
 	res := newExecutor(t, up.URL, nil).Do(t.Context(), req,
-		map[string]config.Expr{"node": "{{ node + '-wired' }}"},
-		eval.Scope{"node": "alpha"})
+		map[string]config.Expr{"project": "{{ project + '-wired' }}"},
+		eval.Scope{"project": "alpha"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
 	}
 	if got != "/touch/alpha-wired/alpha-wired" {
-		t.Errorf("path = %s; the default read the caller's node, not the wired one", got)
+		t.Errorf("path = %s; the default read the caller's project, not the wired one", got)
 	}
 }
 
 // A query-attached credential is part of the URL, and the URL goes into the
 // error when a request cannot be made. That message is logged and handed to the
 // browser, which keeps it in localStorage, so a transport failure, the normal
-// state of a homelab upstream after a reboot, writes the token to disk.
+// state of a homelab upstream after a rollback, writes the token to disk.
 func TestATransportErrorDoesNotCarryAQueryCredential(t *testing.T) {
 	const secret = "s3cret-token-value"
 
@@ -1051,7 +1051,7 @@ func TestARedirectCannotDowngradeTheScheme(t *testing.T) {
 // this whatever the code did.
 func TestRedactionCoversTheEscapedFormOfACredential(t *testing.T) {
 	// The shape the docs use as the running example: = and @ and ! all escape.
-	const secret = "PVEAPIToken=root@pam!ops=abc123def456"
+	const secret = "Bearer sk_live_abc123def456"
 
 	e := NewExecutor(&config.Global{}, eval.NewCache(),
 		map[string]string{"token": secret}, func(string) *config.Request { return nil })
@@ -1194,14 +1194,14 @@ func TestAPollTargetsOutputsReadItsOwnInputs(t *testing.T) {
 
 	status := decodeRequest(t, `
 [input]
-upid = { required = true }
+task = { required = true }
 
 [send]
-path = "/tasks/{{ upid }}"
+path = "/tasks/{{ task }}"
 
 [output]
 state = "{{ response.status }}"
-which = "{{ upid }}"
+which = "{{ task }}"
 `)
 	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": status})
 
@@ -1218,10 +1218,10 @@ success = "{{ false }}"
 error = "task [{{ poll.which }}]"
 
 [send.poll.input]
-upid = "{{ 'UPID:1234' }}"
+task = "{{ 'Task:1234' }}"
 `), nil, nil)
 
-	if !strings.Contains(res.Message, "UPID:1234") {
+	if !strings.Contains(res.Message, "Task:1234") {
 		t.Errorf("an output reading the poll target's own input was empty: %q", res.Message)
 	}
 }

@@ -27,16 +27,16 @@ func TestDiagnosticPrintsEveryPart(t *testing.T) {
 	out := render(func(r *Reporter) {
 		r.Diagnostics(config.Diagnostics{{
 			Severity: config.SeverityError,
-			File:     "views/guests.toml",
-			Summary:  "widget \"Guests\" has span 20",
+			File:     "views/deployments.toml",
+			Summary:  "widget \"Deployments\" has span 20",
 			Detail:   "A view is 12 columns wide, so a span runs from 1 to 12.",
 			Hint:     "Omit span for the full width.",
 		}})
 	})
 
 	for _, want := range []string{
-		"views/guests.toml",
-		`widget "Guests" has span 20`,
+		"views/deployments.toml",
+		`widget "Deployments" has span 20`,
 		"A view is 12 columns wide",
 		"Omit span for the full width.",
 		symError,
@@ -85,7 +85,7 @@ func TestFileStatusReportsTheWorstProblem(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out := render(func(r *Reporter) {
-				r.FileStatus("views/guests.toml", 0, tc.errs, tc.warns)
+				r.FileStatus("views/deployments.toml", 0, tc.errs, tc.warns)
 			})
 			if !strings.Contains(out, tc.want) {
 				t.Errorf("want %q in %q", tc.want, out)

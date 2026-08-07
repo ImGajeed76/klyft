@@ -246,8 +246,8 @@ func (b *Builder) buildHeader(headers map[string]config.Value, scope eval.Scope)
 // buildBody renders the JSON body, preserving each value's type.
 //
 // This is why config values distinguish literal from expression: `full = true`
-// must reach the upstream as JSON true, and `newid = "{{ vmid }}"` as a JSON
-// number, not as the strings "true" and "146".
+// must reach the upstream as JSON true, and `replicas = "{{ count }}"` as a
+// JSON number, not as the strings "true" and "3".
 func (b *Builder) buildBody(fields map[string]config.Value, scope eval.Scope) ([]byte, error) {
 	if len(fields) == 0 {
 		return nil, nil

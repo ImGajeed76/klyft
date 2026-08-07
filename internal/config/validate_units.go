@@ -216,7 +216,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 //
 // Only visible is scope-checked. Value and disabled read the fields of a row,
 // and klyft cannot know what a row has without running the request that
-// produced it, which is also what keeps a request like reboot-guest usable from
+// produced it, which is also what keeps a request like rollback usable from
 // a form and a table row alike.
 func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 	if c.Type != "" && !c.Type.IsValid() {

@@ -55,7 +55,7 @@ func compileProgram(src string) (*program, error) {
 
 // identifiers collects the free variable names an expression reads.
 //
-// Only root identifiers are reported: `guest.status` depends on `guest`, since
+// Only root identifiers are reported: `item.status` depends on `item`, since
 // that is the granularity at which klyft's state changes. Builtins such as len
 // and filter are not identifiers in the syntax tree, and predicate placeholders
 // like the `.status` inside filter(xs, .status == "up") are pointer nodes, so

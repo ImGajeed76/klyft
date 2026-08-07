@@ -56,14 +56,14 @@ func TestScopeCatchesUnwiredValue(t *testing.T) {
 		"klyft.toml": minimalGlobal,
 		"requests/clone.toml": `
 [input]
-vmid = { required = true }
+version = { required = true }
 
 [send]
 method = "POST"
 path = "/clone"
 
 [send.body]
-newid = "{{ vmid }}"
+newid = "{{ version }}"
 `,
 		"forms/basics.toml": `
 [[element]]
@@ -85,11 +85,11 @@ form = "basics"
 use = "clone"
 
   [submit.input]
-  vmid = "{{ vmid }}"
+  version = "{{ version }}"
 `,
 	})
 
-	wantError(t, ds, `reads "vmid", which is not in scope here`)
+	wantError(t, ds, `reads "version", which is not in scope here`)
 
 	// The diagnostic has to say what IS available, or it only tells you that
 	// you are wrong and not how to be right.
@@ -109,12 +109,12 @@ use = "clone"
 func TestScopeThreadsThroughBlocks(t *testing.T) {
 	base := map[string]string{
 		"klyft.toml": minimalGlobal,
-		"requests/list-nodes.toml": `
+		"requests/list-projects.toml": `
 [send]
-path = "/nodes"
+path = "/projects"
 
 [output]
-nodes = "{{ response.data }}"
+projects = "{{ response.data }}"
 `,
 	}
 
@@ -122,13 +122,13 @@ nodes = "{{ response.data }}"
 		files := filesWith(base, map[string]string{
 			"forms/f.toml": `
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 
 [[element]]
-name = "node"
+name = "project"
 type = "select"
-label = "Node"
-options = "{{ nodes }}"
+label = "Project"
+options = "{{ projects }}"
 `,
 		})
 		wantNoErrors(t, loadAndValidate(t, files))
@@ -138,16 +138,16 @@ options = "{{ nodes }}"
 		files := filesWith(base, map[string]string{
 			"forms/f.toml": `
 [[element]]
-name = "node"
+name = "project"
 type = "select"
-label = "Node"
-options = "{{ nodes }}"
+label = "Project"
+options = "{{ projects }}"
 
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 `,
 		})
-		wantError(t, loadAndValidate(t, files), `reads "nodes", which is not in scope here`)
+		wantError(t, loadAndValidate(t, files), `reads "projects", which is not in scope here`)
 	})
 }
 
@@ -250,14 +250,14 @@ use = "r"
 				"klyft.toml": minimalGlobal,
 				"requests/r.toml": `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/x/{{ node }}"
+path = "/x/{{ project }}"
 `,
 				"forms/f.toml": "[[request]]\nuse = \"r\"\n",
 			},
-			want: `does not supply required input "node"`,
+			want: `does not supply required input "project"`,
 		},
 	}
 
@@ -272,14 +272,14 @@ path = "/x/{{ node }}"
 // an env var each satisfy a requirement without the caller saying anything.
 func TestRequiredInputSatisfiedByDefault(t *testing.T) {
 	for _, satisfier := range []string{
-		`node = { required = true, default = "node-a" }`,
-		`node = { required = true, value = "node-a" }`,
-		`node = { required = true, env = "KLYFT_NODE" }`,
+		`project = { required = true, default = "atlas" }`,
+		`project = { required = true, value = "atlas" }`,
+		`project = { required = true, env = "KLYFT_NODE" }`,
 	} {
 		t.Run(satisfier, func(t *testing.T) {
 			wantNoErrors(t, loadAndValidate(t, map[string]string{
 				"klyft.toml":      minimalGlobal,
-				"requests/r.toml": "[input]\n" + satisfier + "\n\n[send]\npath = \"/x/{{ node }}\"\n",
+				"requests/r.toml": "[input]\n" + satisfier + "\n\n[send]\npath = \"/x/{{ project }}\"\n",
 				"forms/f.toml":    "[[request]]\nuse = \"r\"\n",
 			}))
 		})
@@ -697,13 +697,13 @@ func TestMetaReadsInputsAndResponse(t *testing.T) {
 		"klyft.toml": minimalGlobal,
 		"requests/r.toml": `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}"
+path = "/projects/{{ project }}"
 
 [meta]
-title = "Rebooted {{ node }}"
+title = "Rolled back {{ project }}"
 task = "{{ response.data }}"
 `,
 	})
@@ -729,8 +729,8 @@ title = "{{ nothing_declares_this }}"
 
 func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 	for _, base := range []string{
-		"https://pve.example.test/api2/json?api_key=SECRET",
-		"https://pve.example.test/api2/json#frag",
+		"https://skiff.example.test/v1?api_key=SECRET",
+		"https://skiff.example.test/v1#frag",
 	} {
 		ds := loadAndValidate(t, map[string]string{
 			"klyft.toml":      "[api]\nbase_url = \"" + base + "\"\n",
@@ -764,12 +764,12 @@ func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 
 func TestARelativePathWithNoBaseURLIsRefused(t *testing.T) {
 	for path, wantRefused := range map[string]bool{
-		"/nodes":                     true,
-		"nodes/{{ id }}":             true,
-		"{{ endpoint }}/nodes":       false,
-		"https://pve.example.test/x": false,
-		"{{ scheme }}://host/nodes":  false,
-		"https://{{ host }}/api/x":   false,
+		"/projects":                    true,
+		"projects/{{ id }}":            true,
+		"{{ endpoint }}/projects":      false,
+		"https://skiff.example.test/x": false,
+		"{{ scheme }}://host/projects": false,
+		"https://{{ host }}/api/x":     false,
 	} {
 		ds := loadAndValidate(t, map[string]string{
 			"klyft.toml": "title = \"T\"\n",
@@ -833,10 +833,10 @@ func TestAnOrdinaryInterpolatedPathIsFine(t *testing.T) {
 		"klyft.toml": minimalGlobal,
 		"requests/r.toml": `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/status"
+path = "/projects/{{ project }}/status"
 `,
 	})
 	for _, d := range ds {
@@ -853,12 +853,12 @@ func TestAuthorityIsDynamic(t *testing.T) {
 		path string
 		want bool
 	}{
-		{"/nodes/{{ node }}/status", false},
+		{"/projects/{{ project }}/status", false},
 		{"/plain", false},
-		{"https://pve.example/{{ node }}", false},
-		{"https://pve.example/a?q={{ v }}", false},
+		{"https://skiff.example/{{ project }}", false},
+		{"https://skiff.example/a?q={{ v }}", false},
 		{"https://{{ host }}/api", true},
-		{"https://pve.example:{{ port }}/x", true},
+		{"https://skiff.example:{{ port }}/x", true},
 		{"https://user@{{ host }}/x", true},
 		{"{{ whole }}", true},
 	} {
@@ -1188,7 +1188,7 @@ func TestAWidgetButtonMayNotReadARow(t *testing.T) {
 func TestAColumnButtonsWiredNamesAreChecked(t *testing.T) {
 	wantError(t, loadAndValidate(t, map[string]string{
 		"klyft.toml":      minimalGlobal,
-		"requests/r.toml": "[input]\nnode = { required = true }\n\n[send]\npath = \"/x/{{ node }}\"\n",
+		"requests/r.toml": "[input]\nproject = { required = true }\n\n[send]\npath = \"/x/{{ project }}\"\n",
 		"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\nsource = \"{{ [] }}\"\n\n" +
 			"[[widget.column]]\ntype = \"button\"\nlabel = \"Go\"\nrequest = \"r\"\n\n" +
 			"[widget.column.input]\nnodde = \"{{ row.name }}\"\n",

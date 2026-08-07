@@ -24,15 +24,15 @@ func TestTypePreservation(t *testing.T) {
 		},
 		{
 			name:  "bare expression keeps an int",
-			src:   "{{ vmid }}",
-			scope: Scope{"vmid": 146},
+			src:   "{{ version }}",
+			scope: Scope{"version": 146},
 			want:  146,
 		},
 		{
 			name:  "bare expression keeps a list",
-			src:   "{{ nodes }}",
-			scope: Scope{"nodes": []any{"node-a", "node-b"}},
-			want:  []any{"node-a", "node-b"},
+			src:   "{{ projects }}",
+			scope: Scope{"projects": []any{"atlas", "beacon"}},
+			want:  []any{"atlas", "beacon"},
 		},
 		{
 			name:  "comparison yields a real bool",
@@ -50,15 +50,15 @@ func TestTypePreservation(t *testing.T) {
 		},
 		{
 			name:  "two expressions with text between them",
-			src:   "{{ node }}/{{ vmid }}",
-			scope: Scope{"node": "node-a", "vmid": 146},
-			want:  "node-a/146",
+			src:   "{{ project }}/{{ version }}",
+			scope: Scope{"project": "atlas", "version": 146},
+			want:  "atlas/146",
 		},
 		{
 			name:  "no expression at all",
-			src:   "Guest name",
+			src:   "Service name",
 			scope: Scope{},
-			want:  "Guest name",
+			want:  "Service name",
 		},
 	}
 
@@ -88,31 +88,31 @@ func TestDeps(t *testing.T) {
 		src  string
 		want []string
 	}{
-		{name: "single name", src: "{{ node }}", want: []string{"node"}},
-		{name: "two names", src: "{{ node }}/{{ vmid }}", want: []string{"node", "vmid"}},
+		{name: "single name", src: "{{ project }}", want: []string{"project"}},
+		{name: "two names", src: "{{ project }}/{{ version }}", want: []string{"project", "version"}},
 		{
 			// Only the root matters: klyft's state changes at whole-variable
-			// granularity, so depending on "guest" is the honest answer.
+			// granularity, so depending on "deployment" is the honest answer.
 			name: "member access reports the root",
-			src:  "{{ guest.status }}",
-			want: []string{"guest"},
+			src:  "{{ deployment.status }}",
+			want: []string{"deployment"},
 		},
 		{
 			name: "builtins are not dependencies",
-			src:  "{{ len(guests) }}",
-			want: []string{"guests"},
+			src:  "{{ len(deployments) }}",
+			want: []string{"deployments"},
 		},
 		{
 			// The .status inside a predicate is a placeholder for each element,
 			// not a name in scope.
 			name: "predicate placeholders are not dependencies",
-			src:  "{{ filter(guests, .status == 'running') }}",
-			want: []string{"guests"},
+			src:  "{{ filter(deployments, .status == 'running') }}",
+			want: []string{"deployments"},
 		},
 		{
 			name: "nested calls",
-			src:  "{{ len(filter(guests, .node == node)) }}",
-			want: []string{"guests", "node"},
+			src:  "{{ len(filter(deployments, .project == project)) }}",
+			want: []string{"deployments", "project"},
 		},
 		{name: "no dependencies", src: "{{ 1 + 2 }}", want: nil},
 		{name: "literal text only", src: "hello", want: nil},
@@ -123,13 +123,13 @@ func TestDeps(t *testing.T) {
 		},
 		{
 			name: "a let-bound name is not a dependency",
-			src:  "{{ let running = filter(guests, .up); len(running) }}",
-			want: []string{"guests"},
+			src:  "{{ let running = filter(deployments, .up); len(running) }}",
+			want: []string{"deployments"},
 		},
 		{
 			name: "a let chain binds each name in turn",
-			src:  "{{ let a = guests; let b = a; len(b) }}",
-			want: []string{"guests"},
+			src:  "{{ let a = deployments; let b = a; len(b) }}",
+			want: []string{"deployments"},
 		},
 	}
 
@@ -153,11 +153,11 @@ func TestCompileErrors(t *testing.T) {
 		src  string
 		want string
 	}{
-		{name: "never closes", src: "{{ node", want: "never closes"},
+		{name: "never closes", src: "{{ project", want: "never closes"},
 		{name: "empty expression", src: "{{}}", want: "empty expression"},
 		{name: "whitespace-only expression", src: "{{   }}", want: "empty expression"},
-		{name: "syntax error", src: "{{ node + }}", want: "in expression"},
-		{name: "unbalanced parens", src: "{{ len(guests }}", want: "in expression"},
+		{name: "syntax error", src: "{{ project + }}", want: "in expression"},
+		{name: "unbalanced parens", src: "{{ len(deployments }}", want: "in expression"},
 	}
 
 	for _, tt := range tests {
@@ -241,7 +241,7 @@ func TestEvalBool(t *testing.T) {
 
 // TestStringifyWholeFloats guards a bug that only shows up against a real API:
 // JSON decoding makes every number a float64, so a path built from one would
-// read /qemu/9001.000000 without this.
+// read /deployments/9001.000000 without this.
 func TestStringifyWholeFloats(t *testing.T) {
 	tests := []struct {
 		in   any
@@ -268,34 +268,34 @@ func TestStringifyWholeFloats(t *testing.T) {
 // TestPathInterpolationFromJSON is the same concern end to end: a template
 // building an upstream path from a decoded JSON number.
 func TestPathInterpolationFromJSON(t *testing.T) {
-	tmpl, err := Compile("/nodes/{{ node }}/qemu/{{ template }}/clone")
+	tmpl, err := Compile("/projects/{{ project }}/deployments/{{ template }}/clone")
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
 
 	got, err := tmpl.EvalString(Scope{
-		"node":     "node-a",
+		"project":  "atlas",
 		"template": float64(9001), // as json.Unmarshal would produce
 	})
 	if err != nil {
 		t.Fatalf("EvalString: %v", err)
 	}
 
-	const want = "/nodes/node-a/qemu/9001/clone"
+	const want = "/projects/atlas/deployments/9001/clone"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
 func TestConstantTemplates(t *testing.T) {
-	tmpl, err := Compile("Guest name")
+	tmpl, err := Compile("Service name")
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
 	if !tmpl.IsConstant() {
 		t.Error("a template with no expressions is constant")
 	}
-	if got := tmpl.ConstantText(); got != "Guest name" {
+	if got := tmpl.ConstantText(); got != "Service name" {
 		t.Errorf("ConstantText: got %q", got)
 	}
 
@@ -309,7 +309,7 @@ func TestConstantTemplates(t *testing.T) {
 }
 
 func TestSourceIsPreserved(t *testing.T) {
-	const src = "{{ len(guests) }} guests"
+	const src = "{{ len(deployments) }} deployments"
 	tmpl, err := Compile(src)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
@@ -330,15 +330,15 @@ func TestEvalURLEscapesByPosition(t *testing.T) {
 	}{
 		{
 			name:  "a path segment keeps its slashes escaped",
-			src:   "/nodes/{{ node }}/status",
-			scope: Scope{"node": "a/b"},
-			want:  "/nodes/a%2Fb/status",
+			src:   "/projects/{{ project }}/status",
+			scope: Scope{"project": "a/b"},
+			want:  "/projects/a%2Fb/status",
 		},
 		{
 			name:  "an expression cannot open a query",
-			src:   "/nodes/{{ node }}/status",
-			scope: Scope{"node": "a?force=1"},
-			want:  "/nodes/a%3Fforce=1/status",
+			src:   "/projects/{{ project }}/status",
+			scope: Scope{"project": "a?force=1"},
+			want:  "/projects/a%3Fforce=1/status",
 		},
 		{
 			name:  "after the author's question mark it is a query value",
@@ -348,9 +348,9 @@ func TestEvalURLEscapesByPosition(t *testing.T) {
 		},
 		{
 			name:  "an ordinary value is untouched",
-			src:   "/nodes/{{ node }}",
-			scope: Scope{"node": "node-a"},
-			want:  "/nodes/node-a",
+			src:   "/projects/{{ project }}",
+			scope: Scope{"project": "atlas"},
+			want:  "/projects/atlas",
 		},
 		{
 			name:  "a whole-URL expression is left alone",
@@ -360,9 +360,9 @@ func TestEvalURLEscapesByPosition(t *testing.T) {
 		},
 		{
 			name:  "a number renders without a decimal point",
-			src:   "/qemu/{{ id }}",
+			src:   "/deployments/{{ id }}",
 			scope: Scope{"id": float64(9001)},
-			want:  "/qemu/9001",
+			want:  "/deployments/9001",
 		},
 	}
 
@@ -386,13 +386,13 @@ func TestEvalURLEscapesByPosition(t *testing.T) {
 // Escaping cannot help with a dot segment: %2E decodes back, and the server
 // resolves it into a different endpoint.
 func TestEvalURLRefusesADotSegment(t *testing.T) {
-	tmpl, err := Compile("/nodes/{{ node }}/status")
+	tmpl, err := Compile("/projects/{{ project }}/status")
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
 	for _, v := range []string{"..", ".", ""} {
-		if got, err := tmpl.EvalURL(Scope{"node": v}); err == nil {
-			t.Errorf("node %q rendered %q, want a refusal", v, got)
+		if got, err := tmpl.EvalURL(Scope{"project": v}); err == nil {
+			t.Errorf("project %q rendered %q, want a refusal", v, got)
 		}
 	}
 }
@@ -400,12 +400,12 @@ func TestEvalURLRefusesADotSegment(t *testing.T) {
 // Where a binding does and does not cover a read of its own name.
 func TestDepsJudgeALetBindingWhereItApplies(t *testing.T) {
 	for src, want := range map[string]string{
-		"{{ credential.api }}":                                  "credential",
-		"{{ let credential = credential; credential.x }}":       "credential",
-		"{{ credential.api + (let credential = 1; '') }}":       "credential",
-		"{{ let running = filter(guests, .up); len(running) }}": "guests",
-		"{{ let a = guests; let b = a; len(b) }}":               "guests",
-		"{{ let n = 1; n }}":                                    "",
+		"{{ credential.api }}":                                       "credential",
+		"{{ let credential = credential; credential.x }}":            "credential",
+		"{{ credential.api + (let credential = 1; '') }}":            "credential",
+		"{{ let running = filter(deployments, .up); len(running) }}": "deployments",
+		"{{ let a = deployments; let b = a; len(b) }}":               "deployments",
+		"{{ let n = 1; n }}":                                         "",
 	} {
 		tmpl, err := Compile(src)
 		if err != nil {

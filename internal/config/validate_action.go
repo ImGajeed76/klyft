@@ -100,7 +100,7 @@ func (v *validator) checkActionShape(file, where, label string, a Action) bool {
 // Caught at load rather than left to the author's judgment, because this is the
 // one mistake in a config that cannot be undone by fixing the config. A button
 // marked destructive is one klyft has been told will destroy something, and a
-// row of them a mouse-width apart is a misclick away from the wrong guest.
+// row of them a mouse-width apart is a misclick away from the wrong one.
 func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
 	if !a.IsDestructive() || !a.Confirm.IsZero() {
 		return
@@ -139,7 +139,7 @@ func (v *validator) checkActionLook(file, where, label string, a Action) {
 			File:     file,
 			Summary:  where + " has no label",
 			Detail:   "A button's label is its text and its accessible name.",
-			Hint:     "Say what it does: label = \"Reboot\".",
+			Hint:     "Say what it does: label = \"Roll back\".",
 		})
 	}
 	v.checkIcon(file, where, a.Icon)

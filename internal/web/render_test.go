@@ -13,17 +13,17 @@ import (
 // KLYFT_WRITE_PREVIEW is set, to write a file that can be opened in a browser.
 func samplePage() Page {
 	return Page{
-		SiteTitle: "Homelab",
-		Title:     "Guests",
+		SiteTitle: "Skiff",
+		Title:     "Deployments",
 		Refresh:   "10s",
 		Sidebar: []NavEntry{
-			{Name: "Guests", Icon: "server", Href: "/views/guests", Active: true},
+			{Name: "Deployments", Icon: "server", Href: "/views/deployments", Active: true},
 			{Divider: true},
 			{Name: "Create VM", Icon: "plus", Href: "/klyfts/create-vm"},
 		},
 		Widgets: []WidgetView{
 			{
-				Type: "stat", Label: "Guests", Value: "7",
+				Type: "stat", Label: "Deployments", Value: "7",
 				Span: 3,
 			},
 			{
@@ -31,38 +31,38 @@ func samplePage() Page {
 				Span: 3,
 			},
 			{
-				Type: "table", Label: "All guests",
+				Type: "table", Label: "All deployments",
 				Span: 12,
 				Columns: []ColumnView{
 					{Label: "Name"},
-					{Label: "VMID"},
-					{Label: "Node"},
+					{Label: "Version"},
+					{Label: "Project"},
 					{Label: "Status"},
 					{Label: ""},
 				},
 				Rows: []RowView{
-					guestRow("docs-01", "130", "node-a", "running"),
-					guestRow("dns-01", "110", "node-a", "running"),
-					guestRow("ci-runner", "145", "node-a", "stopped"),
-					guestRow("web-01", "142", "node-a", "running"),
-					guestRow("backup-target", "210", "node-b", "paused"),
+					deploymentRow("docs-01", "130", "atlas", "running"),
+					deploymentRow("dns-01", "110", "atlas", "running"),
+					deploymentRow("ci-runner", "145", "atlas", "stopped"),
+					deploymentRow("web-01", "142", "atlas", "running"),
+					deploymentRow("backup-target", "210", "beacon", "paused"),
 				},
 			},
 		},
 	}
 }
 
-func guestRow(name, vmid, node, status string) RowView {
+func deploymentRow(name, version, project, status string) RowView {
 	return RowView{Cells: []CellView{
 		{Kind: "text", Text: name},
-		{Kind: "text", Text: vmid, Mono: true},
-		{Kind: "text", Text: node, Mono: true},
+		{Kind: "text", Text: version, Mono: true},
+		{Kind: "text", Text: project, Mono: true},
 		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(ToneGood)},
 		{
-			Kind: "button", Text: "Reboot", RowName: name,
+			Kind: "button", Text: "Roll back", RowName: name,
 			ActionView: ActionView{
-				Icon: "rotate-cw", Post: "/actions/reboot-guest",
-				Confirm: "Reboot " + name + "?",
+				Icon: "rotate-cw", Post: "/actions/rollback",
+				Confirm: "Roll back " + name + "?",
 			},
 		},
 	}}
@@ -121,8 +121,8 @@ func TestRenderView(t *testing.T) {
 	html := renderSample(t, samplePage())
 
 	mustContain := map[string]string{
-		"the site title":              "Homelab",
-		"the page title":              "Guests",
+		"the site title":              "Skiff",
+		"the page title":              "Deployments",
 		"a stat value":                "k-stat-value",
 		"the table":                   "k-table",
 		"a monospace identifier cell": "k-ident",
@@ -164,14 +164,14 @@ func TestActiveNavIsNotColourOnly(t *testing.T) {
 }
 
 // TestRowButtonNamesItsRow is the incident case: a button that does not say
-// which guest it acts on is how the wrong one gets restarted.
+// which deployment it acts on is how the wrong one gets restarted.
 func TestRowButtonNamesItsRow(t *testing.T) {
 	html := renderSample(t, samplePage())
 
-	if !strings.Contains(html, `aria-label="Reboot web-01"`) {
+	if !strings.Contains(html, `aria-label="Roll back web-01"`) {
 		t.Error("a row button must name its row in its accessible label")
 	}
-	if !strings.Contains(html, `data-confirm="Reboot web-01?"`) {
+	if !strings.Contains(html, `data-confirm="Roll back web-01?"`) {
 		t.Error("a mutating row button must carry its confirmation")
 	}
 }
@@ -181,11 +181,11 @@ func TestRowButtonNamesItsRow(t *testing.T) {
 func TestEmptyTableExplainsItself(t *testing.T) {
 	page := samplePage()
 	page.Widgets[2].Rows = nil
-	page.Widgets[2].Empty = "No guests yet."
+	page.Widgets[2].Empty = "No deployments yet."
 
 	html := renderSample(t, page)
 
-	if !strings.Contains(html, "No guests yet.") {
+	if !strings.Contains(html, "No deployments yet.") {
 		t.Error("an empty table must say why it is empty")
 	}
 	if !strings.Contains(html, "k-empty") {
@@ -238,7 +238,7 @@ func TestSpansCollapseOnNarrowScreens(t *testing.T) {
 func TestValuesAreEscaped(t *testing.T) {
 	page := samplePage()
 	page.Widgets[0].Value = `<script>alert(1)</script>`
-	page.Title = `Guests <img src=x onerror=alert(1)>`
+	page.Title = `Deployments <img src=x onerror=alert(1)>`
 	page.Widgets[2].Rows[0].Cells[0].Text = `<b>bold</b>`
 	page.Sidebar[0].Name = `<i>nav</i>`
 
@@ -394,10 +394,10 @@ func klyftPage() Page {
 		ID: "create-vm", Title: "Create VM",
 		Steps: []StepMarker{{Title: "Basics", Here: true}, {Title: "Review"}},
 		Elements: []ElementView{
-			{Kind: "text", Name: "name", Label: "Guest name", Required: true, Pattern: "[a-z]+"},
+			{Kind: "text", Name: "name", Label: "Service name", Required: true, Pattern: "[a-z]+"},
 			{Kind: "number", Name: "cores", Label: "Cores", Value: "2", Min: "1", Max: "8", Step: "1"},
 			{Kind: "toggle", Name: "start_now", Label: "Start after creation", Value: "true"},
-			{Kind: "select", Name: "node", Label: "Node", Options: []OptionView{{Value: "node-a", Label: "node-a"}}},
+			{Kind: "select", Name: "project", Label: "Project", Options: []OptionView{{Value: "atlas", Label: "atlas"}}},
 		},
 	}
 	return p
@@ -407,7 +407,7 @@ func unlockPage() Page {
 	p := samplePage()
 	p.Widgets = nil
 	p.Unlock = &Unlock{Fields: []UnlockField{
-		{Name: "pve_token", Label: "Proxmox API token", Help: "user@realm!tokenid=secret"},
+		{Name: "skiff_token", Label: "Skiff API token", Help: "an API token from your account page"},
 	}}
 	return p
 }
@@ -419,7 +419,7 @@ func messagePage() Page {
 	return p
 }
 
-// A Delete button and a Reboot button looking identical is how the wrong guest
+// A Delete button and a Roll back button looking identical is how the wrong deployment
 // gets destroyed, so destructive has to reach the markup rather than stopping
 // at the config.
 func TestDestructiveButtonLooksDifferent(t *testing.T) {

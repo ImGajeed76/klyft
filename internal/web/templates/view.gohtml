@@ -142,7 +142,7 @@
 
 
 {{/* A row button names the row it acts on, so during an incident it is obvious
-     which guest is about to be restarted. */}}
+     which row is about to be acted on. */}}
 {{define "row-button"}}
 {{if and .Href (not .Disabled)}}
   <a href="{{.Href}}" class="k-btn k-btn-sm {{.ButtonClass}}"

@@ -35,7 +35,7 @@ func decodeGlobal(t *testing.T, src string) *config.Global {
 
 const baseGlobal = `
 [api]
-base_url = "https://pve.example.test/api2/json"
+base_url = "https://skiff.example.test/v1"
 tls_verify = false
 `
 
@@ -58,24 +58,24 @@ func TestBuildGolden(t *testing.T) {
 		{
 			name:       "plain GET",
 			global:     baseGlobal,
-			request:    "[send]\nmethod = \"GET\"\npath = \"/nodes\"\n",
+			request:    "[send]\nmethod = \"GET\"\npath = \"/projects\"\n",
 			wantMethod: "GET",
-			wantURL:    "https://pve.example.test/api2/json/nodes",
+			wantURL:    "https://skiff.example.test/v1/projects",
 		},
 		{
 			name:   "path interpolation",
 			global: baseGlobal,
 			request: `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/qemu"
+path = "/projects/{{ project }}/deployments"
 `,
-			wiring:     map[string]config.Expr{"node": "{{ chosen }}"},
-			scope:      eval.Scope{"chosen": "node-a"},
+			wiring:     map[string]config.Expr{"project": "{{ chosen }}"},
+			scope:      eval.Scope{"chosen": "atlas"},
 			wantMethod: "GET",
-			wantURL:    "https://pve.example.test/api2/json/nodes/node-a/qemu",
+			wantURL:    "https://skiff.example.test/v1/projects/atlas/deployments",
 		},
 		{
 			// The case that breaks against a real API: JSON decoding makes every
@@ -88,12 +88,12 @@ template = { required = true }
 
 [send]
 method = "POST"
-path = "/qemu/{{ template }}/clone"
+path = "/deployments/{{ template }}/clone"
 `,
 			wiring:     map[string]config.Expr{"template": "{{ tmpl }}"},
 			scope:      eval.Scope{"tmpl": float64(9001)},
 			wantMethod: "POST",
-			wantURL:    "https://pve.example.test/api2/json/qemu/9001/clone",
+			wantURL:    "https://skiff.example.test/v1/deployments/9001/clone",
 		},
 		{
 			// Types must survive into JSON: true is a boolean, 146 a number.
@@ -101,7 +101,7 @@ path = "/qemu/{{ template }}/clone"
 			global: baseGlobal,
 			request: `
 [input]
-vmid = { required = true }
+version = { required = true }
 name = { required = true }
 
 [send]
@@ -109,18 +109,18 @@ method = "POST"
 path = "/clone"
 
 [send.body]
-newid = "{{ vmid }}"
+newid = "{{ version }}"
 name = "{{ name }}"
 full = true
 cores = 2
 `,
 			wiring: map[string]config.Expr{
-				"vmid": "{{ id }}",
-				"name": "{{ guest }}",
+				"version": "{{ id }}",
+				"name":    "{{ deployment }}",
 			},
-			scope:      eval.Scope{"id": float64(146), "guest": "web-01"},
+			scope:      eval.Scope{"id": float64(146), "deployment": "web-01"},
 			wantMethod: "POST",
-			wantURL:    "https://pve.example.test/api2/json/clone",
+			wantURL:    "https://skiff.example.test/v1/clone",
 			wantBody:   `{"cores":2,"full":true,"name":"web-01","newid":146}`,
 			wantHeader: map[string]string{"Content-Type": "application/json"},
 		},
@@ -129,13 +129,13 @@ cores = 2
 			global: baseGlobal,
 			request: `
 [send]
-path = "/cluster/resources"
+path = "/deployments"
 
 [send.query]
-type = "vm"
+status = "live"
 `,
 			wantMethod: "GET",
-			wantURL:    "https://pve.example.test/api2/json/cluster/resources?type=vm",
+			wantURL:    "https://skiff.example.test/v1/deployments?status=live",
 		},
 		{
 			name:   "explicit headers",
@@ -148,7 +148,7 @@ path = "/x"
 Accept = "application/json"
 `,
 			wantMethod: "GET",
-			wantURL:    "https://pve.example.test/api2/json/x",
+			wantURL:    "https://skiff.example.test/v1/x",
 			wantHeader: map[string]string{"Accept": "application/json"},
 		},
 		{
@@ -241,28 +241,28 @@ echo = 5
 func TestCredentialsStayOnTheBaseHost(t *testing.T) {
 	global := decodeGlobal(t, baseGlobal+`
 [[credential]]
-name = "pve_token"
+name = "skiff_token"
 input = true
 attach = "header"
 header = "Authorization"
-value = "PVEAPIToken={{ credential.pve_token }}"
+value = "Bearer {{ credential.skiff_token }}"
 `)
-	creds := map[string]string{"pve_token": "root@pam!ui=secret"}
+	creds := map[string]string{"skiff_token": "secret"}
 	b := NewBuilder(global, eval.NewCache(), creds)
 
 	t.Run("relative path receives the credential", func(t *testing.T) {
-		built, err := b.Build(decodeRequest(t, "[send]\npath = \"/nodes\"\n"), nil, nil)
+		built, err := b.Build(decodeRequest(t, "[send]\npath = \"/projects\"\n"), nil, nil)
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		if got := built.Header.Get("Authorization"); got != "PVEAPIToken=root@pam!ui=secret" {
+		if got := built.Header.Get("Authorization"); got != "Bearer secret" {
 			t.Errorf("Authorization: got %q", got)
 		}
 	})
 
 	t.Run("absolute path on the same host still receives it", func(t *testing.T) {
 		built, err := b.Build(decodeRequest(t,
-			"[send]\npath = \"https://pve.example.test/api2/json/nodes\"\n"), nil, nil)
+			"[send]\npath = \"https://skiff.example.test/v1/projects\"\n"), nil, nil)
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
@@ -287,7 +287,7 @@ value = "PVEAPIToken={{ credential.pve_token }}"
 
 	t.Run("empty credential list sends none even on the base host", func(t *testing.T) {
 		built, err := b.Build(decodeRequest(t,
-			"[send]\npath = \"/nodes\"\ncredential = []\n"), nil, nil)
+			"[send]\npath = \"/projects\"\ncredential = []\n"), nil, nil)
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
@@ -298,7 +298,7 @@ value = "PVEAPIToken={{ credential.pve_token }}"
 
 	t.Run("named credential is sent to another host deliberately", func(t *testing.T) {
 		built, err := b.Build(decodeRequest(t,
-			"[send]\npath = \"https://elsewhere.example.test/x\"\ncredential = [\"pve_token\"]\n"), nil, nil)
+			"[send]\npath = \"https://elsewhere.example.test/x\"\ncredential = [\"skiff_token\"]\n"), nil, nil)
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
@@ -313,21 +313,21 @@ value = "PVEAPIToken={{ credential.pve_token }}"
 func TestCredentialsAreNotLoggable(t *testing.T) {
 	global := decodeGlobal(t, baseGlobal+`
 [[credential]]
-name = "pve_token"
+name = "skiff_token"
 input = true
 attach = "header"
 header = "Authorization"
-value = "PVEAPIToken={{ credential.pve_token }}"
+value = "Bearer {{ credential.skiff_token }}"
 `)
-	b := NewBuilder(global, eval.NewCache(), map[string]string{"pve_token": "SUPERSECRET"})
+	b := NewBuilder(global, eval.NewCache(), map[string]string{"skiff_token": "SUPERSECRET"})
 
-	built, err := b.Build(decodeRequest(t, "[send]\npath = \"/nodes\"\n"), nil, nil)
+	built, err := b.Build(decodeRequest(t, "[send]\npath = \"/projects\"\n"), nil, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 
-	if !reflect.DeepEqual(built.Credentials, []string{"pve_token"}) {
-		t.Errorf("Credentials: got %v, want [pve_token]", built.Credentials)
+	if !reflect.DeepEqual(built.Credentials, []string{"skiff_token"}) {
+		t.Errorf("Credentials: got %v, want [skiff_token]", built.Credentials)
 	}
 	for _, name := range built.Credentials {
 		if name == "SUPERSECRET" {
@@ -350,7 +350,7 @@ path = "/x/{{ mode }}"
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		if built.URL != "https://pve.example.test/api2/json/x/pinned" {
+		if built.URL != "https://skiff.example.test/v1/x/pinned" {
 			t.Errorf("got %q, want the pinned value to win", built.URL)
 		}
 	})
@@ -368,7 +368,7 @@ path = "/x/{{ mode }}"
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		if built.URL != "https://pve.example.test/api2/json/x/wired" {
+		if built.URL != "https://skiff.example.test/v1/x/wired" {
 			t.Errorf("got %q, want the wired value", built.URL)
 		}
 	})
@@ -386,7 +386,7 @@ path = "/x/{{ mode }}"
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		if built.URL != "https://pve.example.test/api2/json/x/fallback" {
+		if built.URL != "https://skiff.example.test/v1/x/fallback" {
 			t.Errorf("got %q, want the default", built.URL)
 		}
 	})
@@ -405,7 +405,7 @@ path = "/x/{{ tok }}"
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		if built.URL != "https://pve.example.test/api2/json/x/from-env" {
+		if built.URL != "https://skiff.example.test/v1/x/from-env" {
 			t.Errorf("got %q, want the environment value", built.URL)
 		}
 	})
@@ -454,7 +454,7 @@ func TestTLSVerifyOverride(t *testing.T) {
 
 func TestRelativePathWithoutBaseURLFails(t *testing.T) {
 	b := NewBuilder(&config.Global{}, eval.NewCache(), nil)
-	_, err := b.Build(decodeRequest(t, "[send]\npath = \"/nodes\"\n"), nil, nil)
+	_, err := b.Build(decodeRequest(t, "[send]\npath = \"/projects\"\n"), nil, nil)
 	if err == nil {
 		t.Fatal("want an error for a relative path with no base_url")
 	}
@@ -499,14 +499,14 @@ full = true
 func TestAnUnwiredInputIsNotTakenFromScope(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/status"
+path = "/projects/{{ project }}/status"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	if _, err := b.Build(req, nil, eval.Scope{"node": "node-a"}); !errors.Is(err, ErrMissingRequired) {
+	if _, err := b.Build(req, nil, eval.Scope{"project": "atlas"}); !errors.Is(err, ErrMissingRequired) {
 		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
 	}
 }
@@ -525,7 +525,7 @@ path = "/at/{{ region }}"
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/at/eu-west"; got != want {
+	if got, want := built.URL, "https://skiff.example.test/v1/at/eu-west"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 
@@ -534,7 +534,7 @@ path = "/at/{{ region }}"
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/at/us-east"; got != want {
+	if got, want := built.URL, "https://skiff.example.test/v1/at/us-east"; got != want {
 		t.Errorf("a set variable still wins: got %s, want %s", got, want)
 	}
 }
@@ -542,20 +542,20 @@ path = "/at/{{ region }}"
 func TestSuppliedInputsAreUsed(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
-vmid = { required = true }
+project = { required = true }
+version = { required = true }
 
 [send]
 method = "POST"
-path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
+path = "/projects/{{ project }}/deployments/{{ version }}/status/rollback"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	built, err := b.BuildSupplied(req, eval.Scope{"node": "node-a", "vmid": "142"})
+	built, err := b.BuildSupplied(req, eval.Scope{"project": "atlas", "version": "142"})
 	if err != nil {
 		t.Fatalf("BuildSupplied: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/node-a/qemu/142/status/reboot"; got != want {
+	if got, want := built.URL, "https://skiff.example.test/v1/projects/atlas/deployments/142/status/rollback"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
 }
@@ -565,19 +565,19 @@ path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
 func TestWiringIsEvaluatedInTheCallersScope(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/status"
+path = "/projects/{{ project }}/status"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
-	built, err := b.Build(req, wiring, eval.Scope{"node": "ambient", "chosen": "node-b"})
+	wiring := map[string]config.Expr{"project": "{{ chosen }}"}
+	built, err := b.Build(req, wiring, eval.Scope{"project": "ambient", "chosen": "beacon"})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/node-b/status"; got != want {
+	if got, want := built.URL, "https://skiff.example.test/v1/projects/beacon/status"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
 }
@@ -593,48 +593,48 @@ func TestInputCannotEscapeItsPathSegment(t *testing.T) {
 	}{
 		{
 			name:  "traversal cannot reach a sibling endpoint",
-			path:  "/nodes/{{ node }}/status",
+			path:  "/projects/{{ project }}/status",
 			input: "../../../access/users",
-			want:  "https://pve.example.test/api2/json/nodes/..%2F..%2F..%2Faccess%2Fusers/status",
+			want:  "https://skiff.example.test/v1/projects/..%2F..%2F..%2Faccess%2Fusers/status",
 		},
 		{
 			name:  "a slash cannot add a segment",
-			path:  "/nodes/{{ node }}/status",
-			input: "pve1/qemu/101",
-			want:  "https://pve.example.test/api2/json/nodes/pve1%2Fqemu%2F101/status",
+			path:  "/projects/{{ project }}/status",
+			input: "atlas/deployments/101",
+			want:  "https://skiff.example.test/v1/projects/atlas%2Fdeployments%2F101/status",
 		},
 		{
 			name:  "a question mark cannot open a query",
-			path:  "/nodes/{{ node }}/status",
-			input: "pve1?force=1",
-			want:  "https://pve.example.test/api2/json/nodes/pve1%3Fforce=1/status",
+			path:  "/projects/{{ project }}/status",
+			input: "atlas?force=1",
+			want:  "https://skiff.example.test/v1/projects/atlas%3Fforce=1/status",
 		},
 		{
 			name:  "a fragment cannot truncate the path",
-			path:  "/nodes/{{ node }}/status",
-			input: "pve1#",
-			want:  "https://pve.example.test/api2/json/nodes/pve1%23/status",
+			path:  "/projects/{{ project }}/status",
+			input: "atlas#",
+			want:  "https://skiff.example.test/v1/projects/atlas%23/status",
 		},
 		{
 			name:  "an ampersand cannot add a query parameter",
-			path:  "/search?q={{ node }}",
+			path:  "/search?q={{ project }}",
 			input: "x&admin=1",
-			want:  "https://pve.example.test/api2/json/search?q=x%26admin%3D1",
+			want:  "https://skiff.example.test/v1/search?q=x%26admin%3D1",
 		},
 		{
 			name:  "an ordinary value is untouched",
-			path:  "/nodes/{{ node }}/status",
-			input: "node-a",
-			want:  "https://pve.example.test/api2/json/nodes/node-a/status",
+			path:  "/projects/{{ project }}/status",
+			input: "atlas",
+			want:  "https://skiff.example.test/v1/projects/atlas/status",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			req := decodeRequest(t, "[input]\nnode = { required = true }\n\n[send]\npath = \""+tc.path+"\"\n")
+			req := decodeRequest(t, "[input]\nproject = { required = true }\n\n[send]\npath = \""+tc.path+"\"\n")
 			b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-			built, err := b.BuildSupplied(req, eval.Scope{"node": tc.input})
+			built, err := b.BuildSupplied(req, eval.Scope{"project": tc.input})
 			if err != nil {
 				t.Fatalf("BuildSupplied: %v", err)
 			}
@@ -649,12 +649,12 @@ func TestInputCannotEscapeItsPathSegment(t *testing.T) {
 // proxy in front of it resolves ".." into a different endpoint.
 func TestADotSegmentIsRefused(t *testing.T) {
 	for _, v := range []string{"..", ".", ""} {
-		req := decodeRequest(t, "[input]\nnode = {}\n\n[send]\npath = \"/nodes/{{ node }}/status\"\n")
+		req := decodeRequest(t, "[input]\nproject = {}\n\n[send]\npath = \"/projects/{{ project }}/status\"\n")
 		b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-		built, err := b.BuildSupplied(req, eval.Scope{"node": v})
+		built, err := b.BuildSupplied(req, eval.Scope{"project": v})
 		if err == nil {
-			t.Errorf("node %q built %s, want a refusal", v, built.URL)
+			t.Errorf("project %q built %s, want a refusal", v, built.URL)
 		}
 	}
 }
@@ -664,11 +664,11 @@ func TestAWholePathExpressionIsNotEscaped(t *testing.T) {
 	req := decodeRequest(t, "[input]\nnext = {}\n\n[send]\npath = \"{{ next }}\"\n")
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	built, err := b.BuildSupplied(req, eval.Scope{"next": "https://pve.example.test/api2/json/nodes?page=2"})
+	built, err := b.BuildSupplied(req, eval.Scope{"next": "https://skiff.example.test/v1/projects?page=2"})
 	if err != nil {
 		t.Fatalf("BuildSupplied: %v", err)
 	}
-	if want := "https://pve.example.test/api2/json/nodes?page=2"; built.URL != want {
+	if want := "https://skiff.example.test/v1/projects?page=2"; built.URL != want {
 		t.Errorf("got %s, want %s", built.URL, want)
 	}
 }
@@ -678,14 +678,14 @@ func TestAWholePathExpressionIsNotEscaped(t *testing.T) {
 func TestRequiredInputAbsentEverywhere(t *testing.T) {
 	req := decodeRequest(t, `
 [input]
-node = { required = true }
+project = { required = true }
 
 [send]
-path = "/nodes/{{ node }}/status"
+path = "/projects/{{ project }}/status"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	if _, err := b.Build(req, nil, eval.Scope{"other": "node-a"}); !errors.Is(err, ErrMissingRequired) {
+	if _, err := b.Build(req, nil, eval.Scope{"other": "atlas"}); !errors.Is(err, ErrMissingRequired) {
 		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
 	}
 }

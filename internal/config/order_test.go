@@ -46,10 +46,10 @@ name = "b"
 name = "name"
 
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 
 [[element]]
-name = "node"
+name = "project"
 
 [[request]]
 use = "list-templates"
@@ -73,7 +73,7 @@ name = "template"
 			name: "request first",
 			src: `
 [[request]]
-use = "next-vmid"
+use = "next-version"
 
 [[element]]
 name = "name"
@@ -106,7 +106,7 @@ type = "number"
 use = "list-templates"
 
   [request.input]
-  node = "{{ node }}"
+  project = "{{ project }}"
 
 [[element]]
 name = "template"
@@ -123,10 +123,10 @@ name = "template"
 			// interleaves elements and requests.
 			name: "widgets and requests in a view",
 			src: `
-title = "Guests"
+title = "Deployments"
 
 [[request]]
-use = "list-guests"
+use = "list-deployments"
 
 [[widget]]
 span = 4
@@ -137,7 +137,7 @@ span = 4
   label = "Name"
 
 [[request]]
-use = "list-nodes"
+use = "list-projects"
 `,
 			kinds: []string{"widget", "request"},
 			want: []BlockRef{
@@ -154,13 +154,13 @@ use = "list-nodes"
 			name: "unrelated top-level tables are ignored",
 			src: `
 [input]
-node = { required = true }
+project = { required = true }
 
 [[element]]
 name = "a"
 
 [output]
-guests = "{{ response.data }}"
+deployments = "{{ response.data }}"
 `,
 			kinds: []string{"element", "request"},
 			want: []BlockRef{

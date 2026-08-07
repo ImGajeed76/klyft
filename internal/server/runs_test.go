@@ -18,28 +18,28 @@ func outcomes(r *Run) []string {
 
 func TestRunStorePlanStaysInOrder(t *testing.T) {
 	s := NewRunStore()
-	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-guest"})
+	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-service"})
 
-	want := []string{"clone-vm:pending", "start-guest:pending"}
+	want := []string{"clone-vm:pending", "start-service:pending"}
 	if !slices.Equal(outcomes(r), want) {
 		t.Fatalf("after Start: got %v, want %v", outcomes(r), want)
 	}
 
 	s.StepStarted("id", "clone-vm")
-	want = []string{"clone-vm:running", "start-guest:pending"}
+	want = []string{"clone-vm:running", "start-service:pending"}
 	if !slices.Equal(outcomes(r), want) {
 		t.Fatalf("after StepStarted: got %v, want %v", outcomes(r), want)
 	}
 
 	s.StepFinished("id", RunStep{Request: "clone-vm", Outcome: string(run.OutcomeOK)})
-	want = []string{"clone-vm:ok", "start-guest:pending"}
+	want = []string{"clone-vm:ok", "start-service:pending"}
 	if !slices.Equal(outcomes(r), want) {
 		t.Fatalf("after StepFinished: got %v, want %v", outcomes(r), want)
 	}
 
-	s.StepStarted("id", "start-guest")
-	s.StepFinished("id", RunStep{Request: "start-guest", Outcome: string(run.OutcomeOK)})
-	want = []string{"clone-vm:ok", "start-guest:ok"}
+	s.StepStarted("id", "start-service")
+	s.StepFinished("id", RunStep{Request: "start-service", Outcome: string(run.OutcomeOK)})
+	want = []string{"clone-vm:ok", "start-service:ok"}
 	if !slices.Equal(outcomes(r), want) {
 		t.Fatalf("after second step: got %v, want %v", outcomes(r), want)
 	}
@@ -47,7 +47,7 @@ func TestRunStorePlanStaysInOrder(t *testing.T) {
 
 func TestRunStoreDropPending(t *testing.T) {
 	s := NewRunStore()
-	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-guest"})
+	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-service"})
 
 	s.StepStarted("id", "clone-vm")
 	s.StepFinished("id", RunStep{Request: "clone-vm", Outcome: string(run.OutcomeFailed)})
@@ -78,7 +78,7 @@ func TestRunStoreRepeatedRequest(t *testing.T) {
 
 func TestRunStoreSingleRequestHasNoSteps(t *testing.T) {
 	s := NewRunStore()
-	r := s.Start("id", "start-guest")
+	r := s.Start("id", "start-service")
 
 	if len(r.Steps) != 0 {
 		t.Fatalf("got %v, want no steps", outcomes(r))

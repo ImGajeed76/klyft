@@ -102,9 +102,10 @@
   --sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
-/* Status colours are klyft's own: shadcn has no vocabulary for "this guest is
-   running". Kept in the same OKLCH shape so they sit beside the rest rather
-   than looking bolted on, and sharing a lightness so none shouts louder. */
+/* Status colours are klyft's own: shadcn has no vocabulary for "this one is
+   live and that one failed". Kept in the same OKLCH shape so they sit beside
+   the rest rather than looking bolted on, and sharing a lightness so none
+   shouts louder. */
 :root {
   /* 0.51, not 0.55: a badge sets them on --muted at 12px, and 0.55 left good
      at 4.15 and warn at 4.48 against a 4.5 bar. Moved together so they keep
@@ -168,7 +169,7 @@
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Identifiers get monospace because people compare them character by
-     character: VMIDs, UPIDs, node names, status strings. Prose does not. */
+     character: ids, commit hashes, keys. Prose does not. */
   --font-mono:
     ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
 }
@@ -400,7 +401,7 @@
   }
 
   /* Visibly heavier than anything safe, because identical styling is how the
-     wrong guest gets deleted during an incident. */
+     wrong row gets acted on during an incident. */
   /* A tint rather than a solid fill. shadcn draws destructive actions quietly
      and lets the word carry the weight; a red slab in every table row turns the
      whole page into a warning and stops meaning anything. */
@@ -665,7 +666,7 @@
     font-size: 0.875rem;
   }
 
-  /* Sticky so a 40-row guest list keeps its headers while you scan. */
+  /* Sticky so a 40-row list keeps its headers while you scan. */
   .k-table thead th {
     position: sticky;
     top: 0;

@@ -379,8 +379,8 @@ type CellView struct {
 	BadgeClass string
 
 	// RowName identifies which row a button acts on, so its accessible label
-	// says "Reboot web-01" rather than just "Reboot". During an incident that
-	// is the difference between restarting the right guest and the wrong one.
+	// says "Roll back web" rather than just "Roll back". During an incident
+	// that is the difference between hitting the right row and the wrong one.
 	RowName string
 	ActionView
 }

@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint prose test race test-root build clean tools css css-watch
+.PHONY: check check-fast fmt lint prose static test race test-root build clean tools css css-watch
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
@@ -69,7 +69,7 @@ css-watch: $(TWSTAMP)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --watch
 
 # The gate. Run this before every commit.
-check: fmt lint prose test race
+check: fmt lint prose static test race
 
 # While iterating. Skips the slower whole-repo lint pass.
 check-fast: fmt
@@ -121,8 +121,18 @@ test-root:
 	  docker.io/library/golang:$(GO_IMAGE) \
 	  sh -c 'cp -a /src /build && cd /build && go test ./internal/service/ -v'
 
+# CGO_ENABLED=0 because the binary is meant to be copied onto a server and run.
+# Left on, Go's net package resolves DNS through the host's libc, so the build
+# links libresolv and stops being the single static binary this promises to be.
 build:
-	go build -o klyft ./cmd/klyft
+	CGO_ENABLED=0 go build -o klyft ./cmd/klyft
+
+# The promise is a binary that runs wherever it is copied, so it is worth
+# checking rather than assuming: a dependency pulling in cgo would break it
+# quietly, and only on whichever machine lacked the library.
+static:
+	@CGO_ENABLED=0 go build -o /dev/null ./cmd/klyft \
+	  || { echo "klyft does not build without cgo"; exit 1; }
 
 clean:
 	rm -f klyft

@@ -581,6 +581,27 @@ help = "{{ nothing_declares_this }}"
 	wantError(t, ds, "not in scope")
 }
 
+func TestALetBoundNameIsNotTreatedAsUndeclared(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"forms/f.toml": `
+[[element]]
+name = "a"
+type = "text"
+label = "A"
+
+[[element]]
+name = "b"
+type = "text"
+label = "B"
+help = "{{ let trimmed = trim(a); upper(trimmed) }}"
+`,
+	})
+	if ds.HasErrors() {
+		t.Fatalf("a let binds its own name:\n%s", ds.Error())
+	}
+}
+
 // A form's [input] is a parameter list. Every declared name must be wired by
 // the step, required or not: klyft used to hand a form the whole accumulated
 // scope, so an unwired input arrived anyway whenever an earlier step happened
@@ -852,4 +873,39 @@ form = "f"
 `,
 	})
 	wantError(t, ds, "which a klyft never runs between its steps")
+}
+
+// A destructive action's confirm is the one thing standing between a misclick
+// and something irreversible, so it has to compile like any other expression.
+// An uncompiled one fails at render, where the failure is swallowed and the
+// button simply draws without a question.
+func TestADestructiveColumnConfirmIsCompiled(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/destroy.toml": `
+[input]
+id = { required = true }
+
+[send]
+method = "DELETE"
+path = "/things/{{ id }}"
+`,
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+
+  [[widget.column]]
+  label = "Delete"
+  request = "destroy"
+  style = "destructive"
+  confirm = "{{ ((( }}"
+
+    [widget.column.input]
+    id = "{{ row.id }}"
+`,
+	})
+	wantError(t, ds, "in expression")
 }

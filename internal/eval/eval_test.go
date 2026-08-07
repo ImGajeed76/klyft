@@ -121,6 +121,16 @@ func TestDeps(t *testing.T) {
 			src:  "{{ n }}-{{ n }}",
 			want: []string{"n"},
 		},
+		{
+			name: "a let-bound name is not a dependency",
+			src:  "{{ let running = filter(guests, .up); len(running) }}",
+			want: []string{"guests"},
+		},
+		{
+			name: "a let chain binds each name in turn",
+			src:  "{{ let a = guests; let b = a; len(b) }}",
+			want: []string{"guests"},
+		},
 	}
 
 	for _, tt := range tests {

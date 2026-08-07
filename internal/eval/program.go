@@ -47,23 +47,35 @@ func compileProgram(src string) (*program, error) {
 // and filter are not identifiers in the syntax tree, and predicate placeholders
 // like the `.status` inside filter(xs, .status == "up") are pointer nodes, so
 // neither shows up here.
+//
+// A `let` binds its own name, so bound names are subtracted: reporting one
+// would have verify reject a file for reading a name the expression provides
+// itself. Shadowing (`let n = n`) is not tracked.
 func identifiers(node ast.Node) []string {
-	seen := make(map[string]bool)
-
-	v := &identVisitor{seen: seen}
+	v := &identVisitor{
+		seen:  make(map[string]bool),
+		bound: make(map[string]bool),
+	}
 	ast.Walk(&node, v)
 
-	return sortedKeys(seen)
+	for name := range v.bound {
+		delete(v.seen, name)
+	}
+	return sortedKeys(v.seen)
 }
 
 type identVisitor struct {
-	seen map[string]bool
+	seen  map[string]bool
+	bound map[string]bool
 }
 
 // Visit records identifier nodes as they are walked. It satisfies ast.Visitor.
 func (v *identVisitor) Visit(node *ast.Node) {
-	if id, ok := (*node).(*ast.IdentifierNode); ok {
-		v.seen[id.Value] = true
+	switch n := (*node).(type) {
+	case *ast.IdentifierNode:
+		v.seen[n.Value] = true
+	case *ast.VariableDeclaratorNode:
+		v.bound[n.Name] = true
 	}
 }
 

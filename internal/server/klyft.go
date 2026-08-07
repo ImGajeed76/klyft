@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -302,7 +303,10 @@ func (s *Server) answerOwnInputs(form *config.Form, scope eval.Scope) {
 	if form == nil {
 		return
 	}
-	for name, decl := range form.Input {
+	// Sorted, like a request's, so a default reading a sibling resolves the same
+	// way on every load rather than following Go's map iteration.
+	for _, name := range slices.Sorted(maps.Keys(form.Input)) {
+		decl := form.Input[name]
 		switch {
 		case !decl.Value.IsZero():
 			scope[name] = s.evalIn(name, decl.Value, scope)

@@ -114,8 +114,7 @@ func TestHTTPErrorIsFailureNotError(t *testing.T) {
 	}
 	// The upstream names the exact constraint that failed, which is usually all
 	// a reader needs, so klyft passes it through rather than paraphrasing.
-	if want := "storage 'flash' does not support resize"; !contains([]string{res.Message}, res.Message) ||
-		res.Message == "" || !containsSubstring(res.Message, want) {
+	if want := "storage 'flash' does not support resize"; !containsSubstring(res.Message, want) {
 		t.Errorf("message should carry the upstream text, got %q", res.Message)
 	}
 }

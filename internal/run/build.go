@@ -11,10 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -107,7 +108,6 @@ func (b *Builder) build(
 		return nil, err
 	}
 
-	// EvalString here is the path-traversal bug.
 	rawPath, err := b.cache.EvalURL(string(r.Send.Path), local)
 	if err != nil {
 		return nil, fmt.Errorf("path: %w", err)
@@ -170,7 +170,7 @@ func (b *Builder) resolveInputs(
 
 	// Sorted, so a default reading a sibling sees the same order klyft checked at
 	// load, and so a config cannot depend on Go's map iteration.
-	for _, name := range sortedNames(r.Input) {
+	for _, name := range sortedKeys(r.Input) {
 		decl := r.Input[name]
 		v, err := b.resolveInput(name, decl, wiring[name], scope, local, supplied)
 		if err != nil {
@@ -427,7 +427,7 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 
 		switch {
 		case explicit:
-			if !contains(wanted, c.Name) {
+			if !slices.Contains(wanted, c.Name) {
 				continue
 			}
 		case !relative:
@@ -496,24 +496,10 @@ func appendCookie(h http.Header, name, value string) {
 	h.Set("Cookie", cookie)
 }
 
-func contains(haystack []string, needle string) bool {
-	for _, s := range haystack {
-		if s == needle {
-			return true
-		}
-	}
-	return false
-}
-
 // sortedKeys iterates config maps deterministically, so a rendered request is
 // byte-for-byte the same every time and a golden test means something.
 func sortedKeys[T any](m map[string]T) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(m))
 }
 
 // ErrNoBaseURL is returned when a relative path has nothing to resolve against.
@@ -522,14 +508,3 @@ var ErrNoBaseURL = errors.New("no base_url configured")
 // ErrMissingRequired means a required input resolved to nothing, so the request
 // should be skipped rather than sent with a hole in it.
 var ErrMissingRequired = errors.New("required input not set")
-
-// sortedNames orders a declaration map, so resolution is deterministic rather
-// than following Go's map iteration.
-func sortedNames(in map[string]config.InputDecl) []string {
-	out := make([]string, 0, len(in))
-	for name := range in {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}

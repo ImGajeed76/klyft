@@ -1641,6 +1641,37 @@ target = "{{ target }}"
 	}
 }
 
+// A default reading a sibling is resolved in name order, the same as a
+// request's. Following Go's map iteration instead would make what a form
+// collects differ between two loads of the same config.
+func TestAFormResolvesItsOwnInputsInAStableOrder(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[input]
+a = { default = "1" }
+b = { default = "{{ a }}2" }
+c = { default = "{{ b }}3" }
+d = { default = "{{ c }}4" }
+
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+help = "{{ d }}"
+
+[output]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/klyfts/flow", unlocked()).Body.String()
+	if !strings.Contains(body, "1234") {
+		t.Error("the chain of defaults did not resolve in order")
+	}
+}
+
 // A view and a klyft each declare a title and an icon. Both were decoded and
 // never read, so the sidebar drew a blank entry and the config said something
 // that never happened. The entry's own name and icon still win when it sets

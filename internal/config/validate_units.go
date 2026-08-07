@@ -747,8 +747,13 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
 	}
 	v.checkKlyftPrefill(file, where, a, scope)
+
+	// No row here. A widget is not drawn per row, so a confirm reading one
+	// renders empty, and an empty confirm is a button that asks nothing: the
+	// config says a question is put to someone and none is. Only a column's
+	// confirm may read a row, and that one is checked where columns are.
 	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
-		v.checkScope(file, where+" confirm", t, scope, BuiltinRow, BuiltinIndex)
+		v.checkScope(file, where+" confirm", t, scope)
 	}
 }
 
@@ -789,8 +794,7 @@ func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope
 			continue
 		}
 		if scope != nil {
-			v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), a.Input[name], scope,
-				BuiltinRow, BuiltinIndex)
+			v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), a.Input[name], scope)
 		}
 	}
 }

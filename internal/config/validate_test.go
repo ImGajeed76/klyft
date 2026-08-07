@@ -1177,3 +1177,20 @@ func TestAKlyftButtonPrefillsAControlThatExists(t *testing.T) {
 	wantError(t, loadAndValidate(t, files(`hostnmae = "{{ 'web-01' }}"`)),
 		"is not a control on the first step")
 }
+
+// A widget is not drawn per row, so nothing puts a row in scope for one. A
+// confirm reading one renders empty, and an empty confirm on a button that is
+// not destructive is no question at all.
+func TestAWidgetButtonMayNotReadARow(t *testing.T) {
+	view := func(field string) map[string]string {
+		return map[string]string{
+			"klyft.toml":      minimalGlobal,
+			"requests/r.toml": "[send]\nmethod = \"DELETE\"\npath = \"/x\"\n",
+			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"button\"\nlabel = \"Delete\"\n" +
+				"request = \"r\"\n" + field + "\n",
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view(`confirm = "Really delete {{ row.name }}?"`)), `reads "row"`)
+	wantNoErrors(t, loadAndValidate(t, view(`confirm = "Really delete this?"`)))
+}

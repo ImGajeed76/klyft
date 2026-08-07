@@ -56,6 +56,11 @@ value = "Bearer {{ credential.token }}" # (4)!
 
     A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
 
+!!! danger "A credential goes on the wire and nowhere else"
+    It may be read in the four places that build the request, `path`, `[send.header]`, `[send.query]` and `[send.body]`, and in a credential's own `value`. Nowhere else, and an `[input]` is refused along with the rest.
+
+    That refusal is what makes the others hold. An input reading a credential would put it under a name that `[output]` may read, and an output reaches the caller's scope, a widget, and the browser. `[meta]` is refused for the same reason, and would be reachable through an input in one hop otherwise.
+
 ## Where the secret lives
 
 === "input = true"

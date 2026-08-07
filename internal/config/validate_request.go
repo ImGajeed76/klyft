@@ -18,7 +18,12 @@ func (v *validator) checkRequest(r *Request) {
 	file := r.File
 	scope := NewScope()
 
-	v.checkInputDecls(file, r.Input, scope, BuiltinCredential)
+	// No credential in an input. The wire blocks below read one directly, which
+	// is the whole use for it, and an input that reads one launders it into a
+	// name everything downstream may read: an [output] naming that input is
+	// legal, so the token reaches the caller's scope, a widget, and the browser.
+	// The refusal on [meta] reading a credential is defeated the same way.
+	v.checkInputDecls(file, r.Input, scope)
 
 	if r.Send.Path.IsZero() {
 		v.diags.Errorf(file, 0, "request has no path")

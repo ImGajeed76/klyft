@@ -1212,3 +1212,33 @@ func TestAColumnsVisibleMayNotReadARow(t *testing.T) {
 	// A column's value reads the row: that one is answered per row.
 	wantNoErrors(t, loadAndValidate(t, view("{{ true }}")))
 }
+
+// An input reading a credential launders it into a name an [output] may read,
+// which puts the token in the caller's scope and from there on the page. The
+// wire blocks read a credential directly, so nothing needs this.
+func TestAnInputMayNotReadACredential(t *testing.T) {
+	files := func(where string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+input = true
+attach = "header"
+header = "Authorization"
+value = "{{ credential.api }}"
+`,
+			"requests/r.toml": where,
+		}
+	}
+
+	wantError(t, loadAndValidate(t, files(
+		"[input]\nleak = { value = \"{{ credential.api }}\" }\n\n[send]\npath = \"/x\"\n")),
+		`reads "credential"`)
+	wantError(t, loadAndValidate(t, files(
+		"[input]\nleak = { default = \"{{ credential.api }}\" }\n\n[send]\npath = \"/x\"\n")),
+		`reads "credential"`)
+
+	// The wire still reads one, which is what a credential is for.
+	wantNoErrors(t, loadAndValidate(t, files(
+		"[send]\npath = \"/x\"\n\n[send.header]\nX-Token = \"{{ credential.api }}\"\n")))
+}

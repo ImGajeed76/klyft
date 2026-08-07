@@ -61,7 +61,7 @@ guest = "{{ guest }}"
 
 ## `[input]` and `[output]`
 
-Almost identical in shape to a request's, the one difference being that a form's `default` and `value` may not read a `credential`. The same one-pass resolution too: name order, each entry seeing only the siblings settled before it, whether or not the step wired them. `[input]` declares what the form needs from its step, and it receives only what the step wired. `[output]` names what goes back to the klyft; everything else stays local, so a scratch field used to filter a list never leaks upward.
+Identical in shape to a request's, including the one-pass resolution: name order, each entry seeing only the siblings settled before it, whether or not the step wired them. `[input]` declares what the form needs from its step, and it receives only what the step wired. `[output]` names what goes back to the klyft; everything else stays local, so a scratch field used to filter a list never leaks upward.
 
 ## `[[element]]`
 

@@ -11,6 +11,9 @@ import (
 	"github.com/expr-lang/expr/vm"
 )
 
+// envName is expr's built-in name for the scope map itself. klyft refuses it.
+const envName = "$env"
+
 // program is one compiled expression together with the names it reads.
 type program struct {
 	src      string
@@ -27,6 +30,15 @@ func compileProgram(src string) (*program, error) {
 	tree, err := parser.Parse(src)
 	if err != nil {
 		return nil, fmt.Errorf("in expression %q: %w", src, err)
+	}
+
+	// $env is expr's own name for the whole scope map, and it compiles to an
+	// opcode rather than a variable read. Every klyft check decides from the
+	// dependency list, so an expression naming it would read every credential
+	// while appearing to depend on one ordinary name.
+	if slices.Contains(identifiers(tree.Node), envName) {
+		return nil, fmt.Errorf(
+			"in expression %q: $env is not available, name the value you want", src)
 	}
 
 	compiled, err := expr.Compile(src, expr.AllowUndefinedVariables())

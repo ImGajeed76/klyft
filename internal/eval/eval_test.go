@@ -418,3 +418,20 @@ func TestDepsJudgeALetBindingWhereItApplies(t *testing.T) {
 		}
 	}
 }
+
+// $env is expr's own name for the whole scope map, and it compiles to an
+// opcode rather than a variable read, so every check that decides from Deps
+// sees an expression reading nothing while it reads every credential.
+func TestCompileRefusesEnv(t *testing.T) {
+	for _, src := range []string{
+		"{{ $env.credential.token }}",
+		"{{ toJSON($env) }}",
+		"{{ let e = $env; e.credential }}",
+	} {
+		if _, err := Compile(src); err == nil {
+			t.Errorf("%s compiled, want a refusal", src)
+		} else if !strings.Contains(err.Error(), "$env") {
+			t.Errorf("%s: error %q should name $env", src, err)
+		}
+	}
+}

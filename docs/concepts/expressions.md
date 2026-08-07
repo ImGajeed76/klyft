@@ -112,6 +112,8 @@ The operations that come up constantly in klyft configs:
 
 A condition reading a name that has no value yet is false rather than an error. That is ordinary in klyft, not exceptional: the chain always runs end to end, so a `visible` referring to a dropdown nobody has touched simply hides the thing.
 
+A condition that cannot be evaluated at all is a different case. Reading a field off something that is not an object, `{{ guest.status }}` where `guest` is a list, is a mistake in the file rather than a value nobody has supplied yet. klyft logs it and answers as if the condition were not written: the thing is shown, and it is enabled. A config mistake should not remove something from the page without leaving a trace on it.
+
 ## Rendering to text
 
 When an expression's result is shown, or built into a URL, it is rendered with one rule worth knowing: **a whole number never renders a decimal point**.

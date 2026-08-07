@@ -201,27 +201,32 @@ func (s *Server) elementVisible(e *config.Element, scope eval.Scope) bool {
 // differ only in what an absent one means: a thing is shown unless it says
 // otherwise, and enabled unless it says otherwise.
 //
-// One place, because there were eight, and three of them dropped the error
-// while the rest logged it. An unreadable condition takes the default rather
-// than hiding a control or disabling a button, since a config mistake should
-// not quietly remove something the reader is looking for.
+// An unreadable one is answered as an absent one, so a config mistake never
+// quietly removes something the reader came for.
 func (s *Server) shown(e config.Expr, scope eval.Scope, what, which string) bool {
 	if e.IsZero() {
 		return true
 	}
-	return s.condition(e, scope, what, which)
+	answer, readable := s.condition(e, scope, what, which)
+	return !readable || answer
 }
 
 func (s *Server) off(e config.Expr, scope eval.Scope, what, which string) bool {
-	return s.condition(e, scope, what, which)
+	answer, readable := s.condition(e, scope, what, which)
+	return readable && answer
 }
 
-func (s *Server) condition(e config.Expr, scope eval.Scope, what, which string) bool {
+// condition reports what an expression answered and whether it could be read
+// at all, which the two callers need to tell apart to fall back correctly.
+func (s *Server) condition(
+	e config.Expr, scope eval.Scope, what, which string,
+) (answer, readable bool) {
 	v, err := s.exprCache().EvalBool(string(e), scope)
 	if err != nil {
 		s.log.Warn(what, "name", which, "error", err)
+		return false, false
 	}
-	return v
+	return v, true
 }
 
 // emptyIsAnAnswer reports whether a control posting nothing has still been

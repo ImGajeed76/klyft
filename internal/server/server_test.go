@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
@@ -2147,5 +2148,26 @@ func TestSidebarSurvivesAReloadMidRender(t *testing.T) {
 			get(t, s, "/", unlocked())
 			get(t, s, "/views/dash", unlocked())
 		}
+	}
+}
+
+// An expression that cannot be read is a config mistake, and klyft answers it
+// the way an omitted condition is answered: shown, and enabled. Hiding on
+// error was the one case that removed something the reader came for, and it
+// removed it without a trace on the page.
+func TestAnUnreadableConditionTakesItsDefault(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	// items is in scope, so this passes the load-time scope check and fails
+	// only when evaluated.
+	broken := config.Expr("{{ items.nope.deeper }}")
+	scope := eval.Scope{"items": []any{}}
+
+	if !s.shown(broken, scope, "test", "t") {
+		t.Error("a broken visible hid the control, want it shown")
+	}
+	if s.off(broken, scope, "test", "t") {
+		t.Error("a broken disabled turned the control off, want it enabled")
 	}
 }

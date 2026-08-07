@@ -117,8 +117,44 @@ func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	if src, err := os.Stat(self); err == nil && info.Size() != src.Size() {
 		t.Errorf("installed %d bytes, source is %d", info.Size(), src.Size())
 	}
-	if _, err := os.Stat(target + ".new"); err == nil {
-		t.Error("the temporary copy was left behind")
+	left, dirErr := os.ReadDir(filepath.Dir(target))
+	if dirErr != nil {
+		t.Fatalf("reading the target directory: %v", dirErr)
+	}
+	for _, e := range left {
+		if e.Name() != filepath.Base(target) {
+			t.Errorf("the temporary copy was left behind as %s", e.Name())
+		}
+	}
+}
+
+// The copy is written beside the target, and a name that can be predicted can
+// be lying in wait as a symlink. Install runs as root, so following one would
+// write this binary over whatever it points at.
+func TestInstallBinaryDoesNotWriteThroughAPlantedLink(t *testing.T) {
+	requireRoot(t)
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "klyft")
+
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatalf("writing the victim: %v", err)
+	}
+	if err := os.Symlink(victim, target+".new"); err != nil {
+		t.Fatalf("planting the link: %v", err)
+	}
+
+	if err := installBinary(target); err != nil {
+		t.Fatalf("installBinary: %v", err)
+	}
+
+	body, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatalf("reading the victim: %v", err)
+	}
+	if string(body) != "untouched" {
+		t.Errorf("the install wrote through the link: victim is now %d bytes", len(body))
 	}
 }
 

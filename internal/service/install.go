@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 )
 
@@ -122,14 +123,48 @@ func installBinary(target string) error {
 		return fmt.Errorf("reading this binary: %w", err)
 	}
 
-	tmp := target + ".new"
-	if err := os.WriteFile(tmp, data, 0o755); err != nil { //nolint:gosec // an executable must be executable
-		return fmt.Errorf("writing %s: %w", tmp, err)
+	// A fresh name rather than target + ".new". A fixed one can be lying in wait
+	// as a symlink, and a plain write follows it, so an install running as root
+	// would put this binary wherever that link points.
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".klyft-install-")
+	if err != nil {
+		return fmt.Errorf("writing beside %s: %w", target, err)
 	}
-	if err := os.Rename(tmp, target); err != nil {
+	name := tmp.Name()
+	installed := false
+	defer func() {
+		if installed {
+			return
+		}
+		//nolint:errcheck,gosec // the install has already failed and said why; a
+		// leftover copy is not the thing to report instead
+		os.Remove(name)
+	}()
+
+	if err := writeExecutable(tmp, data); err != nil {
+		return fmt.Errorf("writing %s: %w", name, err)
+	}
+	if err := os.Rename(name, target); err != nil {
 		return fmt.Errorf("installing %s: %w", target, err)
 	}
+	installed = true
 	return nil
+}
+
+// writeExecutable fills a new file and closes it, reporting a close failure
+// when nothing earlier went wrong. On some filesystems that is where a failed
+// write is finally reported.
+func writeExecutable(f *os.File, data []byte) (err error) {
+	defer func() {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	return f.Chmod(0o755)
 }
 
 // Start enables and starts the service.

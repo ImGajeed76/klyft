@@ -59,7 +59,7 @@ type Page struct {
 
 	Sidebar []NavEntry
 
-	// RefreshEvery is the interval htmx polls this page on, in seconds, empty
+	// RefreshEvery is the interval htmx polls this page on, in milliseconds, empty
 	// when the surface does not refresh itself. Separate from Refresh, which is
 	// the same interval written for a person to read.
 	RefreshEvery string

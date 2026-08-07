@@ -67,7 +67,7 @@
         <main id="content" class="px-4 py-5 md:px-6"
               {{if .RefreshEvery}}
               hx-get="{{.RefreshURL}}"
-              hx-trigger="every {{.RefreshEvery}}s"
+              hx-trigger="every {{.RefreshEvery}}ms"
               hx-target="#content" hx-select="#content" hx-swap="outerHTML"
               {{end}}>
           {{block "main" .}}{{end}}

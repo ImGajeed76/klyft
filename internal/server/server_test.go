@@ -1497,7 +1497,7 @@ value = "{{ len(items) }}"
 	}
 	body := w.Body.String()
 	for _, want := range []string{
-		`hx-trigger="every 30s"`,
+		`hx-trigger="every 30000ms"`,
 		`hx-get="/views/dash"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -2092,5 +2092,26 @@ target = "{{ target }}"
 	body := get(t, s, "/klyfts/flow", unlocked()).Body.String()
 	if !strings.Contains(body, formField(0, "target")) {
 		t.Error("an unset env var left the name undefined, so the control did not draw")
+	}
+}
+
+// htmx gets the interval in milliseconds, because a whole number of seconds
+// drops the remainder: a refresh under a second became a poll with no wait at
+// all, and any fraction above one polled faster than it asked.
+func TestARefreshKeepsTheIntervalItAsksFor(t *testing.T) {
+	for every, want := range map[string]string{
+		"999ms":  `every 999ms`,
+		"1500ms": `every 1500ms`,
+		"30s":    `every 30000ms`,
+	} {
+		up := newUpstream(t)
+		files := fixture()
+		files["views/dash.toml"] = "title = \"Dash\"\nrefresh = \"" + every + "\"\n\n" +
+			"[[widget]]\ntype = \"stat\"\nlabel = \"One\"\nvalue = \"1\"\n"
+
+		body := get(t, newServer(t, up, files), "/views/dash", unlocked()).Body.String()
+		if !strings.Contains(body, want) {
+			t.Errorf("refresh = %q did not render %q", every, want)
+		}
 	}
 }

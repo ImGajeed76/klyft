@@ -49,34 +49,69 @@ func compileProgram(src string) (*program, error) {
 // like the `.status` inside filter(xs, .status == "up") are pointer nodes, so
 // neither shows up here.
 //
-// A `let` binds its own name, so bound names are subtracted: reporting one
-// would have verify reject a file for reading a name the expression provides
-// itself. Shadowing (`let n = n`) is not tracked.
+// A `let` binds its own name, so a read of that name inside its body is not a
+// dependency: reporting one would have verify reject a file for reading a name
+// the expression provides itself.
+//
+// Judged per occurrence rather than per name, which is the whole difficulty. A
+// binding covers its own body and nothing else, so `let x = x` reads the outer
+// x, and a read beside the binding rather than inside it is untouched by it.
+// Subtracting the name globally erased both, and every scope check trusts this
+// list, so `let credential = credential; credential.api` reported no
+// dependencies at all and walked through the checks that exist to refuse it.
 func identifiers(node ast.Node) []string {
-	v := &identVisitor{
-		seen:  make(map[string]bool),
-		bound: make(map[string]bool),
-	}
-	ast.Walk(&node, v)
+	all := collectIdents(&node)
 
-	for name := range v.bound {
-		delete(v.seen, name)
+	// Only the occurrences inside a binding's own body.
+	bound := make(map[*ast.IdentifierNode]bool)
+	for _, d := range collectDecls(&node) {
+		for n, name := range collectIdents(&d.Expr) {
+			if name == d.Name {
+				bound[n] = true
+			}
+		}
 	}
-	return sortedKeys(v.seen)
+
+	out := make(map[string]bool, len(all))
+	for n, name := range all {
+		if !bound[n] {
+			out[name] = true
+		}
+	}
+	return sortedKeys(out)
+}
+
+func collectIdents(node *ast.Node) map[*ast.IdentifierNode]string {
+	v := &identVisitor{seen: make(map[*ast.IdentifierNode]string)}
+	ast.Walk(node, v)
+	return v.seen
+}
+
+func collectDecls(node *ast.Node) []*ast.VariableDeclaratorNode {
+	v := &declVisitor{}
+	ast.Walk(node, v)
+	return v.found
 }
 
 type identVisitor struct {
-	seen  map[string]bool
-	bound map[string]bool
+	seen map[*ast.IdentifierNode]string
 }
 
 // Visit records identifier nodes as they are walked. It satisfies ast.Visitor.
 func (v *identVisitor) Visit(node *ast.Node) {
-	switch n := (*node).(type) {
-	case *ast.IdentifierNode:
-		v.seen[n.Value] = true
-	case *ast.VariableDeclaratorNode:
-		v.bound[n.Name] = true
+	if n, ok := (*node).(*ast.IdentifierNode); ok {
+		v.seen[n] = n.Value
+	}
+}
+
+type declVisitor struct {
+	found []*ast.VariableDeclaratorNode
+}
+
+// Visit records every let binding. It satisfies ast.Visitor.
+func (v *declVisitor) Visit(node *ast.Node) {
+	if n, ok := (*node).(*ast.VariableDeclaratorNode); ok {
+		v.found = append(v.found, n)
 	}
 }
 

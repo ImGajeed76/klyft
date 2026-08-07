@@ -790,11 +790,28 @@
 
   // --- Wiring --------------------------------------------------------------
 
+  // Forget clears the credentials the server holds. The run history is the half
+  // only the browser has, and it names every request that was fired and whatever
+  // [meta] recorded about it, so leaving it behind would mean a locked instance
+  // still showing what the last person did.
+  function initForget() {
+    var form = document.querySelector("[data-forget]");
+    if (!form) return;
+    form.addEventListener("submit", function () {
+      try {
+        localStorage.removeItem(RUNS_KEY);
+      } catch (e) {
+        // Storage blocked. The server still drops its own half.
+      }
+    });
+  }
+
   function init() {
     initScroll();
     initTheme();
     initDrawer();
     initRunPanel();
+    initForget();
     initConfirm();
     initRequestErrors();
     renderRuns();

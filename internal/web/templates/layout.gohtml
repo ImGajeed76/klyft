@@ -131,7 +131,7 @@
            reading its credentials from the environment never asked them for
            anything, so a button here would promise what it cannot do. */}}
       {{if .CanForget}}
-        <form method="post" action="/forget">
+        <form method="post" action="/forget" data-forget>
           <button type="submit" class="k-nav-item w-full">
             <span class="flex-none">{{icon "lock" 16}}</span>
             <span>Forget</span>

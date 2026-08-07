@@ -17,8 +17,8 @@ CSS_OUT := internal/web/assets/app.css
 
 # The linter lives in ./bin rather than as a go.mod tool directive, because a
 # tool directive drags golangci-lint's entire dependency tree into this module's
-# go.mod as ~200 indirect requirements. Keeping it out means go.mod says what
-# klyft actually depends on, which is one library.
+# go.mod as ~200 indirect requirements. Keeping it out means go.mod lists what
+# klyft depends on and nothing else.
 $(STAMP):
 	@rm -f $(LINT) $(BIN)/.golangci-*
 	@mkdir -p $(BIN)
@@ -143,9 +143,14 @@ build:
 # The promise is a binary that runs wherever it is copied, so it is worth
 # checking rather than assuming: a dependency pulling in cgo would break it
 # quietly, and only on whichever machine lacked the library.
+#
+# The tidy check is here because go.mod is the list a self-hoster inherits, and
+# it had drifted: three of the four direct dependencies were filed as indirect.
 static:
 	@CGO_ENABLED=0 go build -o /dev/null ./cmd/klyft \
 	  || { echo "klyft does not build without cgo"; exit 1; }
+	@go mod tidy -diff \
+	  || { echo "go.mod is out of date; run: go mod tidy"; exit 1; }
 
 clean:
 	rm -f klyft

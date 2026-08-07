@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -106,7 +105,11 @@ func TestInstallBinaryLandsWholeAndLeavesNoTemporary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("os.Executable: %v", err)
 	}
-	if src, err := os.Stat(self); err == nil && info.Size() != src.Size() {
+	src, srcErr := os.Stat(self)
+	if srcErr != nil {
+		t.Fatalf("stat on this executable: %v", srcErr)
+	}
+	if info.Size() != src.Size() {
 		t.Errorf("installed %d bytes, source is %d", info.Size(), src.Size())
 	}
 	left, dirErr := os.ReadDir(filepath.Dir(target))
@@ -161,9 +164,7 @@ func TestInstallDoesEverythingBeforeDaemonReload(t *testing.T) {
 		t.Fatalf("Plan: %v", planErr)
 	}
 
-	if err := Install(t.Context(), plan); err != nil && !strings.Contains(err.Error(), "systemctl") {
-		t.Fatalf("Install failed before it reached systemctl: %v", err)
-	}
+	installUpToSystemd(t, plan)
 
 	if _, err := user.Lookup(ServiceUser); err != nil {
 		t.Errorf("no %s account: %v", ServiceUser, err)
@@ -198,17 +199,44 @@ func TestInstallIsIdempotent(t *testing.T) {
 	if planErr != nil {
 		t.Fatalf("Plan: %v", planErr)
 	}
-	for i := range 2 {
-		if err := Install(t.Context(), plan); err != nil && !strings.Contains(err.Error(), "systemctl") {
-			t.Fatalf("install %d failed: %v", i+1, err)
-		}
-	}
+	installUpToSystemd(t, plan)
+	first := installedState(t)
 
+	installUpToSystemd(t, plan)
+
+	// Nothing moved. A second install that recreated the account would give it a
+	// new uid, and one that half-wrote the binary would show as a size or a mode.
+	if second := installedState(t); second != first {
+		t.Errorf("the second install changed things: %+v then %+v", first, second)
+	}
+}
+
+// installUpToSystemd runs an install and tolerates only the one failure a
+// container cannot avoid: systemctl needs a running systemd.
+func installUpToSystemd(t *testing.T, plan *InstallPlan) {
+	t.Helper()
+	if err := Install(t.Context(), plan); err != nil && !strings.Contains(err.Error(), "systemctl") {
+		t.Fatalf("install failed before it reached systemctl: %v", err)
+	}
+}
+
+// installed is what a second install must leave exactly as it found it.
+type installed struct {
+	uid  string
+	size int64
+	mode os.FileMode
+}
+
+func installedState(t *testing.T) installed {
+	t.Helper()
+
+	info, err := os.Stat(BinaryPath)
+	if err != nil {
+		t.Fatalf("stat %s: %v", BinaryPath, err)
+	}
 	u, err := user.Lookup(ServiceUser)
 	if err != nil {
-		t.Fatalf("lookup: %v", err)
+		t.Fatalf("lookup %s: %v", ServiceUser, err)
 	}
-	if _, err := strconv.Atoi(u.Uid); err != nil {
-		t.Errorf("the account has a strange uid %q", u.Uid)
-	}
+	return installed{uid: u.Uid, size: info.Size(), mode: info.Mode().Perm()}
 }

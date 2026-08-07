@@ -114,9 +114,14 @@ func unlocked() *http.Cookie {
 	return &http.Cookie{Name: credentialCookiePrefix + "token", Value: suppliedToken}
 }
 
+// localHost is what a browser talking to a klyft on loopback sends. httptest
+// defaults to example.com, which is a host this instance is not.
+const localHost = "localhost:55938"
+
 func get(t *testing.T, s *Server, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	r.Host = localHost
 	for _, c := range cookies {
 		r.AddCookie(c)
 	}
@@ -131,6 +136,7 @@ func post(
 	t.Helper()
 	r := httptest.NewRequestWithContext(
 		t.Context(), http.MethodPost, path, strings.NewReader(form.Encode()))
+	r.Host = localHost
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for _, c := range cookies {
 		r.AddCookie(c)

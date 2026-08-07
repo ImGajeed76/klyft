@@ -89,6 +89,8 @@ The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` bind
 
     So it listens on loopback until you say otherwise. Set `bind = "0.0.0.0"` to reach it from another machine, and put something in front of it that does ask, as [Credentials](../concepts/credentials.md) describes. klyft says which address it bound on startup when it is not loopback.
 
+    While it is on loopback it also refuses a request addressed to any other name, which is what stops a page whose hostname was made to resolve to `127.0.0.1` from reaching it. A wider bind lifts that, since an instance behind a proxy arrives under whatever name you gave it.
+
 ## `[api]`
 
 | Field | Type | Default | Meaning |

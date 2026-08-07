@@ -407,6 +407,7 @@ view = "dash"
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequestWithContext(
 				t.Context(), http.MethodPost, "/actions/read", nil)
+			r.Host = localHost
 			r.Header.Set(tc.header, tc.value)
 			w := httptest.NewRecorder()
 			s.ServeHTTP(w, r)
@@ -1762,5 +1763,59 @@ func TestTheInlineScriptCarriesTheNoncePolicyAdmits(t *testing.T) {
 	other := get(t, s, "/views/dash", unlocked()).Header().Get("Content-Security-Policy")
 	if other == csp {
 		t.Error("two responses were given the same nonce")
+	}
+}
+
+// DNS rebinding is what a loopback bind alone does not stop. A page on
+// evil.example, whose name is made to resolve to 127.0.0.1, becomes same-origin
+// with klyft, so the Sec-Fetch-Site check passes and the page can both act and
+// read the answers. The one thing it cannot forge is the Host header.
+func TestARequestForAnotherHostIsRefused(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, tc := range []struct {
+		host string
+		want int
+	}{
+		{"localhost:55938", http.StatusOK},
+		{"127.0.0.1:55938", http.StatusOK},
+		{"[::1]:55938", http.StatusOK},
+		{"evil.example", http.StatusMisdirectedRequest},
+		{"klyft.internal:55938", http.StatusMisdirectedRequest},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/views/dash", nil)
+		r.Host = tc.host
+		r.AddCookie(unlocked())
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+
+		if w.Code != tc.want {
+			t.Errorf("Host %q: got %d, want %d", tc.host, w.Code, tc.want)
+		}
+	}
+	if calls := up.calls(); len(calls) != 3 {
+		t.Errorf("a refused host still reached the upstream: %v", calls)
+	}
+}
+
+// A wider bind is a decision the operator already made, and reaching such an
+// instance through a proxy means arriving under a name only they know.
+func TestAWiderBindAcceptsAnyHost(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = strings.Replace(files["klyft.toml"],
+		"[api]", "[server]\nbind = \"0.0.0.0\"\n\n[api]", 1)
+	s := newServer(t, up, files)
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/views/dash", nil)
+	r.Host = "klyft.example"
+	r.AddCookie(unlocked())
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("got %d, want the request served", w.Code)
 	}
 }

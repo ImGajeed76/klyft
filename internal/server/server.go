@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -136,7 +137,39 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	nonce := newNonce()
 	setSecurityHeaders(w, nonce)
+
+	if !s.hostAllowed(r.Host) {
+		http.Error(w, "refused a request for another host", http.StatusMisdirectedRequest)
+		return
+	}
 	s.router.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonceKey{}, nonce)))
+}
+
+// hostAllowed refuses a request addressed to a name this instance is not.
+//
+// This is what closes DNS rebinding. A page on evil.example whose name is made
+// to resolve to 127.0.0.1 becomes same-origin with a klyft on loopback, so the
+// Sec-Fetch-Site check passes and the page can both act and read the answers.
+// The one thing it cannot forge is the Host header, which still says
+// evil.example.
+//
+// Only enforced while klyft is on loopback. A wider bind is already a decision
+// the operator made, and reaching such an instance through a proxy means
+// arriving under a name only they know.
+func (s *Server) hostAllowed(host string) bool {
+	if s.conf().Global.BindOrDefault() != config.DefaultBind {
+		return true
+	}
+
+	name := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		name = h
+	}
+	if name == "localhost" || name == "" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(name, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // nonceKey carries the per-response script nonce from the header to the page

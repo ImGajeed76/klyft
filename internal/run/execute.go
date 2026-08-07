@@ -321,7 +321,7 @@ func (e *Executor) execute(
 	}
 	if !ok {
 		res.Outcome = OutcomeFailed
-		res.Message = upstreamMessage(body, status)
+		res.Message = e.upstreamMessage(body, status)
 		res.Elapsed = e.now().Sub(start)
 		return res
 	}
@@ -626,17 +626,26 @@ const upstreamFieldMessage = "message"
 // Upstream errors name the exact permission or constraint that failed, which is
 // usually all a reader needs, so klyft passes them through rather than
 // paraphrasing.
-func upstreamMessage(body []byte, status int) string {
+// Scrubbed before it is shortened, and shortened whichever shape the body took.
+// Cutting first can land inside a credential the upstream echoed back, leaving
+// a prefix of it that no longer matches anything to scrub.
+func (e *Executor) upstreamMessage(body []byte, status int) string {
+	text := ""
 	var decoded map[string]any
 	if err := json.Unmarshal(body, &decoded); err == nil {
 		for _, key := range []string{upstreamFieldMessage, "error", "errors", "detail"} {
 			if v, ok := decoded[key]; ok && v != nil {
-				return fmt.Sprintf("%d: %s", status, eval.Stringify(v))
+				text = eval.Stringify(v)
+				break
 			}
 		}
 	}
+	if text == "" {
+		text = string(body)
+	}
 
-	text := string(body)
+	text = e.redact(text)
+
 	const maxInline = 300
 	if len(text) > maxInline {
 		text = text[:maxInline] + "..."

@@ -124,6 +124,9 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 			// Older browsers send no Sec-Fetch-Site. Origin is absent on a
 			// same-origin form post from some of them, so only a mismatch is a
 			// refusal; a missing one leaves a command-line client working.
+			//
+			// Host only, deliberately. klyft serves plain HTTP, so behind a proxy
+			// terminating TLS the browser's origin is https and klyft's is not.
 			if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
 				http.Error(w, "refused a cross-site request", http.StatusForbidden)
 				return

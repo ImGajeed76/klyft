@@ -996,6 +996,41 @@ func TestAnUpstreamEchoingACredentialIsRedacted(t *testing.T) {
 	}
 }
 
+// A long message is shortened for the run panel. Doing that before scrubbing
+// can cut through a credential the upstream echoed back, and what is left no
+// longer matches anything to scrub, so a prefix of the token survives.
+func TestALongMessageIsScrubbedBeforeItIsShortened(t *testing.T) {
+	const secret = "s3cret-token-value-that-is-long-enough-to-straddle"
+
+	// Not JSON, so it takes the path that shortens, and positioned so the cut
+	// lands inside the token: an HTML error page from a gateway looks like this.
+	body := strings.Repeat("x", 255) + " the key " + secret + " is not valid"
+
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		//nolint:errcheck // nothing consumes a failed write in a test handler
+		w.Write([]byte(body))
+	})
+
+	global := &config.Global{}
+	global.API.BaseURL = up.URL
+	global.Credential = []config.Credential{{
+		Name: "token", Attach: config.AttachHeader, Header: "Authorization",
+		Value: config.Expr("{{ credential.token }}"),
+	}}
+
+	e := NewExecutor(global, eval.NewCache(),
+		map[string]string{"token": secret}, func(string) *config.Request { return nil })
+
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/things\"\n"), nil, nil)
+
+	// Any run of the token long enough to be worth having. Asserting on the
+	// whole value would pass on a message holding all but its last character.
+	if head := secret[:len(secret)/2]; strings.Contains(res.Message, head) {
+		t.Errorf("a usable piece of the credential survived:\n%s", res.Message)
+	}
+}
+
 // The guard exists because `attach = "header"` takes any name and Go only drops
 // its own known headers across a domain change. A scheme downgrade on the same
 // host is not a domain change, so Go keeps the header and the comparison passed:

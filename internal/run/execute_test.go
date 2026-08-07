@@ -1063,9 +1063,7 @@ func TestRedactionCoversTheEscapedFormOfACredential(t *testing.T) {
 	}
 }
 
-// Go applies its own hop cap only when CheckRedirect is nil, so replacing it
-// removed the cap: an upstream could bounce one request against itself
-// thousands of times, all authenticated.
+// An upstream that redirects to itself, which is the shape the cap exists for.
 func TestARedirectLoopIsBounded(t *testing.T) {
 	from, err := url.Parse("https://api.example/a")
 	if err != nil {
@@ -1116,9 +1114,7 @@ size = "{{ disk.size }}"
 	}
 }
 
-// A request that fails partway through its outputs must contribute none of
-// them. The chains that draw a page merge whatever comes back, so a partial set
-// makes two identical page loads render differently.
+// One bad output, and the good one before it must not survive.
 func TestAFailedRequestContributesNoOutputs(t *testing.T) {
 	for range 20 {
 		up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"a": 1}))
@@ -1162,5 +1158,75 @@ path = "/thing"
 	}
 	if n := up.requests.Load(); n != 0 {
 		t.Errorf("upstream saw %d calls", n)
+	}
+}
+
+// When the inputs fail, `disabled` can only be answered if it reads none of
+// them: they are what failed. Answering it from the caller's scope reports a
+// real failure as a deliberate skip, and a submit chain then carries on to the
+// next write.
+func TestADisabledFallbackDoesNotReadTheCallersScope(t *testing.T) {
+	req := `
+disabled = "{{ off }}"
+
+[input]
+off = { value = false }
+token = { env = "KLYFT_TEST_NOT_SET_EVER", required = true }
+
+[send]
+method = "POST"
+path = "/first"
+`
+	for _, caller := range []eval.Scope{{"off": true}, {"off": false}} {
+		up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+		res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, req), nil, caller)
+
+		// The request pins off to false, so it is never disabled whatever the
+		// caller calls its own value.
+		if res.Outcome != OutcomeError {
+			t.Errorf("caller off=%v: outcome %s (%q), want %s",
+				caller["off"], res.Outcome, res.Message, OutcomeError)
+		}
+	}
+}
+
+// A request's outputs are scope-checked at load against its inputs and its
+// response, and read both when it runs directly. Used as a poll target it saw
+// the response alone, so the same file meant two different things.
+func TestAPollTargetsOutputsReadItsOwnInputs(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{"status": "stopped"}))
+
+	status := decodeRequest(t, `
+[input]
+upid = { required = true }
+
+[send]
+path = "/tasks/{{ upid }}"
+
+[output]
+state = "{{ response.status }}"
+which = "{{ upid }}"
+`)
+	e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": status})
+
+	res := e.Do(t.Context(), decodeRequest(t, `
+[send]
+method = "POST"
+path = "/go"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+until = "{{ poll.state == 'stopped' }}"
+success = "{{ false }}"
+error = "task [{{ poll.which }}]"
+
+[send.poll.input]
+upid = "{{ 'UPID:1234' }}"
+`), nil, nil)
+
+	if !strings.Contains(res.Message, "UPID:1234") {
+		t.Errorf("an output reading the poll target's own input was empty: %q", res.Message)
 	}
 }

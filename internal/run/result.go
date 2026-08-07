@@ -95,10 +95,9 @@ func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result)
 // than failing the request. The error surfaces where the value is consumed,
 // which is where it means something.
 func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Result) error {
-	// Built aside and assigned only once every expression has evaluated. Writing
-	// into the result as it goes leaves a failed request carrying whichever
-	// outputs happened to be reached first, and the order is Go's map iteration,
-	// so the same failure produces a different scope on the next page load.
+	// Assigned only once every expression has evaluated, so a request that fails
+	// partway contributes nothing rather than the outputs before the bad one.
+	// The chains that draw a page merge whatever comes back.
 	out := make(map[string]any, len(r.Output))
 	for _, name := range sortedKeys(r.Output) {
 		v, err := e.cache.Eval(string(r.Output[name]), scope)

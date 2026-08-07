@@ -46,7 +46,11 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 			return err
 		}
 
-		built, err := e.builder.Build(target, p.Input, scope)
+		inputs, err := e.builder.resolveInputs(target, p.Input, scope, nil)
+		if err != nil {
+			return fmt.Errorf("building poll request: %w", err)
+		}
+		built, err := e.builder.buildWith(target, inputs)
 		if err != nil {
 			return fmt.Errorf("building poll request: %w", err)
 		}
@@ -63,7 +67,7 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 		lastErr, fails = nil, 0
 
 		pollScope := cloneScope(scope)
-		pollScope[config.BuiltinPoll] = pollValue(target, body, status, e.cache)
+		pollScope[config.BuiltinPoll] = pollValue(target, inputs, body, status, e.cache)
 
 		done, err := e.cache.EvalBool(string(p.Until), pollScope)
 		if err != nil {
@@ -120,12 +124,22 @@ func backoffFor(interval time.Duration, fails int) time.Duration {
 
 // pollValue exposes the poll request's declared outputs plus its raw response,
 // so an until condition can read either.
-func pollValue(target *config.Request, body []byte, status int, cache *eval.Cache) map[string]any {
+//
+// Its outputs are evaluated over its own resolved inputs as well as the
+// response, which is what they are scope-checked against at load and what they
+// see when the same request is run directly. Handing them the response alone
+// made an output reading an input read nothing here and something there.
+func pollValue(
+	target *config.Request, inputs eval.Scope, body []byte, status int, cache *eval.Cache,
+) map[string]any {
 	resp := responseValue(body, status)
 
 	out := map[string]any{config.BuiltinResponse: resp, fieldStatus: status}
-	inner := eval.Scope{config.BuiltinResponse: resp}
-	for name, expr := range target.Output {
+	inner := cloneScope(inputs)
+	delete(inner, config.BuiltinCredential)
+	inner[config.BuiltinResponse] = resp
+	for _, name := range sortedKeys(target.Output) {
+		expr := target.Output[name]
 		v, err := cache.Eval(string(expr), inner)
 		if err != nil {
 			continue

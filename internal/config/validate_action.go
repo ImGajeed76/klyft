@@ -9,7 +9,8 @@ import (
 )
 
 // Validation of buttons, which a view has in two shapes: a widget and a table
-// column. Both name one destination and are checked the same way.
+// column. Both name one destination; a column shares only the scope-free half,
+// because its expressions read a row klyft has not fetched.
 
 // notAButton reports wiring that is checked and then never drawn.
 func notAButton(file, where string) Diagnostic {

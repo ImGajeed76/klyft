@@ -292,18 +292,18 @@ func TestConstantTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
-	if !tmpl.IsConstant() {
+	if !tmpl.isConstant() {
 		t.Error("a template with no expressions is constant")
 	}
-	if got := tmpl.ConstantText(); got != "Service name" {
-		t.Errorf("ConstantText: got %q", got)
+	if got := tmpl.constantText(); got != "Service name" {
+		t.Errorf("constantText: got %q", got)
 	}
 
 	withExpr, err := Compile("Hello {{ name }}")
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
-	if withExpr.IsConstant() {
+	if withExpr.isConstant() {
 		t.Error("a template containing an expression is not constant")
 	}
 }

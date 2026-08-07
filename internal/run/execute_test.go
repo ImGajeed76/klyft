@@ -921,8 +921,8 @@ path = "/touch/{{ project }}/{{ storage }}"
 
 // A query-attached credential is part of the URL, and the URL goes into the
 // error when a request cannot be made. That message is logged and handed to the
-// browser, which keeps it in localStorage, so a transport failure, the normal
-// state of a homelab upstream after a rollback, writes the token to disk.
+// browser, which keeps it in localStorage, so a transport failure, which is
+// ordinary while an upstream restarts, writes the token to disk.
 func TestATransportErrorDoesNotCarryAQueryCredential(t *testing.T) {
 	const secret = "s3cret-token-value"
 

@@ -1256,9 +1256,6 @@ func TestARefreshShorterThanKlyftDrawsIsRefused(t *testing.T) {
 	wantNoErrors(t, loadAndValidate(t, view("30s")))
 }
 
-// A tone reading nothing answers the same on every render, so a word klyft
-// cannot draw is a mistake rather than a value some row might supply. One built
-// from data is left alone, because what it comes out as is not knowable here.
 func TestAConstantToneMustBeOneKlyftDraws(t *testing.T) {
 	view := func(tone string) map[string]string {
 		return map[string]string{
@@ -1286,8 +1283,8 @@ tone = ` + tone + `
 	// land on the wrong branch. Only a tone written out in the file is judged.
 	wantNoErrors(t, loadAndValidate(t, view(`"{{ now().Second() > 30 ? 'good' : 'nonsense' }}"`)))
 
-	// A column's tone reads the row, so only running it could say what it
-	// becomes. It must survive even when one branch is a word klyft cannot draw.
+	// A branch that is a word klyft cannot draw must still survive, because a
+	// column's tone is only knowable per row.
 	wantNoErrors(t, loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,
 		"views/v.toml": `

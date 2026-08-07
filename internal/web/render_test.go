@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/config"
 )
 
 // samplePage is a realistic view: two stats and a table with a badge column and
@@ -57,7 +59,7 @@ func deploymentRow(name, version, project, status string) RowView {
 		{Kind: "text", Text: name},
 		{Kind: "text", Text: version, Mono: true},
 		{Kind: "text", Text: project, Mono: true},
-		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(ToneGood)},
+		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(config.ToneGood)},
 		{
 			Kind: "button", Text: "Roll back", RowName: name,
 			ActionView: ActionView{
@@ -164,7 +166,7 @@ func TestActiveNavIsNotColourOnly(t *testing.T) {
 }
 
 // TestRowButtonNamesItsRow is the incident case: a button that does not say
-// which deployment it acts on is how the wrong one gets restarted.
+// which deployment it acts on is how the wrong one gets rolled back.
 func TestRowButtonNamesItsRow(t *testing.T) {
 	html := renderSample(t, samplePage())
 
@@ -268,26 +270,37 @@ func TestValuesAreEscaped(t *testing.T) {
 	}
 }
 
-// The config names the tone, because which of an API's words counts as healthy
-// is something klyft cannot know. Anything else, including a status word that
-// used to be recognised, draws neutral.
 func TestBadgeClassFor(t *testing.T) {
 	tests := []struct {
 		in   string
 		want string
 	}{
-		{ToneGood, BadgeGood},
-		{ToneWarn, BadgeWarn},
-		{ToneBad, BadgeBad},
+		{config.ToneGood, BadgeGood},
+		{config.ToneWarn, BadgeWarn},
+		{config.ToneBad, BadgeBad},
+		{config.ToneNeutral, BadgeIdle},
 		{"", BadgeIdle},
 		{"running", BadgeIdle},
 		{"Good", BadgeIdle},
-		{"frobnicating", BadgeIdle},
 	}
 
 	for _, tt := range tests {
 		if got := BadgeClassFor(tt.in); got != tt.want {
 			t.Errorf("BadgeClassFor(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
+
+// The loader accepts every tone in config.Tones, so one this layer does not
+// name would pass verify and then draw grey with nothing to say why. Ranging
+// the list rather than a copy of it is what makes that impossible.
+func TestEveryToneConfigAcceptsIsDrawn(t *testing.T) {
+	for _, tone := range config.Tones {
+		if !config.IsTone(tone) {
+			t.Errorf("config.Tones has %q, which config.IsTone rejects", tone)
+		}
+		if got := BadgeClassFor(tone); got == BadgeIdle && tone != config.ToneNeutral {
+			t.Errorf("tone %q draws neutral, so this layer does not know it", tone)
 		}
 	}
 }

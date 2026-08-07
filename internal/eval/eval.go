@@ -48,8 +48,8 @@ func (t *Template) EvalString(scope Scope) (string, error) {
 }
 
 // EvalURL renders the template as a URL, escaping expression results so a value
-// cannot leave the slot the author wrote it into: /projects/{{ project }}/log with
-// node "../../../access/users" must not address /access/users.
+// cannot leave the slot the author wrote it into: /projects/{{ project }}/log
+// with project "../../../access/users" must not address /access/users.
 //
 // A path segment and a query value have different reserved characters, hence the
 // split at the author's ?. A single expression is left alone: that is the author

@@ -25,9 +25,9 @@ func TestShippedExamplesLoad(t *testing.T) {
 			if diags.HasErrors() {
 				t.Fatalf("example config has errors:\n%s", diags.Error())
 			}
-			// Warnings are not checked: the example sets a shadcn preset, and
-			// every preset names a web font and a chart palette that klyft has
-			// no use for, so it always reports what it ignored.
+			if _, warns := diags.Counts(); warns > 0 {
+				t.Errorf("example config has warnings:\n%s", diags.Error())
+			}
 
 			if len(cfg.Request) == 0 {
 				t.Error("expected the example to define requests")

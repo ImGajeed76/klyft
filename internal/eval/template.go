@@ -53,8 +53,10 @@ type Template struct {
 // Source returns the template as written in config.
 func (t *Template) Source() string { return t.src }
 
-// IsConstant reports whether the template contains no expressions at all.
-func (t *Template) IsConstant() bool {
+// isConstant reports whether the template contains no expressions at all.
+// Unexported: LiteralString is the one way to ask whether a value is written
+// out in the file, and it also covers a single string literal, which this misses.
+func (t *Template) isConstant() bool {
 	for _, p := range t.parts {
 		if p.program != nil {
 			return false
@@ -63,8 +65,8 @@ func (t *Template) IsConstant() bool {
 	return true
 }
 
-// ConstantText returns the literal text of a constant template.
-func (t *Template) ConstantText() string {
+// constantText returns the literal text of a constant template.
+func (t *Template) constantText() string {
 	var b strings.Builder
 	for _, p := range t.parts {
 		b.WriteString(p.literal)
@@ -80,8 +82,8 @@ func (t *Template) ConstantText() string {
 // answers differently every time it is called, so a check built on Deps alone
 // would decide from the clock.
 func (t *Template) LiteralString() (string, bool) {
-	if t.IsConstant() {
-		return t.ConstantText(), true
+	if t.isConstant() {
+		return t.constantText(), true
 	}
 	if len(t.parts) == 1 && t.parts[0].program != nil && t.parts[0].program.isLiteral {
 		return t.parts[0].program.literal, true

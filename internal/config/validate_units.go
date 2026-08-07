@@ -287,8 +287,8 @@ func (v *validator) checkTone(file, where string, e Expr) {
 		Severity: SeverityError,
 		File:     file,
 		Summary:  fmt.Sprintf("%s tone is always %q, which klyft does not draw", where, got),
-		Detail:   "Tones are " + strings.Join(Tones(), ", ") + ".",
-		Hint:     hintNearest(got, Tones()),
+		Detail:   "Tones are " + strings.Join(Tones, ", ") + ".",
+		Hint:     hintNearest(got, Tones),
 	})
 }
 

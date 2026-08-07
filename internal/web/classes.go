@@ -6,14 +6,6 @@ import (
 	"github.com/ImGajeed76/klyft/internal/config"
 )
 
-// The tones a config may ask a badge for, re-exported from config so the
-// rendering layer and the loader cannot drift apart on what a tone is.
-const (
-	ToneGood = config.ToneGood
-	ToneWarn = config.ToneWarn
-	ToneBad  = config.ToneBad
-)
-
 // Badge classes, matching the component layer in app.src.css.
 const (
 	BadgeGood = "k-badge-good"
@@ -55,17 +47,19 @@ func (w WidgetView) SpanClass() template.HTMLAttr {
 
 // BadgeClassFor maps a tone onto a visual weight.
 //
-// The config decides which of its API's words is good, because klyft does not
-// know the API. A tone it does not recognise, including the empty one, draws
-// neutral: a badge that says nothing is better than one coloured by a guess.
+// Every tone config accepts is named here, so one it does not draw fails a test
+// rather than rendering grey. An unrecognised tone, including the empty one,
+// draws neutral: a badge saying nothing beats one coloured by a guess.
 func BadgeClassFor(tone string) string {
 	switch tone {
-	case ToneGood:
+	case config.ToneGood:
 		return BadgeGood
-	case ToneWarn:
+	case config.ToneWarn:
 		return BadgeWarn
-	case ToneBad:
+	case config.ToneBad:
 		return BadgeBad
+	case config.ToneNeutral:
+		return BadgeIdle
 	default:
 		return BadgeIdle
 	}

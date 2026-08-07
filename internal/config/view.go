@@ -140,14 +140,11 @@ type Widget struct {
 	// Value is what a stat, text, or badge displays.
 	Value Expr `toml:"value"`
 
-	// Tone colours a badge: "good", "warn", "bad", or "" for neutral.
+	// Tone colours a badge. See Tones for the words it may produce.
 	//
 	// An expression, because which of an API's words is good is something only
-	// the config knows. klyft used to hold a list of words it considered
-	// healthy, which was one upstream's vocabulary compiled into the binary: it
-	// coloured "running" green and left "live" grey.
-	//
-	// Unset is neutral rather than a guess, the same rule Mono follows.
+	// the config knows. Unset is neutral rather than a guess, the same rule Mono
+	// follows.
 	Tone Expr `toml:"tone"`
 
 	// Source is the list a table iterates.
@@ -170,8 +167,8 @@ type Widget struct {
 //
 // klyft owns exactly these, because they are the only status colours in the
 // design system. Which of an API's words maps to which is the config's
-// business, so `neutral` is spelled out rather than only reachable by omitting
-// the field: a config saying "this one has no colour" should be able to say so.
+// business, so `neutral` is a word rather than only the absence of one: a
+// config saying "this has no colour" should be able to say so.
 const (
 	ToneGood    = "good"
 	ToneWarn    = "warn"
@@ -179,19 +176,13 @@ const (
 	ToneNeutral = "neutral"
 )
 
-// Tones lists them in the order a diagnostic should offer them.
-func Tones() []string { return []string{ToneGood, ToneWarn, ToneBad, ToneNeutral} }
+// Tones lists every tone, for validation, diagnostics, and the renderer's own
+// test. One list, so a tone the loader accepts cannot be one nothing draws.
+var Tones = []string{ToneGood, ToneWarn, ToneBad, ToneNeutral}
 
-// IsTone reports whether a rendered tone is one klyft draws. The empty string
-// counts: an expression that came out empty means no colour.
-func IsTone(s string) bool {
-	switch s {
-	case ToneGood, ToneWarn, ToneBad, ToneNeutral, "":
-		return true
-	default:
-		return false
-	}
-}
+// IsTone reports whether a tone is one klyft draws. The empty string counts:
+// an expression that came out empty means no colour.
+func IsTone(s string) bool { return s == "" || slices.Contains(Tones, s) }
 
 // MinRefresh is the shortest refresh klyft will draw a view at.
 //

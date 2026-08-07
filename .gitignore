@@ -27,3 +27,6 @@
 .vscode/
 *.swp
 .DS_Store
+
+# Installed by `make lint-docs`, which is not part of the gate.
+tools/docslint/node_modules/

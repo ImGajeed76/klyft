@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint prose static test race test-root build clean tools css css-watch
+.PHONY: check check-fast fmt lint prose static test race test-root lint-docs build clean tools css css-watch
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
@@ -95,16 +95,31 @@ test:
 race:
 	go test -race ./...
 
-# An em or en dash is banned everywhere in this repo, in prose and in code
+# An em or en dash is banned everywhere klyft writes, in prose and in code
 # comments alike, and they are the banned characters with no legitimate use: a
 # double hyphen is a CLI flag, a CSS custom property and a mermaid arrow.
-# AGENTS.md is exempt because it has to name the character to forbid it.
+#
+# Two exemptions. AGENTS.md has to name the character to forbid it, and
+# tools/docslint carries somebody else's source verbatim plus its installed
+# packages, so its punctuation is not ours to fix.
 prose:
 	@! grep -rnP --binary-files=without-match \
 	    --exclude-dir=.git --exclude-dir=bin --exclude-dir=tmp \
-	    --exclude=AGENTS.md \
+	    --exclude=AGENTS.md --exclude-dir=docslint \
 	    '[\x{2013}\x{2014}]' . \
 	  || { echo "an em or en dash is banned; see AGENTS.md"; exit 1; }
+
+# klyft's docs are docomd, and the only way to know a doco parses into the shape
+# its author meant is to parse it the way docolin does. tools/docslint carries a
+# snapshot of docolin's own parser for exactly that; see its SOURCE.md.
+#
+# Deliberately not part of `check`, for the same reason as test-root below: it
+# needs bun and an install, and the gate has to stay runnable with nothing but
+# Go. A check that silently skips when its tool is missing would be worse than
+# no check, because it reports green having looked at nothing.
+.PHONY: lint-docs
+lint-docs:
+	cd tools/docslint && bun install --frozen-lockfile && bun run check.ts
 
 # `klyft install` creates a system account and writes into /etc and
 # /usr/local/bin, so it cannot run on the machine you are working on. A

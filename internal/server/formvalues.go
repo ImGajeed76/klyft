@@ -1,6 +1,9 @@
 package server
 
-import "sort"
+import (
+	"maps"
+	"slices"
+)
 
 // formValues is everything the browser posted, keyed by name.
 //
@@ -38,10 +41,5 @@ func (v formValues) Set(name string, vals ...string) { v[name] = vals }
 // Names returns every name, sorted, so anything built from them is stable
 // between renders and a diff of two pages means something.
 func (v formValues) Names() []string {
-	out := make([]string, 0, len(v))
-	for name := range v {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(v))
 }

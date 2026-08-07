@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -118,7 +119,7 @@ nodes = "{{ response.data }}"
 	}
 
 	t.Run("reading below the request is fine", func(t *testing.T) {
-		files := maps(base, map[string]string{
+		files := filesWith(base, map[string]string{
 			"forms/f.toml": `
 [[request]]
 use = "list-nodes"
@@ -134,7 +135,7 @@ options = "{{ nodes }}"
 	})
 
 	t.Run("reading above the request is not", func(t *testing.T) {
-		files := maps(base, map[string]string{
+		files := filesWith(base, map[string]string{
 			"forms/f.toml": `
 [[element]]
 name = "node"
@@ -434,14 +435,12 @@ func TestCredentialChecks(t *testing.T) {
 }
 
 // maps merges file maps so a test can vary one file against a fixed base.
-func maps(base, extra map[string]string) map[string]string {
-	out := make(map[string]string, len(base)+len(extra))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range extra {
-		out[k] = v
-	}
+// filesWith is base plus extra, so a table can vary one file of a fixture.
+// Named around what it builds rather than how, since "maps" shadowed the
+// standard library package of that name for the whole package.
+func filesWith(base, extra map[string]string) map[string]string {
+	out := maps.Clone(base)
+	maps.Copy(out, extra)
 	return out
 }
 
@@ -753,14 +752,14 @@ func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
 	}
 
 	t.Run("widget", func(t *testing.T) {
-		wantError(t, loadAndValidate(t, maps(base, map[string]string{
+		wantError(t, loadAndValidate(t, filesWith(base, map[string]string{
 			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"stat\"\nlabel = \"L\"\n" +
 				"value = \"1\"\nrequest = \"r\"\n",
 		})), "is not a button")
 	})
 
 	t.Run("column", func(t *testing.T) {
-		wantError(t, loadAndValidate(t, maps(base, map[string]string{
+		wantError(t, loadAndValidate(t, filesWith(base, map[string]string{
 			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\n" +
 				"source = \"{{ [] }}\"\n\n[[widget.column]]\nlabel = \"Go\"\nrequest = \"r\"\n",
 		})), "is not a button")

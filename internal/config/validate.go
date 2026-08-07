@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -289,12 +291,7 @@ func sortedKlyftIDs(cfg *Config) []string   { return sortedMapKeys(cfg.Klyft) }
 func sortedViewIDs(cfg *Config) []string    { return sortedMapKeys(cfg.View) }
 
 func sortedMapKeys[T any](m map[string]T) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(m))
 }
 
 // checkTheme rejects a theme klyft cannot render.

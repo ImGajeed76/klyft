@@ -1,8 +1,9 @@
 package config
 
 import (
+	"maps"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -17,12 +18,7 @@ func knownKeys(t reflect.Type) []string {
 	set := make(map[string]bool)
 	collectKeys(t, set, make(map[reflect.Type]bool))
 
-	out := make([]string, 0, len(set))
-	for k := range set {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 // collectKeys walks a type tree gathering toml tag names.

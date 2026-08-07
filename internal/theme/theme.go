@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -72,9 +71,7 @@ func Accents() []string {
 func Radii() []string { return sorted(presetRadii) }
 
 func sorted(in []string) []string {
-	out := slices.Clone(in)
-	sort.Strings(out)
-	return out
+	return slices.Sorted(slices.Values(in))
 }
 
 // Default is what klyft looks like when a config says nothing.

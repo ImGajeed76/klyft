@@ -9,7 +9,8 @@ package icons
 
 import (
 	"embed"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -77,12 +78,7 @@ func Has(name string) bool {
 func Names() []string {
 	all := shapes()
 
-	out := make([]string, 0, len(all))
-	for name := range all {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(all))
 }
 
 // Count reports how many icons are available.

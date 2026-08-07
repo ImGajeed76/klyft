@@ -38,10 +38,11 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		// seconds, which drop the remainder and round anything under one down to
 		// zero.
 		//
-		// Floored at a millisecond, the same floor a poll gets, because zero is
-		// not a fast refresh: htmx reads "every 0ms" as no trigger at all, so the
-		// page would sit still while the bar above it said it was refreshing.
-		page.RefreshEvery = strconv.FormatInt(max(d.Milliseconds(), 1), 10)
+		// Milliseconds, not whole seconds, which drop the remainder: htmx reads
+		// "every 0ms" as no trigger at all, so a fractional interval would leave
+		// the page still while the bar above it said it was refreshing. Load
+		// refuses anything shorter than a millisecond, so this cannot reach zero.
+		page.RefreshEvery = strconv.FormatInt(d.Milliseconds(), 10)
 		page.RefreshURL = "/views/" + id
 	}
 

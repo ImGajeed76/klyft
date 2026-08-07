@@ -233,12 +233,7 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 //
 // Sorted and incremental, because that is the order the value is resolved in:
 // a default may read a sibling declared before it and not one after.
-//
-// A form's answers to its own inputs are evaluated against the step's wiring,
-// where no credential is in scope, so the caller says whether one may be read.
-func (v *validator) checkInputDecls(
-	file string, in map[string]InputDecl, scope *Scope, builtins ...string,
-) {
+func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope *Scope) {
 	for _, name := range sortedMapKeys(in) {
 		decl := in[name]
 
@@ -251,7 +246,7 @@ func (v *validator) checkInputDecls(
 		}{{"default", decl.Default}, {"value", decl.Value}} {
 			where := fmt.Sprintf("input %q %s", name, part.what)
 			if t := v.exprOf(file, where, part.val); t != nil {
-				v.checkScope(file, where, t, scope, builtins...)
+				v.checkScope(file, where, t, scope)
 			}
 		}
 		scope.Declare(name, fromInput)

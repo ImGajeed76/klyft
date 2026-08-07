@@ -397,11 +397,8 @@ func TestEvalURLRefusesADotSegment(t *testing.T) {
 	}
 }
 
-// A `let` binds its name inside its own body and nowhere else. Subtracting the
-// name globally erased a read beside the binding, and a read in the initializer
-// the binding is built from, so `let credential = credential; credential.api`
-// reported no dependencies. Every scope check trusts this list, so that walked
-// straight through the refusals meant to stop it.
+// A binding covers its own body: a read beside it, or in the initializer it is
+// built from, is still a dependency.
 func TestDepsJudgeALetBindingWhereItApplies(t *testing.T) {
 	for src, want := range map[string]string{
 		"{{ credential.api }}":                                  "credential",

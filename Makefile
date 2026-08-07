@@ -95,16 +95,14 @@ test:
 race:
 	go test -race ./...
 
-# An em dash is banned everywhere in this repo, in prose and in code comments
-# alike, and it is the one banned character with no legitimate use: a double
-# hyphen is a CLI flag, a CSS custom property and a mermaid arrow. AGENTS.md is
-# exempt because it has to name the character to forbid it.
-#
-# A rule stated in a file and checked by nobody is a rule that decays.
+# An em or en dash is banned everywhere in this repo, in prose and in code
+# comments alike, and they are the banned characters with no legitimate use: a
+# double hyphen is a CLI flag, a CSS custom property and a mermaid arrow.
+# AGENTS.md is exempt because it has to name the character to forbid it.
 prose:
 	@! grep -rnP --binary-files=without-match \
 	    --exclude-dir=.git --exclude-dir=bin --exclude-dir=tmp \
-	    --exclude=AGENTS.md --exclude=CLAUDE.md \
+	    --exclude=AGENTS.md \
 	    '[\x{2013}\x{2014}]' . \
 	  || { echo "an em or en dash is banned; see AGENTS.md"; exit 1; }
 

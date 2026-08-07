@@ -1,6 +1,9 @@
 package config
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // WidgetType names a kind of view widget.
 type WidgetType string
@@ -149,6 +152,15 @@ type Widget struct {
 	// so an empty state is authored rather than blank.
 	Empty Value `toml:"empty"`
 }
+
+// MinRefresh is the shortest refresh klyft will draw a view at.
+//
+// A view's refresh re-runs its whole request chain against the upstream, from
+// every open tab, so a wait finer than this is not a fast page, it is a load
+// nobody asked for. Refused at load rather than quietly raised, because a view
+// polling at a rate the config did not ask for is the kind of surprise that is
+// only ever found by looking at the upstream.
+const MinRefresh = time.Millisecond
 
 // Columns is how many columns a view is divided into.
 //

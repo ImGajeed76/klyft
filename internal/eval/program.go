@@ -53,12 +53,10 @@ func compileProgram(src string) (*program, error) {
 // dependency: reporting one would have verify reject a file for reading a name
 // the expression provides itself.
 //
-// Judged per occurrence rather than per name, which is the whole difficulty. A
-// binding covers its own body and nothing else, so `let x = x` reads the outer
-// x, and a read beside the binding rather than inside it is untouched by it.
-// Subtracting the name globally erased both, and every scope check trusts this
-// list, so `let credential = credential; credential.api` reported no
-// dependencies at all and walked through the checks that exist to refuse it.
+// Judged per occurrence rather than per name. A binding covers its own body and
+// nothing else, so `let x = x` reads the outer x, and a read beside the binding
+// rather than inside it is untouched by it. Every scope check trusts this list,
+// so a name this misses is a name nothing refuses.
 func identifiers(node ast.Node) []string {
 	all := collectIdents(&node)
 

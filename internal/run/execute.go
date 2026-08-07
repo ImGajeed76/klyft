@@ -249,18 +249,7 @@ func (e *Executor) lookupRequest(id string) *config.Request {
 	return e.lookup(id)
 }
 
-// settle resolves a request's inputs and answers `disabled` from them, before
-// anything touches the wire.
-//
-// That order because `disabled` is scope-checked at load against the request's
-// own declarations, so it cannot be read any earlier; and because a request the
-// config turned off must not be able to fail on a path, a body or an input it
-// was never going to use.
-//
-// Returns a result when nothing more should happen, which is ordinary rather
-// than a failure: a value nobody has chosen yet, or a request turned off.
-// alwaysDisabled reports whether a condition is off whatever anything holds,
-// which is the only thing worth asking once the inputs have failed to resolve.
+// alwaysDisabled reports whether a condition is off whatever anything holds.
 func (e *Executor) alwaysDisabled(disabled config.Expr) bool {
 	if disabled.IsZero() {
 		return false
@@ -273,6 +262,16 @@ func (e *Executor) alwaysDisabled(disabled config.Expr) bool {
 	return err == nil && off
 }
 
+// settle resolves a request's inputs and answers `disabled` from them, before
+// anything touches the wire.
+//
+// That order because `disabled` is scope-checked at load against the request's
+// own declarations, so it cannot be read any earlier; and because a request the
+// config turned off must not be able to fail on a path, a body or an input it
+// was never going to use.
+//
+// Returns a result when nothing more should happen, which is ordinary rather
+// than a failure: a value nobody has chosen yet, or a request turned off.
 func (e *Executor) settle(
 	r *config.Request, scope eval.Scope, start time.Time, res *Result,
 	inputs func() (eval.Scope, error),

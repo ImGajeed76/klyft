@@ -1242,3 +1242,21 @@ value = "{{ credential.api }}"
 	wantNoErrors(t, loadAndValidate(t, files(
 		"[send]\npath = \"/x\"\n\n[send.header]\nX-Token = \"{{ credential.api }}\"\n")))
 }
+
+// A refresh re-runs a view's whole request chain from every open tab, so one
+// finer than klyft draws is a load on the upstream nobody asked for. Refused
+// rather than raised quietly: a view polling at a rate the config did not ask
+// for is only ever found by looking at the upstream.
+func TestARefreshShorterThanKlyftDrawsIsRefused(t *testing.T) {
+	view := func(every string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"views/v.toml": "title = \"V\"\nrefresh = \"" + every + "\"\n\n" +
+				"[[widget]]\ntype = \"stat\"\nlabel = \"One\"\nvalue = \"1\"\n",
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view("500us")), "shorter than klyft will draw")
+	wantNoErrors(t, loadAndValidate(t, view("1ms")))
+	wantNoErrors(t, loadAndValidate(t, view("30s")))
+}

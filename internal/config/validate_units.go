@@ -118,6 +118,16 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 
 // checkView validates a view: requests and widgets interleaved.
 func (v *validator) checkView(view *View) {
+	if d := view.Refresh.Duration(); d > 0 && d < MinRefresh {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     view.File,
+			Summary:  fmt.Sprintf("refresh is %s, shorter than klyft will draw", view.Refresh),
+			Detail: fmt.Sprintf("A refresh re-runs this view's whole request chain, from every\n"+
+				"open tab. The shortest klyft honours is %s.", MinRefresh),
+		})
+	}
+
 	scope := NewScope()
 	for _, ref := range view.Blocks {
 		switch ref.Kind {

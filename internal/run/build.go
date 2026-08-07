@@ -107,7 +107,22 @@ func (b *Builder) build(
 	if err != nil {
 		return nil, err
 	}
+	return b.buildWith(r, local)
+}
 
+// Inputs resolves a request's declared inputs without touching the wire.
+//
+// Separate because `disabled` is answered from them, and a request the config
+// turned off must not be able to fail on a path or a body it was never going to
+// send. See Executor.execute.
+func (b *Builder) Inputs(
+	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
+) (eval.Scope, error) {
+	return b.resolveInputs(r, wiring, scope, supplied)
+}
+
+// buildWith renders the wire from inputs that are already resolved.
+func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error) {
 	rawPath, err := b.cache.EvalURL(string(r.Send.Path), local)
 	if err != nil {
 		return nil, fmt.Errorf("path: %w", err)

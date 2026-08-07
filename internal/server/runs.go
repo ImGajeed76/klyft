@@ -445,7 +445,6 @@ func scopeFromQuery(q url.Values) eval.Scope {
 	return scope
 }
 
-// encodeInputs renders a call site's wiring into query parameters.
 // withInputs appends a button's wiring to where it points.
 //
 // A POST carries it as the query string the action reads; a link to a klyft
@@ -459,6 +458,7 @@ func withInputs(target string, inputs map[string]config.Expr, scope eval.Scope, 
 	return target + "?" + q
 }
 
+// encodeInputs renders a call site's wiring into query parameters.
 func encodeInputs(inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
 	q := make(url.Values, len(inputs))
 	for name, expr := range inputs {

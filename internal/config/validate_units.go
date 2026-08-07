@@ -83,15 +83,15 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 // checkPathResolves refuses a relative path with nothing to resolve against.
 //
 // Otherwise the request builds fine and fails on the first click, which is the
-// shape of error klyft exists to catch earlier. Only a path that is certainly
-// relative: one starting with an expression, or carrying a scheme anywhere,
-// might render its own host.
+// shape of error klyft exists to catch earlier. A path starting with an
+// expression, or carrying a scheme anywhere, is left alone: it might render its
+// own host.
 func (v *validator) checkPathResolves(r *Request) {
 	path := strings.TrimSpace(string(r.Send.Path))
 	if v.cfg.Global.API.BaseURL != "" || path == "" {
 		return
 	}
-	if strings.HasPrefix(path, exprOpen) || strings.Contains(path, "://") {
+	if pathMayBeAbsolute(path) {
 		return
 	}
 
@@ -102,6 +102,21 @@ func (v *validator) checkPathResolves(r *Request) {
 		Detail:   "A relative path has nothing to resolve against, so this request\ncannot be sent.",
 		Hint:     "Set base_url in " + GlobalFile + ", or write the full URL into the path.",
 	})
+}
+
+// pathMayBeAbsolute reports whether a path could resolve on its own.
+//
+// A "://" further along is somebody else's URL being carried as a parameter, so
+// only one in the scheme position counts. Separate from authorityIsDynamic
+// below, which asks the different question of whether an expression lands in
+// the host.
+func pathMayBeAbsolute(path string) bool {
+	path = strings.TrimSpace(path)
+	if strings.HasPrefix(path, exprOpen) {
+		return true
+	}
+	scheme := strings.Index(path, "://")
+	return scheme >= 0 && !strings.ContainsAny(path[:scheme], "/?#")
 }
 
 // checkPathAuthority looks at whether an expression decides which host is
@@ -227,8 +242,6 @@ func (v *validator) checkInputDecls(
 		if decl.Env != "" && !decl.Value.IsZero() {
 			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
 		}
-		// Checked before the name is declared: resolution reads the siblings
-		// settled so far, and this one is not among them yet.
 		for _, part := range []struct {
 			what string
 			val  Value
@@ -246,6 +259,17 @@ func (v *validator) checkInputDecls(
 func (v *validator) checkForm(f *Form) {
 	file := f.File
 	scope := NewScope()
+
+	// Everything the step has to wire, declared before any of the form's own
+	// answers are checked. That is the order stepScope resolves them in: all the
+	// wiring first, then the form's answers over the top. So a default may read a
+	// wired sibling whatever order the two sort in, and only a sibling the form
+	// answers itself has to come first.
+	for _, name := range sortedMapKeys(f.Input) {
+		if decl := f.Input[name]; decl.Default.IsZero() && decl.Value.IsZero() && decl.Env == "" {
+			scope.Declare(name, fromInput)
+		}
+	}
 	v.checkInputDecls(file, f.Input, scope)
 
 	elementNames := make(map[string]bool)
@@ -311,15 +335,12 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 
 // checkStepWiresEverything makes a form's inputs a parameter list.
 //
-// Every declared input must be wired by the step, required or not. klyft used
-// to pass a form the whole accumulated scope, so an unwired input arrived
-// anyway if an earlier step happened to collect that name. That made a form
-// depend on names it never declared: it worked until someone reused the form
-// from another klyft or renamed a field two steps back, and then it broke
-// somewhere else with nothing pointing at the cause.
+// Every declared input must be wired by the step, required or not.
 //
-// An input nobody wires is now simply absent, so this says so at load rather
-// than letting the form render with an empty value.
+// Passing a form the accumulated scope instead would make it depend on names it
+// never declared: it works until someone reuses the form from another klyft or
+// renames a field two steps back, and then it breaks somewhere else with
+// nothing pointing at the cause.
 func (v *validator) checkStepWiresEverything(file, where string, form *Form, s *Step) {
 	for _, name := range sortedMapKeys(form.Input) {
 		if _, wired := s.Input[name]; wired {

@@ -109,6 +109,10 @@ func elementValue(t config.ElementType, all []string, single string) any {
 
 // runFormRequest executes one request block inside a form, merging its outputs
 // into the scope the blocks below will see.
+//
+// ctx must be the visitor's: a form redraws on every keystroke, so a call on a
+// background context outlives the render that wanted it and runs to its full
+// send timeout with nobody waiting.
 func (s *Server) runFormRequest(
 	ctx context.Context, exec *run.Executor, call *config.UseRef, local eval.Scope,
 ) {

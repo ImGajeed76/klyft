@@ -4,7 +4,6 @@
 # the stamp files below make the next `make` reinstall.
 GOLANGCI_VERSION := v2.12.2
 TAILWIND_VERSION := v4.3.3
-# The image `make test-root` runs the install against.
 GO_IMAGE := 1.26
 
 BIN      := $(CURDIR)/bin
@@ -98,8 +97,7 @@ race:
 
 # `klyft install` creates a system account and writes into /etc and
 # /usr/local/bin, so it cannot run on the machine you are working on. A
-# container is disposable, so it can, and reading the code is not the same as
-# watching it work.
+# container is disposable, so it can.
 #
 # Deliberately not part of `check`: it needs podman and pulls an image, and the
 # gate has to stay fast enough to run constantly.

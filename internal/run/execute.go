@@ -36,7 +36,7 @@ const (
 	// maxBodyBytes caps how much of a response klyft will read, so a runaway
 	// upstream cannot exhaust memory.
 	maxBodyBytes = 32 << 20
-	// maxRedirects is Go's own default, which a custom CheckRedirect replaces.
+	// maxRedirects is Go's own default.
 	maxRedirects = 10
 )
 
@@ -192,17 +192,17 @@ func refusedRedirect(from, to *url.URL, why string) error {
 func (e *Executor) Do(
 	ctx context.Context, r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
 ) *Result {
-	return e.run(ctx, r, scope, func() (*Built, error) {
-		return e.builder.Build(r, wiring, scope)
-	})
+	return e.run(ctx, r, scope,
+		func() (eval.Scope, error) { return e.builder.Inputs(r, wiring, scope, nil) },
+		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
 }
 
 // DoSupplied runs a request whose inputs are already values rather than
 // expressions. See [Builder.BuildSupplied].
 func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eval.Scope) *Result {
-	return e.run(ctx, r, inputs, func() (*Built, error) {
-		return e.builder.BuildSupplied(r, inputs)
-	})
+	return e.run(ctx, r, inputs,
+		func() (eval.Scope, error) { return e.builder.Inputs(r, nil, inputs, inputs) },
+		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
 }
 
 // run reports what one request did, with every credential value scrubbed out.
@@ -213,9 +213,10 @@ func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eva
 // underneath it. Scrubbing the values is the only thing that catches both, and
 // it covers an upstream that echoes a key back in its error body too.
 func (e *Executor) run(
-	ctx context.Context, r *config.Request, scope eval.Scope, build func() (*Built, error),
+	ctx context.Context, r *config.Request, scope eval.Scope,
+	inputs func() (eval.Scope, error), build func(eval.Scope) (*Built, error),
 ) *Result {
-	res := e.execute(ctx, r, scope, build)
+	res := e.execute(ctx, r, scope, inputs, build)
 	res.Message = e.redact(res.Message)
 	return res
 }
@@ -253,12 +254,18 @@ func secretValues(credentials map[string]string) []string {
 }
 
 func (e *Executor) execute(
-	ctx context.Context, r *config.Request, scope eval.Scope, build func() (*Built, error),
+	ctx context.Context, r *config.Request, scope eval.Scope,
+	inputs func() (eval.Scope, error), build func(eval.Scope) (*Built, error),
 ) *Result {
 	start := e.now()
 	res := &Result{Outputs: map[string]any{}}
 
-	built, err := build()
+	// Inputs first, then `disabled`, then the wire. In that order because
+	// `disabled` is scope-checked at load against the request's own declarations,
+	// so it cannot be read before those resolve; and because a request the config
+	// turned off must not be able to fail on a path or a body it was never going
+	// to send.
+	resolved, err := inputs()
 	if err != nil {
 		// Not an error: the value simply is not chosen yet. Skipping is what
 		// keeps the chain running end to end and the page rendering.
@@ -276,17 +283,13 @@ func (e *Executor) execute(
 	// are all part of it, so they see those names rather than having to hope the
 	// caller spelled them the same way.
 	local := cloneScope(scope)
-	for name, v := range built.Inputs {
+	for name, v := range resolved {
 		if name == config.BuiltinCredential {
 			continue
 		}
 		local[name] = v
 	}
 
-	// Read after the inputs are resolved, not before. `disabled` is scope-checked
-	// at load against the request's own declarations, so reading it any earlier
-	// asked the caller's scope for names only the request has, and a condition
-	// written against a default or a fixed value was answered with nothing.
 	disabled, err := e.cache.EvalBool(string(r.Disabled), local)
 	if err != nil {
 		return e.fail(res, start, "evaluating disabled: %v", err)
@@ -296,6 +299,11 @@ func (e *Executor) execute(
 		res.Message = "disabled"
 		res.Elapsed = e.now().Sub(start)
 		return res
+	}
+
+	built, err := build(resolved)
+	if err != nil {
+		return e.fail(res, start, "%v", err)
 	}
 
 	// Described before the request is sent, so a run is labelled while it is
@@ -626,9 +634,9 @@ const upstreamFieldMessage = "message"
 // Upstream errors name the exact permission or constraint that failed, which is
 // usually all a reader needs, so klyft passes them through rather than
 // paraphrasing.
-// Scrubbed before it is shortened, and shortened whichever shape the body took.
-// Cutting first can land inside a credential the upstream echoed back, leaving
-// a prefix of it that no longer matches anything to scrub.
+//
+// Scrubbed before it is shortened: cutting first can land inside a credential
+// the upstream echoed back, leaving a prefix that no longer matches anything.
 func (e *Executor) upstreamMessage(body []byte, status int) string {
 	text := ""
 	var decoded map[string]any

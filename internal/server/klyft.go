@@ -571,13 +571,11 @@ func mergeScope(into, from eval.Scope) {
 }
 
 // stepNeedsRequests reports whether reading a step back from what the browser
-// posted would reach a different answer than drawing it, which is the only
-// reason to draw a step whose controls are already answered.
+// posted would reach a different answer than drawing it.
 //
-// It is a different answer when anything that path evaluates reads a name one
-// of the form's own request blocks produces: the [output] expressions, and each
-// element's `visible` and `default`. Miss one and the name is unset, so an
-// element counts as hidden and the answer the visitor gave is dropped.
+// It would when anything that path evaluates reads a name the form's own
+// request blocks produce: skipping the request leaves the name unset, so an
+// element counts as hidden and the visitor's answer is dropped.
 func (s *Server) stepNeedsRequests(form *config.Form) bool {
 	if form == nil || len(form.Request) == 0 {
 		return false

@@ -366,9 +366,6 @@ type WidgetView struct {
 }
 
 // ActionView is what a widget or a cell needs to be a button.
-//
-// One definition, because a button in a table and a button beside a stat are
-// the same thing drawn in two places.
 type ActionView struct {
 	Icon     string
 	Post     string

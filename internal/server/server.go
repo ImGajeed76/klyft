@@ -227,10 +227,8 @@ func setSecurityHeaders(w http.ResponseWriter, nonce string) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 
-	// klyft holds no state, so a half-finished flow travels in hidden inputs on
-	// every page of it, a secret the visitor typed included. Those pages carry
-	// whatever the upstream returned as well. Neither belongs in a disk cache
-	// outliving the visit.
+	// A half-finished flow travels in hidden inputs on every page, a secret the
+	// visitor typed included, so none of it belongs in a disk cache.
 	//
 	// The two routes worth caching, hashed assets and the favicon, set their own
 	// value over this.

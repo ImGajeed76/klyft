@@ -1100,3 +1100,34 @@ func TestARedirectLoopIsBounded(t *testing.T) {
 		t.Errorf("an ordinary redirect was refused: %v", err)
 	}
 }
+
+// A request the config turned off is skipped entirely, which has to hold even
+// when the wire it would have built cannot be rendered. `disabled` guarding a
+// body that reads a value nobody chose is the ordinary shape of this, and
+// reporting an error there fails a whole submit chain over a request that was
+// never going to run.
+func TestADisabledRequestIsSkippedEvenWhenItsWireWouldNotBuild(t *testing.T) {
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+disabled = "{{ !resize }}"
+
+[input]
+resize = { value = false }
+disk = {}
+
+[send]
+method = "PUT"
+path = "/x"
+
+[send.body]
+size = "{{ disk.size }}"
+`), nil, nil)
+
+	if res.Outcome != OutcomeSkipped {
+		t.Errorf("outcome: got %s, want %s (%q)", res.Outcome, OutcomeSkipped, res.Message)
+	}
+	if n := up.requests.Load(); n != 0 {
+		t.Errorf("a disabled request was sent, upstream saw %d", n)
+	}
+}

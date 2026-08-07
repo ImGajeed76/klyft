@@ -1093,3 +1093,30 @@ until = "{{ poll.gone }}"
 	})
 	wantError(t, ds, "which is not a read")
 }
+
+// A form's own answers are resolved against the step's wiring, which is all in
+// scope before any of them run. So a default may read a sibling the step wires
+// whatever order the two sort in, and refusing that would reject a config that
+// works. A sibling the form answers itself is different: those resolve in name
+// order, so only an earlier one is there.
+func TestAFormInputDefaultMayReadAWiredSibling(t *testing.T) {
+	form := func(decl string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"forms/f.toml": "[input]\na = { default = \"{{ z }}\" }\n" + decl + "\n\n" +
+				"[[element]]\nname = \"target\"\ntype = \"text\"\nlabel = \"T\"\nhelp = \"{{ a }}\"\n\n" +
+				"[output]\ntarget = \"{{ target }}\"\n",
+			"klyfts/k.toml": "title = \"K\"\n\n[[step]]\nform = \"f\"\n\n[step.input]\nz = \"{{ 'zed' }}\"\n",
+		}
+	}
+
+	// z is wired by the step, so it is in scope before a resolves.
+	wantNoErrors(t, loadAndValidate(t, form("z = {}")))
+
+	// z answers itself and sorts after a, so a cannot read it.
+	files := form("z = { default = \"zed\" }")
+	files["klyfts/k.toml"] = "title = \"K\"\n\n[[step]]\nform = \"f\"\n"
+	if !hasError(loadAndValidate(t, files), `reads "z"`) {
+		t.Error("a default reading a later self-answered sibling should be refused")
+	}
+}

@@ -62,7 +62,7 @@ mono = true
 label = "Status"
 type = "badge"
 value = "{{ row.status }}"
-tone = "{{ row.status == 'live' ? 'good' : row.status == 'failed' ? 'bad' : '' }}"
+tone = "{{ row.status == 'live' ? 'good' : row.status == 'failed' ? 'bad' : 'neutral' }}"
 ```
 
 ## Top-level fields
@@ -131,7 +131,9 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       tone = "{{ environment.status == 'live' ? 'good' : 'bad' }}"
       ```
 
-      The tones are `good`, `warn` and `bad`. Anything else, including an omitted `tone`, draws neutral.
+      The tones are `good`, `warn`, `bad` and `neutral`, and an omitted `tone` is neutral too.
+
+      A `tone` that reads nothing is checked at load, so `tone = "{{ 'goood' }}"` is refused rather than quietly drawing grey. One built from a row is left alone: what it comes out as is not knowable before the data arrives.
 
     - **`table`**
 
@@ -168,7 +170,7 @@ An empty page is also the one most in need of a way forward, and klyft supplies 
 | `label` | plain string | The column heading, or a button column's text. An expression in it is refused at load. |
 | `value` | expression | Evaluated per row, with `row` and `index` in scope. |
 | `type` | string | `badge` renders the cell as a status pill, `button` as a per-row button. Omitted, the cell is text. |
-| `tone` | expression | For a badge cell, `good`, `warn` or `bad`. Anything else is neutral. Reads the row. |
+| `tone` | expression | For a badge cell: `good`, `warn`, `bad` or `neutral`. Reads the row. |
 | `mono` | boolean | Set the column in tabular monospace. |
 | `visible` | expression | Show the column only when true. |
 | `disabled` | expression | For a button column, draw it inert. Reads the row. |
@@ -176,7 +178,7 @@ An empty page is also the one most in need of a way forward, and klyft supplies 
 A column also takes every [action field](#buttons), which is how a table gets a per-row button.
 
 !!! note "`tone` is declared, never guessed"
-    klyft used to hold a list of words it treated as healthy, so `running` came out green and `live` came out grey. That list was one API's vocabulary compiled into the binary, which is exactly what klyft is not for. Your config knows what your statuses mean; klyft only knows how to draw three of them.
+    klyft used to hold a list of words it treated as healthy, so `running` came out green and `live` came out grey. That list was one API's vocabulary compiled into the binary, which is exactly what klyft is not for. Your config knows what your statuses mean; klyft only knows how to draw four tones.
 
 !!! note "`mono` is declared, never guessed"
     klyft cannot tell an identifier from a word by looking at it, and a heuristic that sets one column monospace and the next proportional looks like a bug even when both are identifiers. Set it for ids, commit hashes and keys: things people compare character by character.

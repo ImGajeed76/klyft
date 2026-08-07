@@ -1255,3 +1255,48 @@ func TestARefreshShorterThanKlyftDrawsIsRefused(t *testing.T) {
 	wantNoErrors(t, loadAndValidate(t, view("1ms")))
 	wantNoErrors(t, loadAndValidate(t, view("30s")))
 }
+
+// A tone reading nothing answers the same on every render, so a word klyft
+// cannot draw is a mistake rather than a value some row might supply. One built
+// from data is left alone, because what it comes out as is not knowable here.
+func TestAConstantToneMustBeOneKlyftDraws(t *testing.T) {
+	view := func(tone string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "badge"
+label = "S"
+value = "{{ 'x' }}"
+tone = ` + tone + `
+`,
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view(`"{{ 'goood' }}"`)), `does not draw`)
+	wantError(t, loadAndValidate(t, view(`"chartreuse"`)), `does not draw`)
+
+	for _, ok := range []string{`"good"`, `"{{ 'warn' }}"`, `"bad"`, `"neutral"`, `"{{ '' }}"`} {
+		wantNoErrors(t, loadAndValidate(t, view(ok)))
+	}
+	// A column's tone reads the row, so only running it could say what it
+	// becomes. It must survive even when one branch is a word klyft cannot draw.
+	wantNoErrors(t, loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"views/v.toml": `
+title = "V"
+
+[[widget]]
+type = "table"
+source = "{{ [] }}"
+
+  [[widget.column]]
+  label = "S"
+  type = "badge"
+  value = "{{ status }}"
+  tone = "{{ status == 'live' ? 'good' : 'nonsense' }}"
+`,
+	}))
+}

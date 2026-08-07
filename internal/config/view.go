@@ -166,6 +166,33 @@ type Widget struct {
 	Empty Value `toml:"empty"`
 }
 
+// The tones a badge may ask for.
+//
+// klyft owns exactly these, because they are the only status colours in the
+// design system. Which of an API's words maps to which is the config's
+// business, so `neutral` is spelled out rather than only reachable by omitting
+// the field: a config saying "this one has no colour" should be able to say so.
+const (
+	ToneGood    = "good"
+	ToneWarn    = "warn"
+	ToneBad     = "bad"
+	ToneNeutral = "neutral"
+)
+
+// Tones lists them in the order a diagnostic should offer them.
+func Tones() []string { return []string{ToneGood, ToneWarn, ToneBad, ToneNeutral} }
+
+// IsTone reports whether a rendered tone is one klyft draws. The empty string
+// counts: an expression that came out empty means no colour.
+func IsTone(s string) bool {
+	switch s {
+	case ToneGood, ToneWarn, ToneBad, ToneNeutral, "":
+		return true
+	default:
+		return false
+	}
+}
+
 // MinRefresh is the shortest refresh klyft will draw a view at.
 //
 // A refresh re-runs the view's whole request chain against the upstream, from

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
 // fieldLabel names the field in a diagnostic. Not ElementLabel, which is an
@@ -190,6 +192,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
 	v.checkExprInScope(file, where+" tone", w.Tone, scope)
+	v.checkTone(file, where, w.Tone)
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
@@ -231,6 +234,7 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
 	v.exprOnly(file, where+" tone", c.Tone)
+	v.checkTone(file, where, c.Tone)
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading
@@ -260,6 +264,33 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 			v.exprOnly(file, fmt.Sprintf("%s input %q", where, name), c.Input[name])
 		}
 	}
+}
+
+// checkTone refuses a tone that can never draw a colour.
+//
+// Only one that reads nothing is judged: that one answers the same on every
+// row and every render, so a word klyft does not draw is a mistake rather than
+// a value some row might supply. A tone built from data is left alone, since
+// what it comes out as is not knowable here.
+func (v *validator) checkTone(file, where string, e Expr) {
+	if e.IsZero() {
+		return
+	}
+	t := v.expr(file, where+" tone", e)
+	if t == nil || len(t.Deps()) > 0 {
+		return
+	}
+	got, err := t.EvalString(eval.Scope{})
+	if err != nil || IsTone(got) {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  fmt.Sprintf("%s tone is always %q, which klyft does not draw", where, got),
+		Detail:   "Tones are " + strings.Join(Tones(), ", ") + ".",
+		Hint:     hintNearest(got, Tones()),
+	})
 }
 
 // checkWidgetSpan keeps a widget's width inside the grid.

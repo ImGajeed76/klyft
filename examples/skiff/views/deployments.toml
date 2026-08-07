@@ -52,7 +52,7 @@ empty = "Nothing deployed yet."
   label = "Status"
   type = "badge"
   value = "{{ status }}"
-  tone = "{{ status == 'live' ? 'good' : status == 'failed' ? 'bad' : status == 'building' ? 'warn' : '' }}"
+  tone = "{{ status == 'live' ? 'good' : status == 'failed' ? 'bad' : status == 'building' ? 'warn' : 'neutral' }}"
 
   [[widget.column]]
   label = "Deployed"

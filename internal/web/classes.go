@@ -6,13 +6,12 @@ import (
 	"github.com/ImGajeed76/klyft/internal/config"
 )
 
-// The tones a config may ask a badge for. klyft owns exactly these three plus
-// neutral, because they are the only status colours in the design system;
-// which of an API's words maps to which is the config's business.
+// The tones a config may ask a badge for, re-exported from config so the
+// rendering layer and the loader cannot drift apart on what a tone is.
 const (
-	ToneGood = "good"
-	ToneWarn = "warn"
-	ToneBad  = "bad"
+	ToneGood = config.ToneGood
+	ToneWarn = config.ToneWarn
+	ToneBad  = config.ToneBad
 )
 
 // Badge classes, matching the component layer in app.src.css.

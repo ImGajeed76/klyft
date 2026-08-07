@@ -49,7 +49,7 @@ value = "Bearer {{ credential.token }}" # (4)!
 1. The name it has in expressions, as `credential.token`.
 2. Ask the visitor on first use. The alternative is `env = "KLYFT_TOKEN"`, which reads it from the process environment and never asks.
 3. One of `header`, `cookie`, or `query`, with the matching field name beside it.
-4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects.
+4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
 ## Where the secret lives
 

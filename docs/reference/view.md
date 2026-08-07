@@ -176,7 +176,7 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 | --------- | ---------- | ------- |
 | `request` | request id | Fire this request. |
 | `klyft` | klyft id | Open this klyft. |
-| `input` | table | Wires the target's declared inputs. |
+| `input` | table | Wires the target's declared inputs. Sent as the query string, whether the button fires a request or opens a klyft. |
 | `confirm` | value | The question asked before it fires. |
 | `style` | string | How it looks. See below. |
 | `icon` | string | A Lucide name drawn before the label. |
@@ -195,7 +195,7 @@ node = "{{ row.node }}"
 vmid = "{{ row.vmid }}"
 ```
 
-1. Required. Without it the cell is text, whatever else the column declares, and the config still passes `klyft verify`.
+1. Required. Only a button acts, so a column or widget naming a `request` or a `klyft` without it is refused at load rather than quietly drawn as text.
 2. A button column's `label` is the button's text, not a heading, so the column's own header is left blank. `value` is not read.
 
 ### Styles

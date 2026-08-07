@@ -79,6 +79,8 @@ format = { value = "json" }
 
 Values arrive from the call site, which maps its own names onto these. Nothing is inherited from a surrounding scope; see [Wiring and scope](../concepts/wiring.md).
 
+`default` and `value` are expressions like any other, so they are compiled and scope-checked at load. They are resolved in name order, and each one sees the inputs settled before it and not itself, which is the order klyft checks them in.
+
 !!! warning "Precedence when more than one applies"
     A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
 
@@ -123,6 +125,8 @@ Defaults to a status of at least 200 and below 400, which is almost always right
 success = "{{ response.ok == true }}"
 ```
 
+It sees the request's inputs and the response, and no credential: klyft builds that scope without one, so naming it is a load error rather than an empty value at run time.
+
 ### `credential`
 
 Omit it and the default rule applies: credentials attach only to requests resolving against the base URL, so an absolute URL to another host receives none. `credential = []` sends none explicitly, and a list of names sends exactly those. See [Credentials](../concepts/credentials.md#a-credential-cannot-walk-to-another-host).
@@ -138,13 +142,18 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 
 | Field | Type | Default | Meaning |
 | ---------- | ---------- | ------- | ------- |
-| `use` | request id | required | The request to poll with. |
+| `use` | request id | required | The request to poll with. It has to be a read; see below. |
 | `input` | table | | Wires that request's inputs, with the outer response in scope. |
 | `interval` | duration | 2s | The wait between polls. Anything under a millisecond is raised to one, and `"0s"` reads as omitted, so it polls at the default. |
 | `timeout` | duration | 5m | How long klyft keeps waiting. |
 | `until` | expression | required | When polling stops. |
 | `success` | expression | | Whether the finished operation worked. |
 | `error` | expression | | The message shown when `success` is false. |
+
+!!! danger "The polled request must be a read"
+    Polling asks whether an operation has finished, over and over, so a request that changes something would do it on every attempt. There is no config for which that is right, so `use` naming anything but a `GET`, `HEAD` or `OPTIONS` is refused at load.
+
+    It also rides through the checks that keep writes out of a view and out of a form redrawn on every keystroke, which is why the rule lives on the poll block rather than on each of those.
 
 Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, which is what the example above relies on.
 
@@ -203,6 +212,10 @@ A top-level expression. When it evaluates true the request is skipped entirely a
 ```toml
 disabled = "{{ node == '' }}"
 ```
+
+It reads the request's own inputs, after they have resolved, so a condition may be written against a `default`, an `env` or a fixed `value` as well as against what the caller wired. It may not read a credential: nothing about which token is attached is in scope here, the same as in `success` and `[output]`.
+
+Being skipped is not a failure. The chain runs end to end and the blocks below simply render with nothing.
 
 ## Full field list
 

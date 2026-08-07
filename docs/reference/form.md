@@ -191,7 +191,16 @@ Common fields, whatever the type:
     klyft does not hide a select whose options resolved to nothing, and does not substitute a message. If that should not be shown, say so: `visible = "{{ len(guests) > 0 }}"`. A rule a reader cannot find in the file is a rule they cannot reason about.
 
 !!! note "What load refuses in a form"
-    Five mistakes are errors rather than surprises in the browser: two elements sharing a `name`, an element that collects a value with no `name` at all, a `select`, `multiselect` or `radio` with no `options`, setting one of `option_value` and `option_label` without the other, and a `validate` rule that sets nothing.
+    Each of these is an error rather than a surprise in the browser:
+
+    - an element with no `type`, or one klyft does not have
+    - an element that collects a value with no `name` at all
+    - two elements sharing a `name`
+    - a `select`, `multiselect` or `radio` with no `options`
+    - setting one of `option_value` and `option_label` without the other
+    - a `validate` rule that sets nothing
+    - constraints on any `validate` rule but the first
+    - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
 
 ## `validate`
 
@@ -220,8 +229,8 @@ check = "{{ hostname != existing_hostname }}"
 message = "{{ hostname }} is already taken on {{ node }}."
 ```
 
-!!! warning "Only the first rule's constraints become HTML attributes"
-    Later rules carry `check` and `message` only. An element cannot have two different `max` attributes, so put your bounds in the first rule and use `check` for everything a bound cannot express, such as two fields that have to agree.
+!!! warning "Only the first rule may carry constraints"
+    An element cannot have two different `max` attributes, so a constraint on a later rule is refused at load rather than quietly ignored. Put your bounds in the first rule and use `check` for everything a bound cannot express, such as two fields that have to agree.
 
 The HTML attributes are there so the browser can participate and the reader gets an answer without a round trip, not because they are the check: the server evaluates the rules too.
 

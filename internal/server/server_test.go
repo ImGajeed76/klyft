@@ -1819,3 +1819,27 @@ func TestAWiderBindAcceptsAnyHost(t *testing.T) {
 		t.Errorf("got %d, want the request served", w.Code)
 	}
 }
+
+// klyft asks for a credential and keeps it in a month-long cookie. Nothing in
+// the UI reached POST /forget, so a visitor on a shared machine had no way to
+// clear it.
+func TestTheSidebarOffersToForgetAStoredCredential(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	if body := get(t, s, "/views/dash", unlocked()).Body.String(); !strings.Contains(body, `action="/forget"`) {
+		t.Error("nothing offers to clear the stored credential")
+	}
+
+	// Nothing to forget when the instance never asked. A button that cannot do
+	// anything is klyft claiming something it cannot.
+	files := fixture()
+	files["klyft.toml"] = strings.Replace(files["klyft.toml"],
+		"input = true", "env = \"KLYFT_TEST_TOKEN\"", 1)
+	t.Setenv("KLYFT_TEST_TOKEN", "from-the-environment")
+
+	env := newServer(t, up, files)
+	if body := get(t, env, "/views/dash").Body.String(); strings.Contains(body, `action="/forget"`) {
+		t.Error("an env-credential instance offers to forget something it never asked for")
+	}
+}

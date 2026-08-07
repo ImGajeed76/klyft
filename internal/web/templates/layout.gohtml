@@ -126,6 +126,18 @@
         <span class="hidden flex-none dark:inline">{{icon "sun" 16}}</span>
         <span data-theme-label>Theme</span>
       </button>
+
+      {{/* Only when there is something of this visitor's to clear. An instance
+           reading its credentials from the environment never asked them for
+           anything, so a button here would promise what it cannot do. */}}
+      {{if .CanForget}}
+        <form method="post" action="/forget">
+          <button type="submit" class="k-nav-item w-full">
+            <span class="flex-none">{{icon "lock" 16}}</span>
+            <span>Forget</span>
+          </button>
+        </form>
+      {{end}}
     </div>
 
   </div>

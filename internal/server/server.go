@@ -308,6 +308,7 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 		Theme:     themeFromCookie(r),
 		ThemeCSS:  s.themeCSS(),
 		Sidebar:   s.sidebarFor(current),
+		CanForget: len(s.inputCredentials()) > 0 && s.hasCredentials(r),
 		RunsOpen:  cookieIsSet(r, runPanelCookie),
 	}
 }

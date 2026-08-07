@@ -65,6 +65,11 @@ type Page struct {
 	// RefreshURL is what to re-fetch on that tick.
 	RefreshURL string
 
+	// CanForget is whether this visitor has a credential to clear. False on an
+	// instance that reads its credentials from the environment, which has
+	// nothing of the visitor's to forget.
+	CanForget bool
+
 	// RunsOpen is whether the run panel is drawn open.
 	//
 	// Server-rendered from a cookie the page writes, because a panel that opens

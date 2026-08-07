@@ -104,6 +104,13 @@ func (d *Duration) UnmarshalTOML(data any) error {
 	if parsed < 0 {
 		return fmt.Errorf("duration %q must not be negative", s)
 	}
+	// A zero duration is indistinguishable from an absent one once decoded, so it
+	// would quietly take the default instead of the nothing it asks for. There is
+	// no field where zero means anything: a poll waits, a timeout bounds, and a
+	// refresh that is off is one nobody wrote.
+	if parsed == 0 {
+		return fmt.Errorf("duration %q is not a value; omit the key to take the default", s)
+	}
 	*d = Duration(parsed)
 	return nil
 }

@@ -129,3 +129,19 @@ func TestDurationOr(t *testing.T) {
 		t.Errorf("set duration: got %v, want 5s", got)
 	}
 }
+
+// Zero and absent decode to the same thing, so "0s" would silently take the
+// default rather than the nothing it asks for. There is no duration on a klyft
+// where zero means anything.
+func TestZeroDurationIsRefused(t *testing.T) {
+	var d Duration
+	if err := d.UnmarshalTOML("0s"); err == nil {
+		t.Error(`"0s" was accepted`)
+	}
+	if err := d.UnmarshalTOML("0"); err == nil {
+		t.Error(`"0" was accepted`)
+	}
+	if err := d.UnmarshalTOML("1ms"); err != nil {
+		t.Errorf("a real duration was refused: %v", err)
+	}
+}

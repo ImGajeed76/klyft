@@ -1006,3 +1006,31 @@ source = "{{ [] }}"
 		})
 	}
 }
+
+// Polling asks whether an operation has finished, over and over, so a request
+// that changes something would do it on every attempt. It also rides through
+// the checks that keep writes out of a view and out of a form redrawn on every
+// keystroke, because those look at the request a block names and not at what
+// its poll block calls.
+func TestAPollTargetMustBeARead(t *testing.T) {
+	ds := loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/destroy.toml": `
+[send]
+method = "DELETE"
+path = "/everything"
+
+[output]
+gone = "{{ response.data }}"
+`,
+		"requests/read.toml": `
+[send]
+path = "/items"
+
+[send.poll]
+use = "destroy"
+until = "{{ poll.gone }}"
+`,
+	})
+	wantError(t, ds, "which is not a read")
+}

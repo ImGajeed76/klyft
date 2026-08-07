@@ -1158,3 +1158,23 @@ func TestAPatternThatWillNotCompileIsRefused(t *testing.T) {
 			"[[element.validate]]\npattern = \"a(b\"\n",
 	}), "will not compile")
 }
+
+// Opening a klyft prefills its first step, so a button's input names are that
+// form's controls. A klyft declares no inputs of its own, so nothing was
+// checking them, and a name matching no control is carried along and never seen.
+func TestAKlyftButtonPrefillsAControlThatExists(t *testing.T) {
+	files := func(wire string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"forms/f.toml": "[[element]]\nname = \"hostname\"\ntype = \"text\"\nlabel = \"H\"\n\n" +
+				"[output]\nhostname = \"{{ hostname }}\"\n",
+			"klyfts/k.toml": "title = \"K\"\n\n[[step]]\nform = \"f\"\n",
+			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"button\"\nlabel = \"Open\"\nklyft = \"k\"\n\n" +
+				"[widget.input]\n" + wire + "\n",
+		}
+	}
+
+	wantNoErrors(t, loadAndValidate(t, files(`hostname = "{{ 'web-01' }}"`)))
+	wantError(t, loadAndValidate(t, files(`hostnmae = "{{ 'web-01' }}"`)),
+		"is not a control on the first step")
+}

@@ -708,6 +708,7 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	switch {
 	case c.Type == WidgetButton:
 		v.checkActionShape(file, where, c.Label, c.Action)
+		v.checkKlyftPrefill(file, where, c.Action, nil)
 	case c.IsSet():
 		v.diags.Add(notAButton(file, where))
 	}
@@ -745,8 +746,52 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 	if target, ok := v.cfg.Request[a.Request]; ok {
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
 	}
+	v.checkKlyftPrefill(file, where, a, scope)
 	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
 		v.checkScope(file, where+" confirm", t, scope, BuiltinRow, BuiltinIndex)
+	}
+}
+
+// checkKlyftPrefill checks what a button opening a klyft hands it.
+//
+// A klyft declares no inputs, so these are not wiring in the usual sense: they
+// arrive as the first step's answers, and the names have to be that form's
+// controls. Nothing prefills a name that matches none, so it is the shape klyft
+// refuses everywhere else, a config saying something that never happens.
+func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope) {
+	target, ok := v.cfg.Klyft[a.Klyft]
+	if !ok || len(target.Step) == 0 {
+		return
+	}
+	form, ok := v.cfg.Form[target.Step[0].Form]
+	if !ok {
+		return
+	}
+
+	controls := make(map[string]bool, len(form.Element))
+	for i := range form.Element {
+		if e := &form.Element[i]; e.Name != "" && e.Type.CollectsValue() {
+			controls[e.Name] = true
+		}
+	}
+
+	for _, name := range sortedMapKeys(a.Input) {
+		if !controls[name] {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary: fmt.Sprintf("%s prefills %q, which is not a control on the first step of %q",
+					where, name, a.Klyft),
+				Detail: fmt.Sprintf("Opening a klyft fills in its first step, so these are the\n"+
+					"element names in %s.", form.File),
+				Hint: hintNearest(name, sortedMapKeys(controls)),
+			})
+			continue
+		}
+		if scope != nil {
+			v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), a.Input[name], scope,
+				BuiltinRow, BuiltinIndex)
+		}
 	}
 }
 

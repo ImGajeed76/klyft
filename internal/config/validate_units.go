@@ -196,7 +196,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	// A column reads the current row rather than the view's scope, so row
 	// fields and the row builtins are what is available inside one.
 	for i := range w.Column {
-		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i])
+		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i], scope)
 	}
 	if len(w.Column) > 0 && w.Type != WidgetTable {
 		v.diags.Errorf(file, 0, "%s has columns but is not a table", where)
@@ -210,7 +210,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 // fields a row has without running the request that produced it. That is also
 // what keeps a request like reboot-guest usable from a form and a table row
 // alike. Syntax is still checked.
-func (v *validator) checkColumn(file, where string, c *Column) {
+func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 	if c.Type != "" && !c.Type.IsValid() {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
@@ -221,8 +221,13 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	}
 
 	v.exprOnly(file, where+" value", c.Value)
-	v.exprOnly(file, where+" visible", c.Visible)
 	v.exprOnly(file, where+" disabled", c.Disabled)
+
+	// visible is the one column expression klyft can check, because it is
+	// answered once for the whole table before any row exists. A column reading
+	// a row here evaluates to an error, and an error leaves it hidden, so the
+	// column would silently vanish from a config that verified clean.
+	v.checkExprInScope(file, where+" visible", c.Visible, scope)
 	v.checkPlainText(file, where, map[string]string{fieldLabel: c.Label})
 
 	switch {

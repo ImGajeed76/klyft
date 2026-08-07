@@ -64,9 +64,9 @@ Declares what the request needs. Each entry is a table of options; all four are 
 
 | Field | Type | Meaning |
 | ---------- | ---------- | ------- |
-| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error, unless the input answers itself with `default`, `value` or `env`; unset at run time skips the request. |
+| `required` | boolean | The request cannot run without a value. Unwired at a call site is a load error, unless the input answers itself with `default`, `value` or `env`. A value that resolves to nothing at run time skips the request; a `required` input whose `env` variable is not set at all ends the run with `error`, since nothing could later supply it. |
 | `default` | any | Used when the caller omits one. |
-| `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. |
+| `env` | string | Read from the process environment at run time. Keeps a secret out of the config file. An unset variable falls through to `default`, or to an empty string when there is none. |
 | `value` | any | Fixed to a constant. The caller has no say. |
 
 ```toml
@@ -121,7 +121,7 @@ A body is always sent as JSON, with `Content-Type: application/json`. There is n
 !!! note "What an expression in a path may become"
     Each expression result is escaped for where it lands: as a path segment before the `?`, and as a query value after it. So a value with a slash or a space in it addresses the resource you named rather than a different one.
 
-    Three results are refused outright, and the request fails: an empty string, `.`, and `..`. Escaping cannot help, since `%2E` decodes back to a dot and a server resolving `..` reaches an endpoint the config never named. An empty segment disappears on any proxy that merges slashes.
+    Three results are refused in a path segment, and the request fails: an empty string, `.`, and `..`. After the `?` those are ordinary query values and are sent as written. Escaping cannot help, since `%2E` decodes back to a dot and a server resolving `..` reaches an endpoint the config never named. An empty segment disappears on any proxy that merges slashes.
 
     A path that is nothing but one expression is passed through unescaped, because then it is the whole URL rather than a piece of one.
 
@@ -177,8 +177,8 @@ Inside `until`, `success` and `error`, the name `poll` holds the most recent pol
 
     All three are the same shape: point `use` at a request and wire its inputs from the first response. That is why there is no `async = true`, no callback registry, and no second kind of request.
 
-!!! note "A redirect is followed at most ten times"
-    The same cap Go applies by default. An upstream redirecting to itself would otherwise turn one request into thousands, all carrying the credential, bounded only by the send timeout. See [Credentials](../concepts/credentials.md) for the two redirects klyft refuses outright.
+!!! note "A redirect chain is cut off at the tenth request"
+    klyft makes at most ten requests in one chain, so the ninth redirect is the last one followed. The same cap Go applies by default. An upstream redirecting to itself would otherwise turn one request into thousands, all carrying the credential, bounded only by the send timeout. See [Credentials](../concepts/credentials.md) for the two redirects klyft refuses outright.
 
 !!! warning "`timeout` here is not `send.timeout`"
     `send.timeout` bounds one HTTP call. `send.poll.timeout` bounds the whole wait. Reaching the poll timeout produces the `timed out` outcome, which does not cancel anything upstream.
@@ -196,6 +196,9 @@ count = "{{ len(response.data) }}"
 ```
 
 The name `response` holds the parsed body. It is available here, in `[meta]`, in `success`, and throughout the poll block, both its `[input]` wiring and its conditions.
+
+!!! note "An output that will not evaluate fails the request"
+    It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.
 
 !!! note "An output that resolves to nothing is not an error"
     It leaves the name unset. The problem surfaces where the value is used, which is where it means something.

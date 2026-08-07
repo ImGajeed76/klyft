@@ -1203,3 +1203,21 @@ func TestAColumnButtonsWiredNamesAreChecked(t *testing.T) {
 			"[widget.column.input]\nnodde = \"{{ row.name }}\"\n",
 	}), `supplies "nodde"`)
 }
+
+// A column's `visible` is answered once for the whole table, against the view's
+// scope, so there is no row in it. Left unchecked it evaluates to an error, and
+// an error leaves the column hidden: it vanishes from a config that verified.
+func TestAColumnsVisibleMayNotReadARow(t *testing.T) {
+	view := func(expr string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\n" +
+				"source = \"{{ [] }}\"\n\n[[widget.column]]\nlabel = \"Name\"\n" +
+				"value = \"{{ row.name }}\"\nvisible = \"" + expr + "\"\n",
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view("{{ row.name != '' }}")), `reads "row"`)
+	// A column's value still reads the row, since that one is answered per row.
+	wantNoErrors(t, loadAndValidate(t, view("{{ true }}")))
+}

@@ -82,7 +82,7 @@ klyft verify -config /etc/klyft
 
 Because klyft can compute the exact scope at every block without running anything, `verify` catches wiring mistakes rather than only syntax: a name nothing declares, a step that leaves an input unwired, a widget span outside 1 to 12, a destructive action with no confirmation.
 
-It also refuses a key it does not recognise, anywhere in any file, and suggests the nearest one it does:
+It also refuses a key it does not recognise, anywhere in any file, and suggests the nearest one it does, when there is one close enough:
 
 !!! output { type=danger }
     ```text
@@ -119,7 +119,7 @@ Validates, then signals the running process to reload. If validation fails, noth
     ```
 
 !!! note "Diagnostics name a file, not a line"
-    Only a TOML syntax error carries a line number. Everything else, wiring and scope included, is found after the file has parsed, where the position of a block is no longer the useful thing to point at.
+    Only an error raised while the TOML is being read carries a line number: a syntax error, or a value klyft refuses as it decodes it, such as a zero duration or an expression that never closes. Everything else, wiring and scope included, is found after the file has parsed, where the position of a block is no longer the useful thing to point at.
 
 That ordering is the point: a bad edit cannot take down a working instance. Reloading is a SIGHUP, which is also what `systemctl reload klyft` sends, so the two do exactly the same thing.
 

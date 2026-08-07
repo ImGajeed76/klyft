@@ -55,7 +55,7 @@ Only a request has anything to show. A klyft carries its own title and nothing e
 | `failed` | It ran, and the answer was no. | Read the upstream's message. This is the API refusing, not klyft breaking. |
 | `error` | The request could not be made or the response could not be understood. | Check connectivity, the base URL, TLS. Nothing reached the API, or nothing came back that klyft could parse. |
 | `timed out` | klyft stopped waiting. | Check upstream. See the warning below. |
-| `skipped` | It never ran: `disabled` was true, or a required input had no value yet. | Usually correct and nothing to do. |
+| `skipped` | It never ran: `disabled` was true, or a required input had no value yet. A `required` input whose `env` variable is not set is an `error` instead. | Usually correct and nothing to do. |
 
 !!! warning "Timed out never means cancelled"
     When klyft stops waiting, it stops *waiting*. It does not cancel anything, and it cannot: an HTTP API that accepted a job has the job. The operation is very likely still running upstream, which is why the outcome is worded the way it is and why the panel says so rather than reporting a failure.

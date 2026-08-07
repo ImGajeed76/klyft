@@ -1641,6 +1641,41 @@ target = "{{ target }}"
 	}
 }
 
+// A step behind the reader is read back from what the browser posted rather
+// than drawn again, which is what keeps typing from re-running its requests.
+// That is only sound while nothing the read-back path evaluates depends on
+// those requests. An element whose `visible` reads a request's output is
+// exactly that case: skipping the request leaves the name unset, the element
+// counts as hidden, and the answer the visitor gave is dropped on submit.
+func TestASubmitKeepsAnAnswerWhoseVisibilityCameFromARequest(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[request]]
+use = "read"
+
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+visible = "{{ len(items) > 0 }}"
+
+[output]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	if !slices.Contains(up.calls(), "/touch/web-01") {
+		t.Errorf("the answer never reached the submit request; upstream saw %v", up.calls())
+	}
+}
+
 // A default reading a sibling is resolved in name order, the same as a
 // request's. Following Go's map iteration instead would make what a form
 // collects differ between two loads of the same config.

@@ -510,7 +510,7 @@ func (s *Server) walkKlyft(
 
 			// Behind the reader, or past them and only being sized up: read the
 			// answers back rather than drawing.
-			if ahead || (index < limit && !s.outputsNeedRequests(st.form)) {
+			if ahead || (index < limit && !s.stepNeedsRequests(st.form)) {
 				answered := s.answeredScope(st.form, values, fieldPrefix(index), wired)
 				mergeScope(scope, s.formOutputs(st.form, answered))
 				return
@@ -570,11 +570,16 @@ func mergeScope(into, from eval.Scope) {
 	}
 }
 
-// outputsNeedRequests reports whether a form's [output] reads a name one of its
-// own request blocks produces, which is the only reason to draw a step whose
-// controls are already answered.
-func (s *Server) outputsNeedRequests(form *config.Form) bool {
-	if form == nil || len(form.Output) == 0 || len(form.Request) == 0 {
+// stepNeedsRequests reports whether reading a step back from what the browser
+// posted would reach a different answer than drawing it, which is the only
+// reason to draw a step whose controls are already answered.
+//
+// It is a different answer when anything that path evaluates reads a name one
+// of the form's own request blocks produces: the [output] expressions, and each
+// element's `visible` and `default`. Miss one and the name is unset, so an
+// element counts as hidden and the answer the visitor gave is dropped.
+func (s *Server) stepNeedsRequests(form *config.Form) bool {
+	if form == nil || len(form.Request) == 0 {
 		return false
 	}
 
@@ -586,18 +591,41 @@ func (s *Server) outputsNeedRequests(form *config.Form) bool {
 			}
 		}
 	}
+	if len(produced) == 0 {
+		return false
+	}
 
 	for _, expr := range form.Output {
-		t, err := s.exprCache().Get(string(expr))
-		if err != nil {
-			// Unreadable here means unreadable everywhere, and guessing cheap
-			// would drop a value silently.
+		if s.readsAny(expr, produced) {
 			return true
 		}
-		for _, dep := range t.Deps() {
-			if produced[dep] {
-				return true
-			}
+	}
+	for i := range form.Element {
+		e := &form.Element[i]
+		if s.readsAny(e.Visible, produced) {
+			return true
+		}
+		if e.Default.IsExpr() && s.readsAny(e.Default.Expr, produced) {
+			return true
+		}
+	}
+	return false
+}
+
+// readsAny reports whether an expression depends on one of the given names.
+func (s *Server) readsAny(expr config.Expr, names map[string]bool) bool {
+	if expr.IsZero() {
+		return false
+	}
+	t, err := s.exprCache().Get(string(expr))
+	if err != nil {
+		// Unreadable here means unreadable everywhere, and guessing cheap would
+		// drop a value silently.
+		return true
+	}
+	for _, dep := range t.Deps() {
+		if names[dep] {
+			return true
 		}
 	}
 	return false

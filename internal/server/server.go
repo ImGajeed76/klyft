@@ -242,8 +242,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for i := range s.conf().Global.Sidebar {
-		if href := entryHref(&s.conf().Global.Sidebar[i]); href != "" {
+	cfg := s.conf()
+	for i := range cfg.Global.Sidebar {
+		if href := entryHref(&cfg.Global.Sidebar[i]); href != "" {
 			http.Redirect(w, r, href, http.StatusSeeOther)
 			return
 		}
@@ -255,11 +256,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // sidebarFor builds the navigation, marking the current location.
+//
+// One pointer for the whole walk, because a reload replaces the config
+// wholesale: taking the length from one and an entry from the next reads past
+// the end of a sidebar that just got shorter.
 func (s *Server) sidebarFor(current string) []web.NavEntry {
-	out := make([]web.NavEntry, 0, len(s.conf().Global.Sidebar))
+	cfg := s.conf()
+	out := make([]web.NavEntry, 0, len(cfg.Global.Sidebar))
 
-	for i := range s.conf().Global.Sidebar {
-		e := &s.conf().Global.Sidebar[i]
+	for i := range cfg.Global.Sidebar {
+		e := &cfg.Global.Sidebar[i]
 		if e.Divider {
 			out = append(out, web.NavEntry{Divider: true})
 			continue
@@ -268,11 +274,11 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 		entry := web.NavEntry{Name: e.Name, Icon: e.Icon, Href: entryHref(e)}
 		switch {
 		case e.View != "":
-			if v, ok := s.conf().View[e.View]; ok {
+			if v, ok := cfg.View[e.View]; ok {
 				fillEntry(&entry, viewTitle(v), v.Icon)
 			}
 		case e.Klyft != "":
-			if k, ok := s.conf().Klyft[e.Klyft]; ok {
+			if k, ok := cfg.Klyft[e.Klyft]; ok {
 				fillEntry(&entry, klyftTitle(k), k.Icon)
 			}
 		}

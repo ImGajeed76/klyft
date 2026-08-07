@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
@@ -2107,6 +2108,44 @@ func TestARefreshKeepsTheIntervalItAsksFor(t *testing.T) {
 		body := get(t, newServer(t, up, files), "/views/dash", unlocked()).Body.String()
 		if !strings.Contains(body, want) {
 			t.Errorf("refresh = %q did not render %q", every, want)
+		}
+	}
+}
+
+// live.Swap promises a request in flight keeps the config it started with,
+// which holds only for a handler that loads the pointer once. Walking the
+// sidebar took the length from one snapshot and the element from the next, so a
+// reload landing mid-loop indexed a shorter slice with the longer one's index.
+func TestSidebarSurvivesAReloadMidRender(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	// Dividers go nowhere, so the index walks every entry rather than
+	// redirecting off the first one, which is what widens the window.
+	base := s.conf()
+	long, short := *base, *base
+	long.Global.Sidebar = make([]config.SidebarEntry, 256)
+	for i := range long.Global.Sidebar {
+		long.Global.Sidebar[i] = config.SidebarEntry{Divider: true}
+	}
+	short.Global.Sidebar = long.Global.Sidebar[:1]
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20000 {
+			s.live.Swap(&long)
+			s.live.Swap(&short)
+		}
+	}()
+
+	for {
+		select {
+		case <-done:
+			return
+		default:
+			get(t, s, "/", unlocked())
+			get(t, s, "/views/dash", unlocked())
 		}
 	}
 }

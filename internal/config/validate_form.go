@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -72,7 +71,7 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 
 	v.checkValidateRules(file, where, e, scope)
 
-	if e.Type.CollectsValue() && e.Name != "" {
+	if e.NamesAValue() {
 		seen[e.Name] = true
 		scope.Declare(e.Name, fromElement)
 	}
@@ -193,11 +192,9 @@ func (v *validator) checkValidateRules(file, where string, e *Element, scope *Sc
 
 		// A pattern klyft cannot compile matches everything at run time, since
 		// rejecting every value a person types would be worse. That leaves the
-		// mistake invisible, so it is caught here instead. Anchored the same way
-		// the server anchors it, or a pattern that only breaks once wrapped would
-		// still get through.
+		// mistake invisible, so it is caught here instead.
 		if src, ok := rule.Pattern.Literal.(string); ok && src != "" {
-			if _, err := regexp.Compile("^(?:" + src + ")$"); err != nil {
+			if _, err := CompileHTMLPattern(src); err != nil {
 				v.diags.Add(Diagnostic{
 					Severity: SeverityError,
 					File:     file,

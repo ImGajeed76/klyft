@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/ImGajeed76/klyft/internal/icons"
 )
 
 // Validation of buttons, which a view has in two shapes: a widget and a table
@@ -58,7 +56,7 @@ func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope
 
 	controls := make(map[string]bool, len(form.Element))
 	for i := range form.Element {
-		if e := &form.Element[i]; e.Name != "" && e.Type.CollectsValue() {
+		if e := &form.Element[i]; e.NamesAValue() {
 			controls[e.Name] = true
 		}
 	}
@@ -144,15 +142,7 @@ func (v *validator) checkActionLook(file, where, label string, a Action) {
 			Hint:     "Say what it does: label = \"Reboot\".",
 		})
 	}
-	if a.Icon != "" && !icons.Has(a.Icon) {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityWarning,
-			File:     file,
-			Summary:  fmt.Sprintf("%s uses icon %q, which does not exist", where, a.Icon),
-			Detail:   fmt.Sprintf("klyft ships %d Lucide icons; unknown names fall back to a box.", icons.Count()),
-			Hint:     hintNearest(a.Icon, icons.Names()),
-		})
-	}
+	v.checkIcon(file, where, a.Icon)
 }
 
 // checkActionTargets makes sure a button points at exactly one real thing.

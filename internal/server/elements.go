@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 
@@ -69,7 +68,7 @@ func (s *Server) buildElements(
 			// An element contributes its value to what follows, so a later
 			// block can depend on it, and reads the scope from before this
 			// point.
-			if e.Type.CollectsValue() && e.Name != "" {
+			if e.NamesAValue() {
 				local[e.Name] = elementValue(e.Type, view.Values, view.Value)
 			}
 		}
@@ -221,7 +220,7 @@ func emptyIsAnAnswer(t config.ElementType) bool {
 // A copy: an element above this one must not see the value, and one below
 // reads it only after this point.
 func withOwnValue(scope eval.Scope, e *config.Element, view *web.ElementView) eval.Scope {
-	if !e.Type.CollectsValue() || e.Name == "" {
+	if !e.NamesAValue() {
 		return scope
 	}
 	out := make(eval.Scope, len(scope)+1)
@@ -394,7 +393,7 @@ func (s *Server) patternHolds(pattern, value string) bool {
 	if pattern == "" {
 		return true
 	}
-	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	re, err := config.CompileHTMLPattern(pattern)
 	if err != nil {
 		s.log.Warn("validate pattern", "pattern", pattern, "error", err)
 		return true

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/icons"
 )
 
 // exprOf compiles a Value that may hold an expression, reporting a located
@@ -147,6 +148,24 @@ func (v *validator) checkWiredNames(
 			Hint:     hintNearest(name, sortedMapKeys(declared)),
 		})
 	}
+}
+
+// checkIcon warns about a name klyft does not have.
+//
+// A warning, not an error: an unknown icon still renders a fallback and the
+// thing works. But silently drawing a box when someone wrote "servers" instead
+// of "server" is the kind of thing nobody thinks to look for.
+func (v *validator) checkIcon(file, where, name string) {
+	if name == "" || icons.Has(name) {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityWarning,
+		File:     file,
+		Summary:  fmt.Sprintf("%s uses icon %q, which does not exist", where, name),
+		Detail:   fmt.Sprintf("klyft ships %d Lucide icons; unknown names fall back to a box.", icons.Count()),
+		Hint:     hintNearest(name, icons.Names()),
+	})
 }
 
 // declaredInputsDetail lists what the callee actually takes.

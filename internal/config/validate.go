@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/eval"
-	"github.com/ImGajeed76/klyft/internal/icons"
 
 	"github.com/ImGajeed76/klyft/internal/theme"
 )
@@ -244,18 +243,7 @@ func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
 		return
 	}
 
-	// A warning, not an error: an unknown icon still renders a fallback and the
-	// entry works. But silently drawing a box when someone wrote "servers"
-	// instead of "server" is the kind of thing nobody thinks to look for.
-	if e.Icon != "" && !icons.Has(e.Icon) {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityWarning,
-			File:     file,
-			Summary:  fmt.Sprintf("%s uses icon %q, which does not exist", where, e.Icon),
-			Detail:   fmt.Sprintf("klyft ships %d Lucide icons; unknown names fall back to a box.", icons.Count()),
-			Hint:     hintNearest(e.Icon, icons.Names()),
-		})
-	}
+	v.checkIcon(file, where, e.Icon)
 
 	switch {
 	case e.View != "" && e.Klyft != "":

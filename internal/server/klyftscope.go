@@ -181,7 +181,7 @@ func (s *Server) answeredScope(
 
 	for i := range form.Element {
 		e := &form.Element[i]
-		if !e.Type.CollectsValue() || e.Name == "" || !s.elementVisible(e, local) {
+		if !e.NamesAValue() || !s.elementVisible(e, local) {
 			continue
 		}
 		field := fieldName(prefix, e.Name)

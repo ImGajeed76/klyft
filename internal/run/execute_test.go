@@ -158,6 +158,36 @@ func TestDisabledRequestIsSkipped(t *testing.T) {
 	}
 }
 
+// `disabled` is scope-checked at load against the request's own declarations,
+// which is what the reference example relies on. Reading it before those were
+// resolved asked the caller's scope for a name only the request has, so a
+// condition written against a default or a fixed value was answered with
+// nothing and the request ran anyway.
+func TestDisabledReadsTheRequestsOwnInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name, pinned string
+		wantOutcome  Outcome
+	}{
+		{"the condition it pins is met", "off", OutcomeSkipped},
+		{"the condition it pins is not met", "on", OutcomeOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+
+			res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t,
+				"disabled = \"{{ mode == 'off' }}\"\n\n[input]\nmode = { value = \""+tc.pinned+"\" }\n\n"+
+					"[send]\npath = \"/x\"\n"), nil, nil)
+
+			if res.Outcome != tc.wantOutcome {
+				t.Errorf("outcome: got %s, want %s (%q)", res.Outcome, tc.wantOutcome, res.Message)
+			}
+			if sent, wantSent := up.requests.Load() > 0, tc.wantOutcome == OutcomeOK; sent != wantSent {
+				t.Errorf("sent = %v, want %v", sent, wantSent)
+			}
+		})
+	}
+}
+
 // TestPollUntilDone is the async path: a write answers with a task id, and klyft
 // keeps asking a different endpoint whether it has finished.
 func TestPollUntilDone(t *testing.T) {

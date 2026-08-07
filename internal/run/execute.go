@@ -258,17 +258,6 @@ func (e *Executor) execute(
 	start := e.now()
 	res := &Result{Outputs: map[string]any{}}
 
-	disabled, err := e.cache.EvalBool(string(r.Disabled), scope)
-	if err != nil {
-		return e.fail(res, start, "evaluating disabled: %v", err)
-	}
-	if disabled {
-		res.Outcome = OutcomeSkipped
-		res.Message = "disabled"
-		res.Elapsed = e.now().Sub(start)
-		return res
-	}
-
 	built, err := build()
 	if err != nil {
 		// Not an error: the value simply is not chosen yet. Skipping is what
@@ -292,6 +281,21 @@ func (e *Executor) execute(
 			continue
 		}
 		local[name] = v
+	}
+
+	// Read after the inputs are resolved, not before. `disabled` is scope-checked
+	// at load against the request's own declarations, so reading it any earlier
+	// asked the caller's scope for names only the request has, and a condition
+	// written against a default or a fixed value was answered with nothing.
+	disabled, err := e.cache.EvalBool(string(r.Disabled), local)
+	if err != nil {
+		return e.fail(res, start, "evaluating disabled: %v", err)
+	}
+	if disabled {
+		res.Outcome = OutcomeSkipped
+		res.Message = "disabled"
+		res.Elapsed = e.now().Sub(start)
+		return res
 	}
 
 	// Described before the request is sent, so a run is labelled while it is

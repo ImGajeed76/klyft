@@ -170,6 +170,16 @@ func (v *validator) checkGlobal() {
 		}
 
 		v.checkAttach(file, c)
+
+		// The wrapper around the secret, rendered every time a request attaches
+		// this credential. Unchecked, a mistake here surfaces on the first call
+		// a visitor makes rather than at load.
+		//
+		// Only credential is in scope: the block is global, so it cannot know
+		// which request is attaching it or what that request declared.
+		credScope := NewScope()
+		v.checkExprInScope(file, fmt.Sprintf("credential %q value", c.Name),
+			c.Value, credScope, BuiltinCredential)
 	}
 
 	// A config with nothing in the sidebar loads, starts, and presents no way to

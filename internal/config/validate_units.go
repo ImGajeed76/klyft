@@ -18,17 +18,7 @@ func (v *validator) checkRequest(r *Request) {
 	file := r.File
 	scope := NewScope()
 
-	for _, name := range sortedMapKeys(r.Input) {
-		decl := r.Input[name]
-		scope.Declare(name, fromInput)
-
-		if decl.Env != "" && !decl.Value.IsZero() {
-			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
-		}
-		if t := v.exprOf(file, fmt.Sprintf("input %q default", name), decl.Default); t != nil {
-			v.checkScope(file, fmt.Sprintf("input %q default", name), t, scope, BuiltinCredential)
-		}
-	}
+	v.checkInputDecls(file, r.Input, scope, BuiltinCredential)
 
 	if r.Send.Path.IsZero() {
 		v.diags.Errorf(file, 0, "request has no path")
@@ -42,10 +32,13 @@ func (v *validator) checkRequest(r *Request) {
 	v.checkValueMap(file, "header", r.Send.Header, scope, BuiltinCredential)
 	v.checkValueMap(file, "query", r.Send.Query, scope, BuiltinCredential)
 	v.checkValueMap(file, "body", r.Send.Body, scope, BuiltinCredential)
-	v.checkExprInScope(file, "disabled", r.Disabled, scope, BuiltinCredential)
+	// Not the credential: disabled and success are evaluated over the request's
+	// own inputs, which the executor builds with the credential left out, so a
+	// name allowed here would be missing there.
+	v.checkExprInScope(file, "disabled", r.Disabled, scope)
 
 	// success and output run after the call, so they may read the response.
-	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse, BuiltinCredential)
+	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse)
 	for _, name := range sortedMapKeys(r.Output) {
 		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
 	}
@@ -193,13 +186,42 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
 }
 
+// checkInputDecls validates an [input] block, declaring each name as it goes.
+//
+// Sorted and incremental, because that is the order the value is resolved in:
+// a default may read a sibling declared before it and not one after.
+//
+// A form's answers to its own inputs are evaluated against the step's wiring,
+// where no credential is in scope, so the caller says whether one may be read.
+func (v *validator) checkInputDecls(
+	file string, in map[string]InputDecl, scope *Scope, builtins ...string,
+) {
+	for _, name := range sortedMapKeys(in) {
+		decl := in[name]
+
+		if decl.Env != "" && !decl.Value.IsZero() {
+			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
+		}
+		// Checked before the name is declared: resolution reads the siblings
+		// settled so far, and this one is not among them yet.
+		for _, part := range []struct {
+			what string
+			val  Value
+		}{{"default", decl.Default}, {"value", decl.Value}} {
+			where := fmt.Sprintf("input %q %s", name, part.what)
+			if t := v.exprOf(file, where, part.val); t != nil {
+				v.checkScope(file, where, t, scope, builtins...)
+			}
+		}
+		scope.Declare(name, fromInput)
+	}
+}
+
 // checkForm validates a form and returns the names it exports.
 func (v *validator) checkForm(f *Form) {
 	file := f.File
 	scope := NewScope()
-	for _, name := range sortedMapKeys(f.Input) {
-		scope.Declare(name, fromInput)
-	}
+	v.checkInputDecls(file, f.Input, scope)
 
 	elementNames := make(map[string]bool)
 

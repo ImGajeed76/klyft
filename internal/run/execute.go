@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ const (
 	// maxBodyBytes caps how much of a response klyft will read, so a runaway
 	// upstream cannot exhaust memory.
 	maxBodyBytes = 32 << 20
+	// maxRedirects is Go's own default, which a custom CheckRedirect replaces.
+	maxRedirects = 10
 )
 
 // fieldStatus is the name expressions read an HTTP status code under.
@@ -163,6 +166,13 @@ func refuseCrossHostRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 {
 		return nil
 	}
+	// Go applies its ten-hop cap only when CheckRedirect is nil, so a custom one
+	// has to carry it or an upstream can bounce a request against itself until
+	// the send timeout.
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+
 	from := via[0].URL
 	switch {
 	case !strings.EqualFold(from.Host, req.URL.Host):
@@ -225,8 +235,18 @@ func secretValues(credentials map[string]string) []string {
 
 	out := make([]string, 0, len(credentials))
 	for _, v := range credentials {
-		if len(v) >= shortest {
-			out = append(out, v)
+		if len(v) < shortest {
+			continue
+		}
+		// The escaped forms too. A credential attached to the query is
+		// percent-encoded into the URL, and the URL is what a transport error
+		// carries, so a token holding = or @ or ! would otherwise be scrubbed
+		// in the shape nothing ever prints.
+		out = append(out, v)
+		for _, escaped := range []string{url.QueryEscape(v), url.PathEscape(v)} {
+			if escaped != v && !slices.Contains(out, escaped) {
+				out = append(out, escaped)
+			}
 		}
 	}
 	return out
@@ -470,9 +490,13 @@ func (e *Executor) describe(r *config.Request, scope eval.Scope, res *Result) {
 // A pair that will not evaluate is dropped: a description that fails to render
 // must not fail the run.
 func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result) {
+	// Scrubbed here rather than on the way out, because describe hands these to
+	// the Describe callback before the Result is returned. A meta pair naming a
+	// credential is refused at load, but one reading the response reaches this
+	// from an upstream that echoes a rejected token back.
 	if expr, ok := r.Meta[config.MetaTitle]; ok {
 		if v, err := e.cache.EvalString(string(expr), scope); err == nil {
-			res.Title = v
+			res.Title = e.redact(v)
 		}
 	}
 	for _, name := range r.MetaKeys() {
@@ -480,7 +504,7 @@ func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result)
 		if err != nil || v == "" {
 			continue
 		}
-		res.Details = append(res.Details, Detail{Name: name, Value: v})
+		res.Details = append(res.Details, Detail{Name: name, Value: e.redact(v)})
 	}
 }
 

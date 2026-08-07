@@ -997,3 +997,42 @@ func TestARedirectCannotDowngradeTheScheme(t *testing.T) {
 		t.Errorf("an http to https upgrade was refused: %v", err)
 	}
 }
+
+// A credential attached to the query is percent-encoded into the URL, and the
+// URL is what a transport error carries. Scrubbing only the raw value scrubs it
+// in the one shape nothing ever prints.
+func TestRedactionCoversTheEscapedFormOfACredential(t *testing.T) {
+	// The shape the docs use as the running example: = and @ and ! all escape.
+	const secret = "PVEAPIToken=root@pam!ops=abc123def456"
+
+	e := NewExecutor(&config.Global{}, eval.NewCache(),
+		map[string]string{"token": secret}, func(string) *config.Request { return nil })
+
+	for _, form := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret)} {
+		if got := e.redact("saw " + form); strings.Contains(got, "abc123def456") {
+			t.Errorf("a credential survived redaction:\n%s", got)
+		}
+	}
+}
+
+// Go applies its own hop cap only when CheckRedirect is nil, so replacing it
+// removed the cap: an upstream could bounce one request against itself
+// thousands of times, all authenticated.
+func TestARedirectLoopIsBounded(t *testing.T) {
+	from, err := url.Parse("https://api.example/a")
+	if err != nil {
+		t.Fatalf("parsing: %v", err)
+	}
+
+	via := make([]*http.Request, maxRedirects)
+	for i := range via {
+		via[i] = &http.Request{URL: from}
+	}
+	if refuseCrossHostRedirect(&http.Request{URL: from}, via) == nil {
+		t.Errorf("a redirect chain of %d hops was still followed", maxRedirects)
+	}
+	// One below the cap is ordinary and must still work.
+	if err := refuseCrossHostRedirect(&http.Request{URL: from}, via[:maxRedirects-1]); err != nil {
+		t.Errorf("an ordinary redirect was refused: %v", err)
+	}
+}

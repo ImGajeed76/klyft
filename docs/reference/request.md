@@ -81,6 +81,8 @@ Values arrive from the call site, which maps its own names onto these. Nothing i
 
 `default` and `value` are expressions like any other, so they are compiled and scope-checked at load. They are resolved in name order, and each one sees the inputs settled before it and not itself, which is the order klyft checks them in.
 
+They are also the one place scope-checked more narrowly than the rest of the file: an `[input]` naming a credential is a load error. An `[output]` may read an input, so a token reaching one here would leave through the caller's scope and onto the page.
+
 Setting both `env` and `value` on one input is a load error: a fixed value can never be overridden, so the environment would be read and discarded.
 
 !!! warning "Precedence when more than one applies"
@@ -217,7 +219,7 @@ task = "{{ response.data }}"       # (2)!
 1. `title` is the one reserved key. It labels the run's row.
 2. Any other key becomes a detail, shown when the run is opened, in the order you wrote them.
 
-Meta is rendered twice, once from the request's inputs before anything is sent and once with the response in scope, so a title built from inputs alone is on screen while the run is still going. A pair that will not evaluate is dropped rather than failing the run.
+Meta is rendered twice, once from the request's inputs before anything is sent and once with the response in scope, so a title built from inputs alone is on screen while the run is still going. A pair that will not evaluate, or that renders empty, is dropped rather than failing the run.
 
 !!! danger "Meta may not read a credential"
     It leaves the server, travels in the run JSON, and is kept in the browser's storage. A credential named here would outlive the run, so klyft refuses at load.
@@ -230,7 +232,7 @@ A top-level expression. When it evaluates true the request is skipped entirely a
 disabled = "{{ node == '' }}"
 ```
 
-It reads the request's own inputs, after they have resolved, so a condition may be written against a `default`, an `env` or a fixed `value` as well as against what the caller wired. It may not read a credential: nothing about which token is attached is in scope here, the same as in `success` and `[output]`.
+It reads the request's own inputs, after they have resolved, so a condition may be written against a `default`, an `env` or a fixed `value` as well as against what the caller wired. It may not read a credential: nothing about which token is attached is in scope here, the same as in `[input]`, `success` and `[output]`.
 
 Being skipped is not a failure. The chain runs end to end and the blocks below simply render with nothing.
 

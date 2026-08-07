@@ -30,6 +30,17 @@ func wantError(t *testing.T, ds Diagnostics, want string) {
 	t.Fatalf("no error mentioning %q. Got:\n%s", want, ds.Error())
 }
 
+// hasError reports whether one was raised, for a table where some rows are
+// meant to pass.
+func hasError(ds Diagnostics, want string) bool {
+	for _, d := range ds {
+		if d.Severity == SeverityError && strings.Contains(d.Summary, want) {
+			return true
+		}
+	}
+	return false
+}
+
 func wantNoErrors(t *testing.T, ds Diagnostics) {
 	t.Helper()
 	if ds.HasErrors() {
@@ -730,6 +741,54 @@ func TestBaseURLWithAQueryOrFragmentIsRefused(t *testing.T) {
 			"requests/r.toml": "[send]\npath = \"/x\"\n",
 		})
 		wantError(t, ds, "which no request would send")
+	}
+}
+
+// Only a button acts. A widget or a column naming a request while typed as
+// something else has its wiring checked and then drawn as text, so the config
+// says an action happens and it never does.
+func TestAnActionOnSomethingThatIsNotAButtonIsRefused(t *testing.T) {
+	base := map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/r.toml": "[send]\npath = \"/x\"\n",
+	}
+
+	t.Run("widget", func(t *testing.T) {
+		wantError(t, loadAndValidate(t, maps(base, map[string]string{
+			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"stat\"\nlabel = \"L\"\n" +
+				"value = \"1\"\nrequest = \"r\"\n",
+		})), "is not a button")
+	})
+
+	t.Run("column", func(t *testing.T) {
+		wantError(t, loadAndValidate(t, maps(base, map[string]string{
+			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\n" +
+				"source = \"{{ [] }}\"\n\n[[widget.column]]\nlabel = \"Go\"\nrequest = \"r\"\n",
+		})), "is not a button")
+	})
+}
+
+// A relative path with no base has nothing to resolve against, and finding that
+// out on the first click is the shape of failure klyft exists to catch earlier.
+// A path that might render its own host is left alone: klyft cannot know.
+func TestARelativePathWithNoBaseURLIsRefused(t *testing.T) {
+	for path, wantRefused := range map[string]bool{
+		"/nodes":                     true,
+		"nodes/{{ id }}":             true,
+		"{{ endpoint }}/nodes":       false,
+		"https://pve.example.test/x": false,
+		"{{ scheme }}://host/nodes":  false,
+		"https://{{ host }}/api/x":   false,
+	} {
+		ds := loadAndValidate(t, map[string]string{
+			"klyft.toml": "title = \"T\"\n",
+			"requests/r.toml": "[input]\nid = {}\nendpoint = {}\nscheme = {}\nhost = {}\n\n" +
+				"[send]\npath = \"" + path + "\"\n",
+		})
+		refused := hasError(ds, "there is no base_url")
+		if refused != wantRefused {
+			t.Errorf("path %q: refused = %v, want %v\n%s", path, refused, wantRefused, ds.Error())
+		}
 	}
 }
 

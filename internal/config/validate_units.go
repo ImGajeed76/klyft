@@ -25,6 +25,7 @@ func (v *validator) checkRequest(r *Request) {
 	}
 
 	v.checkPathAuthority(r)
+	v.checkPathResolves(r)
 
 	// The wire block sees the inputs and nothing else: it runs before any
 	// response exists.
@@ -77,6 +78,30 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 		}
 		v.checkScope(r.File, where, t, scope, BuiltinResponse)
 	}
+}
+
+// checkPathResolves refuses a relative path with nothing to resolve against.
+//
+// Otherwise the request builds fine and fails on the first click, which is the
+// shape of error klyft exists to catch earlier. Only a path that is certainly
+// relative: one starting with an expression, or carrying a scheme anywhere,
+// might render its own host.
+func (v *validator) checkPathResolves(r *Request) {
+	path := strings.TrimSpace(string(r.Send.Path))
+	if v.cfg.Global.API.BaseURL != "" || path == "" {
+		return
+	}
+	if strings.HasPrefix(path, exprOpen) || strings.Contains(path, "://") {
+		return
+	}
+
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     r.File,
+		Summary:  fmt.Sprintf("path %q is relative and there is no base_url", path),
+		Detail:   "A relative path has nothing to resolve against, so this request\ncannot be sent.",
+		Hint:     "Set base_url in " + GlobalFile + ", or write the full URL into the path.",
+	})
 }
 
 // checkPathAuthority looks at whether an expression decides which host is
@@ -594,6 +619,8 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	}
 	if w.Type == WidgetButton {
 		v.checkAction(file, where, w.Label, w.Action, scope)
+	} else if w.IsSet() {
+		v.diags.Add(notAButton(file, where))
 	}
 
 	// A column reads the current row rather than the view's scope, so row
@@ -629,6 +656,9 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	v.checkPlainText(file, where, map[string]string{fieldLabel: c.Label})
 
 	if c.IsSet() {
+		if c.Type != WidgetButton {
+			v.diags.Add(notAButton(file, where))
+		}
 		v.checkActionTargets(file, where, c.Action)
 		v.checkDestructiveHasConfirm(file, where, c.Action)
 		v.checkActionLook(file, where, c.Label, c.Action)
@@ -641,6 +671,18 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 		for _, name := range sortedMapKeys(c.Input) {
 			v.exprOnly(file, fmt.Sprintf("%s input %q", where, name), c.Input[name])
 		}
+	}
+}
+
+// notAButton reports wiring that is checked and then never drawn, because only
+// a button acts on it.
+func notAButton(file, where string) Diagnostic {
+	return Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  where + " names a request or a klyft but is not a button",
+		Detail:   "Only a button fires one. Anything else renders as text.",
+		Hint:     "Set type = \"button\", or drop the request and klyft keys.",
 	}
 }
 

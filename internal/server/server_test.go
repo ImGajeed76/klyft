@@ -1643,6 +1643,59 @@ target = "{{ target }}"
 	}
 }
 
+// A button's [input] is checked at load against what the target declares, and
+// only a table cell firing a request ever sent it. The other three shapes threw
+// it away, so a config could wire a button, verify clean, and have the wiring
+// do nothing.
+func TestEveryButtonSendsTheInputItWires(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "button"
+label = "Touch"
+request = "write"
+
+[widget.input]
+target = "{{ 'from-the-widget' }}"
+
+[[widget]]
+type = "button"
+label = "Open"
+klyft = "flow"
+
+[widget.input]
+target = "{{ 'widget-to-klyft' }}"
+
+[[widget]]
+type = "table"
+label = "Guests"
+source = "{{ items }}"
+
+[[widget.column]]
+type = "button"
+label = "Open"
+klyft = "flow"
+
+[widget.column.input]
+target = "{{ 'cell-to-klyft' }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	for _, want := range []string{"from-the-widget", "widget-to-klyft", "cell-to-klyft"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a button dropped the input it wires: %q is not in the page", want)
+		}
+	}
+}
+
 // A form is re-rendered on every keystroke, and each render runs the form's
 // request blocks. Those calls ran on a background context, so a visitor who
 // typed another character, or closed the tab, left the previous call running to

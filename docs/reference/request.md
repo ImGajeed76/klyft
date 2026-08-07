@@ -140,7 +140,7 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 | ---------- | ---------- | ------- | ------- |
 | `use` | request id | required | The request to poll with. |
 | `input` | table | | Wires that request's inputs, with the outer response in scope. |
-| `interval` | duration | 2s | The wait between polls. There is a floor, so `"0s"` is a fast poll rather than no wait at all. |
+| `interval` | duration | 2s | The wait between polls. Anything under a millisecond is raised to one, and `"0s"` reads as omitted, so it polls at the default. |
 | `timeout` | duration | 5m | How long klyft keeps waiting. |
 | `until` | expression | required | When polling stops. |
 | `success` | expression | | Whether the finished operation worked. |

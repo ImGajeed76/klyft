@@ -151,7 +151,7 @@ error = "{{ poll.exitstatus }}"
     Set `timeout` from how long the operation actually takes at its worst, not from how long you are willing to watch it.
 
 !!! tip "Do not poll faster than the answer changes"
-    `interval` is your load on the upstream, multiplied by everyone watching. A reboot that takes thirty seconds does not need a check every 200ms. klyft enforces a floor so a `"0s"` cannot spin, but the sensible value is yours to pick.
+    `interval` is your load on the upstream, multiplied by everyone watching. A reboot that takes thirty seconds does not need a check every 200ms. klyft raises anything under a millisecond to one, and reads `"0s"` as saying nothing at all, so that polls at the two-second default. The sensible value is yours to pick.
 
 ## Troubleshooting
 

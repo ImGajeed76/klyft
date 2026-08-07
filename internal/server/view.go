@@ -187,9 +187,9 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	// bare.
 	switch {
 	case w.Klyft != "":
-		out.Href = "/klyfts/" + w.Klyft
+		out.Href = withInputs("/klyfts/"+w.Klyft, w.Input, scope, s)
 	case w.Request != "":
-		out.Post = "/actions/" + w.Request
+		out.Post = withInputs("/actions/"+w.Request, w.Input, scope, s)
 	}
 
 	if w.Type == config.WidgetTable {
@@ -300,9 +300,9 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 		cell.RowName = rowLabel(fields)
 		switch {
 		case c.Klyft != "":
-			cell.Href = "/klyfts/" + c.Klyft
+			cell.Href = withInputs("/klyfts/"+c.Klyft, c.Input, rowScope, s)
 		case c.Request != "":
-			cell.Post = "/actions/" + c.Request + "?" + encodeInputs(c.Input, rowScope, s)
+			cell.Post = withInputs("/actions/"+c.Request, c.Input, rowScope, s)
 		}
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:

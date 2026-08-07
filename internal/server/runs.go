@@ -446,6 +446,19 @@ func scopeFromQuery(q url.Values) eval.Scope {
 }
 
 // encodeInputs renders a call site's wiring into query parameters.
+// withInputs appends a button's wiring to where it points.
+//
+// A POST carries it as the query string the action reads; a link to a klyft
+// carries it as what the first step is prefilled from. Both are a URL, so both
+// go the same way, and a button with nothing wired keeps a clean one.
+func withInputs(target string, inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
+	q := encodeInputs(inputs, scope, s)
+	if q == "" {
+		return target
+	}
+	return target + "?" + q
+}
+
 func encodeInputs(inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
 	q := make(url.Values, len(inputs))
 	for name, expr := range inputs {

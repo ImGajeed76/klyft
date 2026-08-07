@@ -67,18 +67,21 @@ func (s *Server) resolveStepInput(
 		if v, ok := os.LookupEnv(decl.Env); ok {
 			return v
 		}
+		// The default first, then the complaint, the same order the request path
+		// resolves them in: load counts a declared default as satisfying
+		// `required`, so warning ahead of it is noise about a sound file.
+		if !decl.Default.IsZero() {
+			return s.evalIn(name, decl.Default, own)
+		}
 		if decl.Required {
 			// A request refuses to run on this; a form has nowhere to refuse to,
 			// so it says so and draws the control empty.
 			s.log.Warn("step input", "input", name,
 				"error", "required, and "+decl.Env+" is not set")
 		}
-		if decl.Default.IsZero() {
-			// Empty rather than unset, so a form and a request answer an unset
-			// variable the same way and `{{ x == '' }}` means the same in both.
-			return ""
-		}
-		return s.evalIn(name, decl.Default, own)
+		// Empty rather than unset, so a form and a request answer an unset
+		// variable the same way and `{{ x == '' }}` means the same in both.
+		return ""
 
 	case !decl.Default.IsZero():
 		return s.evalIn(name, decl.Default, own)

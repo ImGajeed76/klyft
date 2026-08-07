@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -2169,5 +2171,31 @@ func TestAnUnreadableConditionTakesItsDefault(t *testing.T) {
 	}
 	if s.off(broken, scope, "test", "t") {
 		t.Error("a broken disabled turned the control off, want it enabled")
+	}
+}
+
+// Load counts a declared default as satisfying `required`, and the request path
+// resolves one before refusing on an unset environment variable. The form path
+// warned first, so the same declaration was silent in a request and noisy on
+// every render of a step.
+func TestAFormInputTakesItsDefaultBeforeComplainingAboutTheEnvironment(t *testing.T) {
+	var logged bytes.Buffer
+	up := newUpstream(t)
+	s := newServer(t, up, fixture(), func(o *Options) {
+		o.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	})
+
+	decl := config.InputDecl{
+		Required: true,
+		Env:      "KLYFT_TEST_VARIABLE_THAT_IS_NOT_SET",
+		Default:  config.Value{Literal: "fallback"},
+	}
+	got := s.resolveStepInput("target", decl, "", eval.Scope{}, eval.Scope{})
+
+	if got != "fallback" {
+		t.Errorf("got %#v, want the declared default", got)
+	}
+	if strings.Contains(logged.String(), "is not set") {
+		t.Errorf("warned about a declaration load accepts:\n%s", logged.String())
 	}
 }

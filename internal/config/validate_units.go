@@ -287,6 +287,7 @@ func (v *validator) checkForm(f *Form) {
 				continue
 			}
 			v.checkUseRef(file, "request", &f.Request[ref.Index], scope)
+			v.checkRedrawnRequestIsRead(file, "a form never runs while it draws", &f.Request[ref.Index])
 		}
 	}
 
@@ -521,16 +522,27 @@ func (v *validator) checkKlyft(k *Klyft) {
 func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
 	v.checkUseRef(k.File, "request", ref, scope)
 
+	v.checkRedrawnRequestIsRead(k.File, "a klyft never runs between its steps", ref)
+}
+
+// checkRedrawnRequestIsRead refuses a write in a chain that runs while a page is
+// being drawn.
+//
+// A form is redrawn on every keystroke and a klyft's steps redraw with it, so
+// klyft runs only a read in either. A write there is not a risky thing that
+// happens, it is a thing that never happens, and its outputs stay unset for
+// everything below.
+func (v *validator) checkRedrawnRequestIsRead(file, where string, ref *UseRef) {
 	target, ok := v.cfg.Request[ref.Use]
 	if !ok || target.IsSafe() {
 		return
 	}
 	v.diags.Add(Diagnostic{
 		Severity: SeverityError,
-		File:     k.File,
-		Summary: fmt.Sprintf("request %q is a %s, which a klyft never runs between its steps",
-			ref.Use, target.MethodOrDefault()),
-		Detail: "Steps redraw as someone types, so only reads happen there.\n" +
+		File:     file,
+		Summary: fmt.Sprintf("request %q is a %s, which %s",
+			ref.Use, target.MethodOrDefault(), where),
+		Detail: "It redraws as someone types, so only reads happen there.\n" +
 			"This block would be skipped every time, and anything it declares\nwould stay unset.",
 		Hint: "Move it to [[submit]], which is where a klyft writes.",
 	})
@@ -676,14 +688,14 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 	v.exprOnly(file, where+" disabled", c.Disabled)
 	v.checkPlainText(file, where, map[string]string{fieldLabel: c.Label})
 
-	if c.IsSet() {
-		if c.Type != WidgetButton {
-			v.diags.Add(notAButton(file, where))
-		}
-		v.checkActionTargets(file, where, c.Action)
-		v.checkDestructiveHasConfirm(file, where, c.Action)
-		v.checkActionLook(file, where, c.Label, c.Action)
+	switch {
+	case c.Type == WidgetButton:
+		v.checkActionShape(file, where, c.Label, c.Action)
+	case c.IsSet():
+		v.diags.Add(notAButton(file, where))
+	}
 
+	if c.IsSet() {
 		// Compiled but not scope-checked, like everything else in a column: the
 		// row's fields are unknowable here. A confirm that fails to compile
 		// renders empty, and an empty confirm is a destructive button with
@@ -709,13 +721,9 @@ func notAButton(file, where string) Diagnostic {
 
 // checkAction validates a button's destination and wiring.
 func (v *validator) checkAction(file, where, label string, a Action, scope *Scope) {
-	if !a.IsSet() {
-		v.diags.Errorf(file, 0, "%s is a button but names neither a request nor a klyft", where)
+	if !v.checkActionShape(file, where, label, a) {
 		return
 	}
-	v.checkActionTargets(file, where, a)
-	v.checkDestructiveHasConfirm(file, where, a)
-	v.checkActionLook(file, where, label, a)
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
 		v.checkDeclaredInputs(file, where, requestInputNames(target), a.Input, scope, target.File)
@@ -723,6 +731,23 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
 		v.checkScope(file, where+" confirm", t, scope, BuiltinRow, BuiltinIndex)
 	}
+}
+
+// checkActionShape validates a button's destination and how it is drawn, and
+// reports whether it names one at all.
+//
+// Everything here is independent of scope, which is what lets a column share it:
+// a column's expressions read a row klyft cannot know, so they are compiled and
+// no more.
+func (v *validator) checkActionShape(file, where, label string, a Action) bool {
+	if !a.IsSet() {
+		v.diags.Errorf(file, 0, "%s is a button but names neither a request nor a klyft", where)
+		return false
+	}
+	v.checkActionTargets(file, where, a)
+	v.checkDestructiveHasConfirm(file, where, a)
+	v.checkActionLook(file, where, label, a)
+	return true
 }
 
 // checkDestructiveHasConfirm refuses an irreversible action with nothing asked

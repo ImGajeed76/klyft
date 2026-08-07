@@ -1120,3 +1120,33 @@ func TestAFormInputDefaultMayReadAWiredSibling(t *testing.T) {
 		t.Error("a default reading a later self-answered sibling should be refused")
 	}
 }
+
+// A form's request blocks run while it draws, and it draws on every keystroke,
+// so only reads happen there. A klyft refused a write between its steps and a
+// form said nothing, though it is the same chain and the same reason: the block
+// would be skipped every time and everything it declares would stay unset.
+func TestAFormRefusesAWriteInARequestBlock(t *testing.T) {
+	wantError(t, loadAndValidate(t, map[string]string{
+		"klyft.toml":      minimalGlobal,
+		"requests/w.toml": "[send]\nmethod = \"POST\"\npath = \"/x\"\n",
+		"forms/f.toml": "[[request]]\nuse = \"w\"\n\n" +
+			"[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n",
+	}), "which a form never runs while it draws")
+}
+
+// A widget button naming nothing is refused; a column button reached none of
+// those checks, so it drew a button that fires nothing.
+func TestAButtonMustNameSomethingToDo(t *testing.T) {
+	for _, tc := range []struct{ name, view string }{
+		{"widget", "title = \"V\"\n\n[[widget]]\ntype = \"button\"\nlabel = \"Go\"\n"},
+		{"column", "title = \"V\"\n\n[[widget]]\ntype = \"table\"\nlabel = \"T\"\nsource = \"{{ [] }}\"\n\n" +
+			"[[widget.column]]\ntype = \"button\"\nlabel = \"Go\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantError(t, loadAndValidate(t, map[string]string{
+				"klyft.toml":   minimalGlobal,
+				"views/v.toml": tc.view,
+			}), "names neither a request nor a klyft")
+		})
+	}
+}

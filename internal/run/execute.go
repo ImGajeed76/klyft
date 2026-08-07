@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -667,9 +668,7 @@ func (e *Executor) upstreamMessage(body []byte, status int) string {
 // cloneScope copies a scope so a request cannot alter its caller's state.
 func cloneScope(s eval.Scope) eval.Scope {
 	out := make(eval.Scope, len(s)+2)
-	for k, v := range s {
-		out[k] = v
-	}
+	maps.Copy(out, s)
 	return out
 }
 

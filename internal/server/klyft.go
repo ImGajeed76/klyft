@@ -567,11 +567,7 @@ func (s *Server) checkKlyft(
 	return bad
 }
 
-func mergeScope(into, from eval.Scope) {
-	for name, v := range from {
-		into[name] = v
-	}
-}
+func mergeScope(into, from eval.Scope) { maps.Copy(into, from) }
 
 // stepNeedsRequests reports whether reading a step back from what the browser
 // posted would reach a different answer than drawing it.

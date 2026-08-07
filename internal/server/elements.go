@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -233,9 +234,7 @@ func withOwnValue(scope eval.Scope, e *config.Element, view *web.ElementView) ev
 		return scope
 	}
 	out := make(eval.Scope, len(scope)+1)
-	for k, v := range scope {
-		out[k] = v
-	}
+	maps.Copy(out, scope)
 	out[e.Name] = elementValue(e.Type, view.Values, view.Value)
 	return out
 }

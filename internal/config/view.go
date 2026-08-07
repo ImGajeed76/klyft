@@ -1,5 +1,7 @@
 package config
 
+import "slices"
+
 // WidgetType names a kind of view widget.
 type WidgetType string
 
@@ -20,14 +22,7 @@ var WidgetTypes = []WidgetType{
 }
 
 // IsValid reports whether t names a widget klyft knows how to render.
-func (t WidgetType) IsValid() bool {
-	for _, known := range WidgetTypes {
-		if t == known {
-			return true
-		}
-	}
-	return false
-}
+func (t WidgetType) IsValid() bool { return slices.Contains(WidgetTypes, t) }
 
 // Action is what a button does: fire one request, or open one klyft.
 //

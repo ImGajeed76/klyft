@@ -1,5 +1,7 @@
 package config
 
+import "slices"
+
 // ElementType names a kind of form control.
 type ElementType string
 
@@ -25,14 +27,7 @@ var ElementTypes = []ElementType{
 }
 
 // IsValid reports whether t names an element klyft knows how to render.
-func (t ElementType) IsValid() bool {
-	for _, known := range ElementTypes {
-		if t == known {
-			return true
-		}
-	}
-	return false
-}
+func (t ElementType) IsValid() bool { return slices.Contains(ElementTypes, t) }
 
 // CollectsValue reports whether this element contributes a value to state.
 // A label displays and collects nothing.

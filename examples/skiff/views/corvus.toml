@@ -1,0 +1,48 @@
+# One project's deployments. Corvus is new and has nothing in it yet, which is
+# what makes this the example's empty state.
+
+title = "Corvus"
+
+[[request]]
+use = "list-deployments"
+
+  [request.input]
+  project = "corvus"
+
+[[widget]]
+type = "text"
+span = 8
+label = "About"
+value = "Corvus is the newest project. It has one environment, staging, and nothing running in it."
+
+# An empty page should say what to do next rather than only that it is empty,
+# so the action sits beside the table instead of in the copy below it.
+[[widget]]
+type = "button"
+span = 4
+label = "Deploy a service"
+icon = "rocket"
+klyft = "deploy"
+
+[[widget]]
+type = "table"
+source = "{{ deployments }}"
+empty = "Nothing deployed to Corvus yet."
+
+  [[widget.column]]
+  label = "Service"
+  value = "{{ service }}"
+
+  [[widget.column]]
+  label = "Environment"
+  value = "{{ environment }}"
+
+  [[widget.column]]
+  label = "Version"
+  value = "{{ version }}"
+  mono = true
+
+  [[widget.column]]
+  label = "Status"
+  type = "badge"
+  value = "{{ status }}"

@@ -1,6 +1,0 @@
-[send]
-method = "GET"
-path = "/cluster/nextid"
-
-[output]
-vmid = "{{ response.data }}"

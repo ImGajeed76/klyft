@@ -1,0 +1,12 @@
+# A deploy outlives its response and answers with a task id, so this is what
+# the poll blocks point at. Its outputs are what an `until` reads as `poll.*`.
+
+[input]
+task = { required = true }
+
+[send]
+path = "/tasks/{{ task }}"
+
+[output]
+state = "{{ response.data.state }}"
+ok = "{{ response.data.ok }}"

@@ -55,7 +55,7 @@ Runs the server. Bare `klyft` does the same thing, because that is what people t
 | `-port` | Override the configured port. |
 
 ```bash
-klyft serve -config ./examples/showcase -port 55939
+klyft serve -config ./examples/skiff -port 55939
 ```
 
 ## `klyft verify`

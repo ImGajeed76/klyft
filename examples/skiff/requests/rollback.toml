@@ -1,0 +1,22 @@
+# Puts the previous version back. Skiff cannot undo it, so the view asks first.
+
+[input]
+deployment = { required = true }
+service = { required = true }
+
+[send]
+method = "POST"
+path = "/deployments/{{ deployment }}/rollback"
+
+[send.poll]
+use = "task-status"
+interval = "2s"
+timeout = "180s"
+until = "{{ poll.state == 'finished' }}"
+success = "{{ poll.ok }}"
+
+[send.poll.input]
+task = "{{ response.data.task }}"
+
+[meta]
+title = "Roll back {{ service }}"

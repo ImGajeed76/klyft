@@ -1,0 +1,53 @@
+# klyft pointed at Skiff, an invented deployment service.
+#
+# Nothing here is built into klyft. This is an ordinary config that happens to
+# describe Skiff's API, and it is the worked example the docs walk through.
+#
+# Run it against the fake upstream in this repo:
+#
+#   go run ./cmd/klyft-fakeapi
+#   go run ./cmd/klyft serve -config ./examples/skiff
+
+title = "Skiff"
+
+[server]
+port = 55938
+
+[api]
+base_url = "http://127.0.0.1:8500/v1"
+timeout = "10s"
+
+# klyft holds no accounts of its own. The visitor pastes a Skiff API token and
+# klyft forwards it; Skiff decides what they may do. There is no authorization
+# logic here to get wrong, and no privileged service account to compromise.
+[[credential]]
+name = "skiff_token"
+input = true
+label = "Skiff API token"
+help = "anything; the fake upstream does not check it"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.skiff_token }}"
+
+[[sidebar]]
+icon = "layers"
+name = "Deployments"
+view = "deployments"
+
+[[sidebar]]
+icon = "circle-dashed"
+name = "Corvus"
+view = "corvus"
+
+[[sidebar]]
+divider = true
+
+[[sidebar]]
+icon = "rocket"
+name = "Deploy"
+klyft = "deploy"
+
+# A preset is the code shadcn's picker hands you. It carries every choice at
+# once, and any field set explicitly overrides what it chose.
+[theme]
+preset = "bfDCFCGh6"

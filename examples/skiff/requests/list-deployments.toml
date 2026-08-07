@@ -1,0 +1,17 @@
+# Every deployment, or one project's.
+#
+# project is declared with no constraints, so a caller may wire it or leave it
+# alone. Unwired it is undefined, the query pair evaluates to nothing, and klyft
+# drops the pair rather than sending an empty filter.
+
+[input]
+project = {}
+
+[send]
+path = "/deployments"
+
+[send.query]
+project = "{{ project }}"
+
+[output]
+deployments = "{{ response.data }}"

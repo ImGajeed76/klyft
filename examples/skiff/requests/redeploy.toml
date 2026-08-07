@@ -1,0 +1,23 @@
+# Building the same version again. Safe to repeat, which is why the view offers
+# it without a confirmation.
+
+[input]
+deployment = { required = true }
+service = { required = true }
+
+[send]
+method = "POST"
+path = "/deployments/{{ deployment }}/redeploy"
+
+[send.poll]
+use = "task-status"
+interval = "2s"
+timeout = "180s"
+until = "{{ poll.state == 'finished' }}"
+success = "{{ poll.ok }}"
+
+[send.poll.input]
+task = "{{ response.data.task }}"
+
+[meta]
+title = "Redeploy {{ service }}"

@@ -98,21 +98,19 @@ Three rules make the rest fall out:
 
 ## Running it
 
+`examples/skiff` is a complete config for Skiff, an invented deployment
+service, and there is a fake upstream in the repo that serves it. Together they
+run with nothing installed and nothing to point at:
+
 ```bash
+go run ./cmd/klyft-fakeapi          # the invented API, on :8500
 go build -o klyft ./cmd/klyft
-./klyft verify -config ./examples/showcase
-./klyft serve  -config ./examples/showcase
+./klyft verify -config ./examples/skiff
+./klyft serve  -config ./examples/skiff
 ```
 
-`examples/showcase` exercises every widget and control, which makes it the
-fastest way to see what is available.
-
-There is a fake upstream in the repo for trying things without pointing at
-anything real:
-
-```bash
-go run ./cmd/klyft-fakeapi
-```
+Skiff is the same example the documentation walks through, so everything
+written there is something you can run.
 
 For a real install, `klyft install` writes a systemd unit and a service account,
 and `klyft apply` reloads a running instance only if the new config validates.

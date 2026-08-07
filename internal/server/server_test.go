@@ -309,9 +309,9 @@ target = "{{ target }}"
 	}
 }
 
-// The shape examples/proxmox uses: a toggle deciding whether the last submit
+// The shape examples/skiff uses: a toggle deciding whether the last submit
 // runs. A browser posts a toggle as text, so without the type crossing with it
-// `!start_now` fails on a string and the guest starts anyway.
+// `!migrate` fails on a string and the second submit runs anyway.
 func TestAToggleCanDisableASubmit(t *testing.T) {
 	files := fixture()
 	files["forms/pick.toml"] = `

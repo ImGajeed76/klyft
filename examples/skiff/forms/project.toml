@@ -1,0 +1,23 @@
+# Blocks run top to bottom, so the list is fetched before the control that
+# offers it.
+
+[[request]]
+use = "list-projects"
+
+[[element]]
+name = "project"
+type = "select"
+label = "Project"
+help = "Environments differ per project, so this decides the next step"
+options = "{{ projects }}"
+option_value = "id"
+option_label = "name"
+
+  [[element.validate]]
+  required = true
+  message = "Pick a project"
+
+# Only this name reaches the klyft. The fetched project list stays local and is
+# discarded.
+[output]
+project = "{{ project }}"

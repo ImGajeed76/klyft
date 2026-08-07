@@ -1,0 +1,23 @@
+# Runs a project's pending migrations against one environment. Separate from
+# the deploy so a klyft can decide per run whether to include it.
+
+[input]
+project = { required = true }
+environment = { required = true }
+
+[send]
+method = "POST"
+path = "/projects/{{ project }}/environments/{{ environment }}/migrations"
+
+[send.poll]
+use = "task-status"
+interval = "2s"
+timeout = "180s"
+until = "{{ poll.state == 'finished' }}"
+success = "{{ poll.ok }}"
+
+[meta]
+title = "Migrations on {{ environment }}"
+
+[send.poll.input]
+task = "{{ response.data.task }}"

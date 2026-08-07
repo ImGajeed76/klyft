@@ -1,6 +1,0 @@
-[send]
-method = "GET"
-path = "/showcase/empty"
-
-[output]
-nothing = "{{ response.data }}"

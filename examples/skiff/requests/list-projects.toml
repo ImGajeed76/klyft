@@ -1,0 +1,5 @@
+[send]
+path = "/projects"
+
+[output]
+projects = "{{ response.data }}"

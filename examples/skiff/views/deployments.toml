@@ -1,0 +1,83 @@
+title = "Deployments"
+refresh = "10s"
+
+[[request]]
+use = "list-deployments"
+
+# All three read the list already fetched above rather than asking Skiff
+# anything more.
+[[widget]]
+type = "stat"
+span = 4
+label = "Live"
+value = "{{ len(filter(deployments, .status == 'live')) }}"
+
+[[widget]]
+type = "stat"
+span = 4
+label = "Building"
+value = "{{ len(filter(deployments, .status == 'building')) }}"
+
+[[widget]]
+type = "stat"
+span = 4
+label = "Failed"
+value = "{{ len(filter(deployments, .status == 'failed')) }}"
+
+[[widget]]
+type = "table"
+source = "{{ deployments }}"
+empty = "Nothing deployed yet."
+
+  [[widget.column]]
+  label = "Service"
+  value = "{{ service }}"
+
+  [[widget.column]]
+  label = "Project"
+  value = "{{ project }}"
+
+  [[widget.column]]
+  label = "Environment"
+  value = "{{ environment }}"
+
+  # mono is declared, not inferred: a commit hash is compared character by
+  # character, and klyft cannot tell that by looking at it.
+  [[widget.column]]
+  label = "Version"
+  value = "{{ version }}"
+  mono = true
+
+  [[widget.column]]
+  label = "Status"
+  type = "badge"
+  value = "{{ status }}"
+
+  [[widget.column]]
+  label = "Deployed"
+  value = "{{ deployed }}"
+
+  # Row fields are in scope here, which is what lets these requests stay
+  # generic enough to be called from a form as well.
+  [[widget.column]]
+  label = "Redeploy"
+  type = "button"
+  icon = "rotate-cw"
+  style = "outline"
+  request = "redeploy"
+
+    [widget.column.input]
+    deployment = "{{ id }}"
+    service = "{{ service }}"
+
+  [[widget.column]]
+  label = "Roll back"
+  type = "button"
+  icon = "undo-2"
+  style = "destructive"
+  request = "rollback"
+  confirm = "Roll {{ service }} back to the version before {{ version }}?"
+
+    [widget.column.input]
+    deployment = "{{ id }}"
+    service = "{{ service }}"

@@ -1,0 +1,12 @@
+# Environments belong to a project, so this is scoped to one rather than
+# listing everything. That is what makes the deploy flow's second dropdown
+# depend on its first.
+
+[input]
+project = { required = true }
+
+[send]
+path = "/projects/{{ project }}/environments"
+
+[output]
+environments = "{{ response.data }}"

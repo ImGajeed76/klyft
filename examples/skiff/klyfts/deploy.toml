@@ -1,0 +1,36 @@
+title = "Deploy"
+icon = "rocket"
+
+[[step]]
+title = "Project"
+form = "project"
+
+# The second step receives exactly what is wired here and nothing else, which
+# is what lets target.toml be read on its own and moved to another klyft.
+[[step]]
+title = "Target"
+form = "target"
+
+  [step.input]
+  project = "{{ project }}"
+
+# Steps first, then submit. Submit is the only place in a klyft where anything
+# is written, so there is exactly one path that changes Skiff.
+[[submit]]
+use = "deploy"
+
+  [submit.input]
+  project = "{{ project }}"
+  environment = "{{ environment }}"
+  service = "{{ service }}"
+  version = "{{ version }}"
+
+# Runs only when the toggle asked for it. A browser posts a toggle as text, so
+# the type has to survive the crossing for `!migrate` to mean anything.
+[[submit]]
+use = "run-migrations"
+disabled = "{{ !migrate }}"
+
+  [submit.input]
+  project = "{{ project }}"
+  environment = "{{ environment }}"

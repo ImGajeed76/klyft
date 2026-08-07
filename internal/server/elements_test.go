@@ -7,7 +7,8 @@ import (
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
-// The DNS-label pattern used in examples/proxmox.
+// A pattern with a quantifier and a group in it, so the test covers one that a
+// naive escaper would mangle on the way to the HTML attribute.
 const dnsLabel = "[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?"
 
 func TestConstraintsHold(t *testing.T) {

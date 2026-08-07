@@ -441,15 +441,7 @@ func (s *Server) walkBlocks(
 			if trail.landed >= 0 || ref.Index >= len(k.Request) {
 				continue
 			}
-			call := &k.Request[ref.Index]
-			target, ok := s.conf().Request[call.Use]
-			if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
-				continue
-			}
-			res := exec.Do(ctx, target, call.Input, scope)
-			for name, v := range res.Outputs {
-				scope[name] = v
-			}
+			s.runReadBlock(ctx, exec, &k.Request[ref.Index], scope)
 
 		case config.BlockStep:
 			if seen >= len(steps) {

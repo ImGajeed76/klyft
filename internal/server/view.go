@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -82,22 +83,13 @@ func (s *Server) runViewChain(
 		}
 		call := &view.Request[ref.Index]
 
-		// Only reads, the same rule a form's and a klyft's request blocks
-		// follow. A view is fetched with GET, from a link, a prefetch, a
-		// restored tab or an image on someone else's page, so it is the one
-		// chain no CSRF check can cover and it has to refuse writes itself.
-		// Load already warns about a mutating request here.
-		target, ok := s.conf().Request[call.Use]
-		if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
+		res := s.runReadBlock(ctx, exec, call, scope)
+		if res == nil {
 			continue
 		}
-
-		res := exec.Do(ctx, target, call.Input, scope)
 		switch res.Outcome {
 		case run.OutcomeOK:
-			for k, v := range res.Outputs {
-				scope[k] = v
-			}
+			// Outputs are already merged.
 		case run.OutcomeSkipped:
 			// Deliberate, so nothing to report.
 		case run.OutcomeFailed, run.OutcomeError, run.OutcomeTimedOut:
@@ -115,6 +107,34 @@ func (s *Server) lookupRequest(id string) *config.Request { return s.conf().Requ
 // executorFor builds an executor for one visitor's credentials.
 func (s *Server) executorFor(creds map[string]string) *run.Executor {
 	return run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+}
+
+// runReadBlock runs one request block from a chain that draws a page, merging
+// what it produced into the scope the blocks below will see.
+//
+// The read-only test lives here rather than at each call site because it is the
+// rule that keeps writes out of anything a GET renders, and three chains draw:
+// a view, a form, and a klyft between its steps. Written out three times, a
+// fourth chain has to remember it. A form and a klyft refuse a write at load,
+// so there this is the second guard; a view only warns, because a view is the
+// one chain anything can trigger and it has to refuse writes itself.
+//
+// Returns nil when the block did not run, which is not a failure: a disabled
+// call site and a request that is not a read both mean the config asked for
+// nothing here.
+func (s *Server) runReadBlock(
+	ctx context.Context, exec *run.Executor, call *config.UseRef, scope eval.Scope,
+) *run.Result {
+	target, ok := s.conf().Request[call.Use]
+	if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
+		return nil
+	}
+
+	res := exec.Do(ctx, target, call.Input, scope)
+	// Unconditional because a request only declares outputs once it has
+	// succeeded; anything else leaves them empty.
+	maps.Copy(scope, res.Outputs)
+	return res
 }
 
 // callDisabled reports whether a call site turned itself off. Separate from the

@@ -117,15 +117,10 @@ func elementValue(t config.ElementType, all []string, single string) any {
 func (s *Server) runFormRequest(
 	ctx context.Context, exec *run.Executor, call *config.UseRef, local eval.Scope,
 ) {
-	target, ok := s.conf().Request[call.Use]
-	// Only reads happen while a form is being drawn. A form is re-rendered on
-	// every keystroke, so anything with a side effect here would fire dozens of
-	// times.
-	if !ok || !target.IsSafe() || s.callDisabled(call, local) {
+	res := s.runReadBlock(ctx, exec, call, local)
+	if res == nil {
 		return
 	}
-
-	res := exec.Do(ctx, target, call.Input, local)
 	switch res.Outcome {
 	case run.OutcomeOK:
 		// Nothing to say.
@@ -138,10 +133,6 @@ func (s *Server) runFormRequest(
 		s.log.Warn("form request",
 			"request", call.Use,
 			"outcome", string(res.Outcome), "message", res.Message)
-	}
-
-	for name, v := range res.Outputs {
-		local[name] = v
 	}
 }
 

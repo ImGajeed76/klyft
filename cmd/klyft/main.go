@@ -294,10 +294,18 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	}
 	r.Blank()
 
+	// No WriteTimeout on purpose. A view renders only after its whole request
+	// chain has come back, and each of those is bounded by the config's own
+	// api.timeout, so any figure here would be a second deadline racing the one
+	// the config set, cutting off a page that was still legitimately working.
+	// ReadTimeout and IdleTimeout bound what a client can hold open, which is
+	// the part klyft can size without knowing anybody's upstream.
 	httpSrv := &http.Server{
 		Addr:              addr,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	if err := httpSrv.ListenAndServe(); err != nil {
 		r.Errorf("%v", err)

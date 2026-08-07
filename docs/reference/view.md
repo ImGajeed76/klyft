@@ -145,9 +145,12 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       source = "{{ deployments }}"
       max_height = "24rem"
       empty = "Nothing deployed here."
+      row_name = "{{ service }}"
       ```
 
       Inside a column's expressions, `row` is the current item and `index` is its position.
+
+      `row_name` says what to call a row, and only a button column reads it: a table of ten rows otherwise offers a screen reader ten buttons all announced "Roll back". Declared rather than guessed, because klyft cannot tell which of your fields a person would name a row by. Unset, a button reads only its own label.
 
     - **`button`**
 

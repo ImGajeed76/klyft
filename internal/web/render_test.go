@@ -445,3 +445,29 @@ func TestDestructiveButtonLooksDifferent(t *testing.T) {
 		t.Error("a destructive row button must not look like a routine one")
 	}
 }
+
+// The Forget button clears the server's half by posting, and the browser's half
+// through a listener that finds the form by attribute. Those two live in
+// different files and nothing links them, so a rename in either leaves Forget
+// silently keeping the run history it is supposed to drop.
+func TestForgetIsWiredToTheScriptThatClearsRuns(t *testing.T) {
+	const hook = "data-forget"
+
+	page := samplePage()
+	page.CanForget = true
+	html := renderSample(t, page)
+	if !strings.Contains(html, hook) {
+		t.Errorf("the layout does not carry %s, so the listener finds no form", hook)
+	}
+
+	script, err := assetFS.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), hook) {
+		t.Errorf("app.js does not look for %s, so the run history survives Forget", hook)
+	}
+	if !strings.Contains(string(script), "RUNS_KEY") {
+		t.Error("app.js no longer names RUNS_KEY, which is what Forget removes")
+	}
+}

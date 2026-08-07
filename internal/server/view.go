@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
@@ -31,6 +32,10 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	page := s.page(r, viewTitle(view), "/views/"+id)
 	if d := view.Refresh.Duration(); d > 0 {
 		page.Refresh = view.Refresh.String()
+		// Seconds rather than the config's own spelling: htmx parses its own
+		// duration syntax, and "1m30s" is not one of its.
+		page.RefreshEvery = strconv.Itoa(int(d.Seconds()))
+		page.RefreshURL = "/views/" + id
 	}
 
 	scope, failures := s.runViewChain(r.Context(), view, s.credentials(r))
@@ -159,7 +164,7 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		MaxHeight:   w.MaxHeight,
 		Icon:        w.Icon,
 		ButtonClass: web.ButtonClassFor(w.Style),
-		Confirm:     s.text(w.Confirm, scope),
+		Confirm:     s.confirmText(w.Action, scope),
 		Empty:       s.text(w.Empty, scope),
 	}
 
@@ -285,7 +290,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 	case config.WidgetButton:
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
-		cell.Confirm = s.text(c.Confirm, rowScope)
+		cell.Confirm = s.confirmText(c.Action, rowScope)
 		cell.ButtonClass = web.ButtonClassFor(c.Style)
 		cell.Icon = c.Icon
 		cell.RowName = rowLabel(fields)
@@ -307,6 +312,23 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 	}
 	cell.Mono = c.Mono
 	return cell
+}
+
+// confirmText renders the question a button asks before it fires.
+//
+// A destructive one never loses it. The config asked for a confirmation, and an
+// expression that came out empty, because it read a field this row does not
+// have, would otherwise leave an irreversible action one click away. The
+// fallback says only what `destructive` already declared, so klyft is not
+// guessing what the request does.
+func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
+	if text := s.text(a.Confirm, scope); text != "" {
+		return text
+	}
+	if a.IsDestructive() {
+		return "This cannot be undone. Continue?"
+	}
+	return ""
 }
 
 // rowLabel picks something human to name a row by, so a button's accessible

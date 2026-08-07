@@ -25,7 +25,7 @@ import (
 // It also returns the form's scope after every block, which is what [output]
 // is evaluated over.
 func (s *Server) buildElements(
-	form *config.Form, values formValues, scope eval.Scope, creds map[string]string,
+	form *config.Form, values formValues, prefix string, scope eval.Scope, creds map[string]string,
 ) ([]web.ElementView, eval.Scope) {
 	if form == nil {
 		return nil, nil
@@ -57,7 +57,7 @@ func (s *Server) buildElements(
 			}
 			e := &form.Element[ref.Index]
 
-			view, visible := s.buildElement(e, values, local)
+			view, visible := s.buildElement(e, values, prefix, local)
 			if !visible {
 				continue
 			}
@@ -67,16 +67,28 @@ func (s *Server) buildElements(
 			// block can depend on it, and reads the scope from before this
 			// point.
 			if e.Type.CollectsValue() && e.Name != "" {
-				local[e.Name] = elementValue(e.Type, view.Values,
-					valueOrDefault(values.One(e.Name), view.Value))
+				local[e.Name] = elementValue(e.Type, view.Values, view.Value)
 			}
 		}
 	}
 	return out, local
 }
 
-// ToggleOn is the value a checked toggle posts, set by the template.
-const ToggleOn = "true"
+func toggleOn(value string) bool { return value == web.ToggleOn }
+
+// fieldPrefix namespaces one step's controls on the wire: element names are
+// form-local, so two steps may both collect a "host" and one key for both would
+// let the later answer stand in for the earlier.
+func fieldPrefix(step int) string { return "s" + strconv.Itoa(step) + "_" }
+
+// fieldName is the wire name for one control. A label collects nothing and is
+// never posted, so it gets no name rather than a bare prefix.
+func fieldName(prefix, name string) string {
+	if name == "" {
+		return ""
+	}
+	return prefix + name
+}
 
 // elementValue gives a collected value the shape an expression expects.
 //
@@ -87,7 +99,7 @@ func elementValue(t config.ElementType, all []string, single string) any {
 	case config.ElementMultiselect:
 		return anyList(all)
 	case config.ElementToggle:
-		return single == ToggleOn
+		return toggleOn(single)
 	default:
 		return single
 	}
@@ -134,31 +146,19 @@ func anyList(in []string) []any {
 	return out
 }
 
-func valueOrDefault(posted, rendered string) string {
-	if posted != "" {
-		return posted
-	}
-	return rendered
-}
-
 // buildElement evaluates one control. The second return is whether it renders
 // at all.
 func (s *Server) buildElement(
-	e *config.Element, values formValues, scope eval.Scope,
+	e *config.Element, values formValues, prefix string, scope eval.Scope,
 ) (web.ElementView, bool) {
-	if !e.Visible.IsZero() {
-		visible, err := s.exprCache().EvalBool(string(e.Visible), scope)
-		if err != nil {
-			s.log.Warn("element visible", "element", e.Name, "error", err)
-		}
-		if !visible {
-			return web.ElementView{}, false
-		}
+	if !s.elementVisible(e, scope) {
+		return web.ElementView{}, false
 	}
 
 	view := web.ElementView{
 		Kind:        string(e.Type),
 		Name:        e.Name,
+		Field:       fieldName(prefix, e.Name),
 		Label:       e.Label,
 		Help:        s.text(e.Help, scope),
 		Placeholder: e.Placeholder,
@@ -171,12 +171,16 @@ func (s *Server) buildElement(
 
 	// A posted value wins over a default: the default is what to start from,
 	// not what to keep reverting to.
-	view.Values = values.All(e.Name)
-	if values.Has(e.Name) {
-		view.Value = values.One(e.Name)
-	} else if !e.Default.IsZero() {
+	view.Values = values.All(view.Field)
+	switch {
+	case values.Has(view.Field):
+		view.Value = values.One(view.Field)
+	case !e.Default.IsZero():
 		view.Value = s.text(e.Default, scope)
 	}
+
+	view.Checked = e.Type == config.ElementToggle && toggleOn(view.Value)
+	view.Collects = e.Type.CollectsValue()
 
 	if e.Type.HasOptions() {
 		selected := view.Values
@@ -188,6 +192,21 @@ func (s *Server) buildElement(
 	s.applyValidation(&view, e, withOwnValue(scope, e, &view))
 
 	return view, true
+}
+
+// elementVisible answers whether a control is part of the form at this point.
+//
+// One definition, because drawing the form and reading its answers back have to
+// agree: a control the form hid contributes nothing either way.
+func (s *Server) elementVisible(e *config.Element, scope eval.Scope) bool {
+	if e.Visible.IsZero() {
+		return true
+	}
+	visible, err := s.exprCache().EvalBool(string(e.Visible), scope)
+	if err != nil {
+		s.log.Warn("element visible", "element", e.Name, "error", err)
+	}
+	return visible
 }
 
 // emptyIsAnAnswer reports whether a control posting nothing has still been
@@ -413,6 +432,8 @@ func (s *Server) applyConstraint(view *web.ElementView, f config.RuleField, scop
 
 	switch f.Name {
 	case config.FieldRequired:
+		// Not eval.Truthy: the text came from a boolean expression, so "false"
+		// means false rather than a non-empty string.
 		view.Required = rendered != "" && rendered != "false"
 	case config.FieldMin:
 		view.Min = rendered

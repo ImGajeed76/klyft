@@ -22,8 +22,13 @@ const runTTL = 15 * time.Minute
 // there is nothing to guess, so klyft needs no notion of who a visitor is and
 // cannot leak one visitor's runs to another.
 type Run struct {
-	ID       string
-	Request  string
+	ID string
+	// Request is the request id, or the klyft id when Kind is KindKlyft.
+	Request string
+	// Kind says which of the two things this run is. Recorded rather than
+	// inferred from the plan: an empty plan is a valid klyft, and a run has no
+	// plan yet in the moment between starting and the first poll.
+	Kind     string
 	Started  time.Time
 	Finished time.Time
 	Outcome  string
@@ -74,22 +79,40 @@ func NewRunStore() *RunStore {
 	return &RunStore{runs: make(map[string]*Run)}
 }
 
-// Start records a run beginning and returns it.
+// The two things a run can be. A request describes itself through its own meta
+// block; a klyft is a container for several and describes nothing.
+const (
+	KindRequest = "request"
+	KindKlyft   = "klyft"
+)
+
+// Start records one request beginning.
+func (s *RunStore) Start(id, request string) *Run {
+	return s.start(&Run{ID: id, Request: request, Kind: KindRequest})
+}
+
+// StartKlyft records a submit beginning.
 //
-// plan names the requests this run intends to make, in order, so the whole
-// shape is visible from the first moment. Showing only what has finished makes
-// a three-request flow look like a one-request flow that keeps growing.
-func (s *RunStore) Start(id, request string, plan []string) *Run {
+// plan names the requests it intends to make, in order, so the whole shape is
+// visible from the first moment. Showing only what has finished makes a
+// three-request flow look like a one-request flow that keeps growing.
+func (s *RunStore) StartKlyft(id, klyft, title string, plan []string) *Run {
+	r := &Run{ID: id, Request: klyft, Kind: KindKlyft, Title: title}
+	for _, name := range plan {
+		r.Steps = append(r.Steps, RunStep{Request: name, Outcome: web.OutcomePending})
+	}
+	return s.start(r)
+}
+
+func (s *RunStore) start(r *Run) *Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.sweepLocked()
 
-	r := &Run{ID: id, Request: request, Started: time.Now(), Outcome: web.OutcomeRunning}
-	for _, name := range plan {
-		r.Steps = append(r.Steps, RunStep{Request: name, Outcome: web.OutcomePending})
-	}
-	s.runs[id] = r
+	r.Started = time.Now()
+	r.Outcome = web.OutcomeRunning
+	s.runs[r.ID] = r
 	return r
 }
 
@@ -185,22 +208,38 @@ func (s *RunStore) DropPending(id string) {
 	r.Steps = kept
 }
 
-// Finish records how a run ended.
+// Finish records how a single request's run ended, including what its meta
+// block said about it.
 func (s *RunStore) Finish(id string, res *run.Result) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if r := s.finishLocked(id, res); r != nil {
+		r.Title = res.Title
+		r.Details = res.Details
+	}
+}
+
+// FinishKlyft records how a klyft's submit ended. No description: a meta block
+// belongs to the request that declared it, and a klyft ran several.
+func (s *RunStore) FinishKlyft(id string, res *run.Result) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.finishLocked(id, res)
+}
+
+func (s *RunStore) finishLocked(id string, res *run.Result) *Run {
 	r, ok := s.runs[id]
 	if !ok {
-		return
+		return nil
 	}
 	r.Finished = time.Now()
 	r.Outcome = string(res.Outcome)
 	r.Message = res.Message
 	r.Status = res.Status
 	r.Polls = res.Polls
-	r.Title = res.Title
-	r.Details = res.Details
+	return r
 }
 
 // Get returns a run by id.
@@ -273,7 +312,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 
 	scope := scopeFromQuery(r.URL.Query())
 	creds := s.credentials(r)
-	s.runs.Start(id, name, nil)
+	s.runs.Start(id, name)
 
 	// Detached from the request context on purpose: the run outlives the HTTP
 	// call that started it, and cancelling because the browser moved on would
@@ -303,6 +342,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 const (
 	fieldID      = "id"
 	fieldRequest = "request"
+	fieldKind    = "kind"
 	fieldBadge   = "badge"
 	fieldTitle   = "title"
 	fieldDetails = "details"
@@ -315,10 +355,18 @@ const (
 // page to start following it without any page-specific script.
 func writeRunStarted(w http.ResponseWriter, id, name string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("HX-Trigger",
-		`{"klyft:run-started":{"`+fieldID+`":"`+id+`","`+fieldRequest+`":"`+name+`"}}`)
+	w.Header().Set("HX-Trigger", runStartedTrigger(id, name, KindRequest))
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, map[string]any{fieldID: id, fieldRequest: name})
+}
+
+// runStartedTrigger tells the panel what has begun, kind included: the row is
+// drawn from this before any poll answers, and a klyft that arrives looking
+// like a request draws the wrong icon and offers the wrong click.
+func runStartedTrigger(id, name, kind string) string {
+	return `{"klyft:run-started":{"` + fieldID + `":"` + id +
+		`","` + fieldRequest + `":"` + name +
+		`","` + fieldKind + `":"` + kind + `"}}`
 }
 
 // handleRun reports on a run by its id.
@@ -339,6 +387,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{
 		fieldID:      run.ID,
 		fieldRequest: run.Request,
+		fieldKind:    run.Kind,
 		fieldTitle:   run.Title,
 		fieldDetails: run.Details,
 		"outcome":    run.Outcome,

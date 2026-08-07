@@ -156,6 +156,13 @@
     p.body.classList.toggle("hidden", !open);
     p.toggle.setAttribute("aria-expanded", open ? "true" : "false");
     if (p.chevron) p.chevron.style.transform = open ? "rotate(90deg)" : "";
+
+    // Told to the server so the next page renders at this height already. A
+    // panel that opens itself after first paint moves what is above it.
+    document.cookie =
+      "klyft-runs-open=" + (open ? "1" : "0") +
+      "; path=/; max-age=31536000; samesite=strict" +
+      (location.protocol === "https:" ? "; secure" : "");
   }
 
   function initRunPanel() {
@@ -227,14 +234,23 @@
     runs.forEach(function (r) {
       p.list.appendChild(runRow(r));
     });
+    startTicking();
   }
 
-  // The Lucide chevron, matching the set the server renders from, so the panel
-  // does not introduce a second visual vocabulary.
-  var CHEVRON =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" ' +
-    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-    'stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+  function icon(name) {
+    var tpl = document.querySelector("[data-runpanel-icons]");
+    var found = tpl && tpl.content.querySelector('[data-icon="' + name + '"] svg');
+    return found ? found.cloneNode(true) : null;
+  }
+
+  // Fixed width whether or not it is filled, so the column does not shift as
+  // runs come and go.
+  function slot(width, el) {
+    var span = document.createElement("span");
+    span.className = width + " flex-none text-muted-foreground";
+    if (el) span.appendChild(el);
+    return span;
+  }
 
   // The class comes from the server alongside the outcome, so this is the same
   // mapping the server-rendered badges use rather than a second copy to keep in
@@ -262,30 +278,62 @@
     return item.title || item.request;
   }
 
-  // Whether a run has anything worth opening. The elapsed time is deliberately
-  // not counted: the row already shows it, so a button that opened a dialog to
-  // repeat it would be a button that leads nowhere.
+  // Not stored: which row is open is where someone is looking now, not state to
+  // restore days later.
+  var expanded = {};
+
+  // Whether a single request recorded anything worth opening. The elapsed time
+  // is deliberately not counted: the row already shows it, so a button that
+  // opened a dialog to repeat it would be a button that leads nowhere.
   function hasRunDetails(r) {
-    return (r.steps || []).length > 0 || (r.details || []).length > 0 || !!r.message;
+    return (r.details || []).length > 0 || !!r.message;
   }
 
+  // isKlyft asks the server rather than guessing from the plan: a klyft has no
+  // plan yet between starting and its first poll, and an empty plan is valid.
+  // The fallback covers a run recorded before the field existed.
+  function isKlyft(r) {
+    return r.kind ? r.kind === "klyft" : (r.steps || []).length > 0;
+  }
+
+  // runRow draws one row. A klyft expands to the requests it ran; a request
+  // opens its own details, which is the only thing that has any.
   function runRow(r) {
     var li = document.createElement("li");
+    var klyft = isKlyft(r);
+    var steps = r.steps || [];
+    var open = !!expanded[r.id];
+    var opens = klyft || hasRunDetails(r);
 
-    var hasDetails = hasRunDetails(r);
-
-    var head = document.createElement(hasDetails ? "button" : "div");
+    var head = document.createElement(opens ? "button" : "div");
     head.className = "flex w-full items-center gap-3 px-4 py-2 text-left text-sm md:px-6";
+    head.dataset.runHead = r.id;
 
-    if (hasDetails) {
+    if (opens) {
       head.type = "button";
       head.className += " hover:bg-muted";
-      head.addEventListener("click", function () {
-        showRunDetails(r);
-      });
+      if (klyft) {
+        head.setAttribute("aria-expanded", open ? "true" : "false");
+        head.setAttribute("aria-controls", stepListID(r.id));
+        head.addEventListener("click", function () {
+          expanded[r.id] = !expanded[r.id];
+          // Re-rendering replaces this button, so focus has to be put back.
+          renderRuns();
+          refocusRun(r.id);
+        });
+      } else {
+        head.setAttribute("aria-haspopup", "dialog");
+        head.addEventListener("click", function () {
+          showRunDetails(r);
+        });
+      }
     }
 
     head.appendChild(badgeFor(r));
+
+    // What kind of row this is, before anything is read: nothing else on the
+    // row says which.
+    head.appendChild(slot("w-4", klyft ? icon("klyft") : null));
 
     var name = document.createElement("span");
     name.className = "min-w-0 flex-1 truncate " + (r.title ? "" : "k-ident");
@@ -294,24 +342,90 @@
 
     head.appendChild(timeCell(r));
 
-    // The chevron's slot exists whether or not there is a chevron in it, so a
-    // run with nothing to open lines up with one that has something. Reserving
-    // the space is what stops the column shifting as runs come and go.
-    var chev = document.createElement("span");
-    chev.className = "w-3.5 flex-none text-muted-foreground";
-    if (hasDetails) chev.innerHTML = CHEVRON;
-    head.appendChild(chev);
+    var chev = null;
+    if (opens) {
+      chev = icon("chevron");
+      // Down while the requests are showing, right while they are not.
+      if (chev && klyft && open) chev.style.transform = "rotate(90deg)";
+    }
+    head.appendChild(slot("w-3.5", chev));
     li.appendChild(head);
 
     // A failure is the reason someone looked, so it stays on the row rather
-    // than only inside the dialog.
+    // than only behind a click.
     if (r.message) {
       var msg = document.createElement("div");
       msg.className = "k-help px-4 pb-2 md:px-6";
       msg.textContent = r.message;
       li.appendChild(msg);
     }
+
+    if (open && klyft) li.appendChild(stepList(steps, stepListID(r.id)));
     return li;
+  }
+
+  // stepListID is built at both ends of the aria-controls reference, so it lives
+  // in one place or the reference dangles.
+  function stepListID(runID) {
+    return "run-steps-" + runID;
+  }
+
+  // refocusRun puts focus back on a row that a re-render replaced.
+  function refocusRun(id) {
+    var head = document.querySelector('[data-run-head="' + id + '"]');
+    if (head && head.tagName === "BUTTON") head.focus();
+  }
+
+  // The requests a klyft ran, is running, or has still to run.
+  function stepList(steps, id) {
+    var ul = document.createElement("ul");
+    ul.className = "border-t border-border";
+    ul.id = id;
+
+    steps.forEach(function (s) {
+      var item = document.createElement("li");
+      var opens = hasRunDetails(s);
+
+      var row = document.createElement(opens ? "button" : "div");
+      row.className =
+        "flex w-full items-start gap-3 py-1.5 pl-10 pr-4 text-left text-sm md:pl-14 md:pr-6";
+      if (opens) {
+        row.type = "button";
+        row.className += " hover:bg-muted";
+        row.setAttribute("aria-haspopup", "dialog");
+        row.addEventListener("click", function () {
+          showRunDetails(s);
+        });
+      }
+
+      row.appendChild(badgeFor(s));
+      // Empty, same width: a request's name sits the same distance from its
+      // badge whether it is nested or not.
+      row.appendChild(slot("w-4", null));
+
+      var body = document.createElement("div");
+      body.className = "min-w-0 flex-1";
+
+      var name = document.createElement("div");
+      name.className = "truncate " + (s.title ? "" : "k-ident");
+      name.textContent = runLabel(s);
+      body.appendChild(name);
+
+      if (s.message) {
+        var msg = document.createElement("div");
+        msg.className = "k-help mt-0.5";
+        msg.textContent = s.message;
+        body.appendChild(msg);
+      }
+      row.appendChild(body);
+      row.appendChild(timeCell(s));
+
+      row.appendChild(slot("w-3.5", opens ? icon("chevron") : null));
+
+      item.appendChild(row);
+      ul.appendChild(item);
+    });
+    return ul;
   }
 
 
@@ -341,20 +455,16 @@
     return el;
   }
 
-  // detailPairs is what a run or one of its steps did.
+  // detailPairs is what one request did.
   //
   // The message joins the config's own pairs rather than getting a shape of its
-  // own: to a reader they are all just facts about what happened. The elapsed
-  // time does not, because a step already shows it in its own column and only
-  // the run needs it added back.
+  // own: to a reader they are all just facts about what happened.
   function detailPairs(item) {
     var pairs = (item.details || []).slice();
     if (item.message) pairs.push({ name: "message", value: item.message });
     return pairs;
   }
 
-  // pairList draws them, the same way at both levels so a step's facts read as
-  // the same kind of thing as the run's.
   function pairList(pairs) {
     var list = document.createElement("dl");
     list.className = "divide-y divide-border text-sm";
@@ -381,7 +491,8 @@
     return list;
   }
 
-  // showRunDetails opens what the config chose to record about a run.
+  // showRunDetails opens what the config chose to record about one request,
+  // whether it ran on its own or inside a klyft.
   //
   // A dialog rather than an inline disclosure: the panel is a strip at the
   // bottom of the viewport, so expanding arbitrary pairs there pushes the list
@@ -414,29 +525,9 @@
     head.appendChild(name);
     dlg.appendChild(head);
 
-    // The header shows no time of its own, unlike a step row, so the run's goes
-    // in with the rest of what it did.
     var pairs = detailPairs(r);
     if (r.elapsed) pairs.push({ name: "took", value: r.elapsed });
     if (pairs.length) dlg.appendChild(pairList(pairs));
-
-    (r.steps || []).forEach(function (s) {
-      var row = document.createElement("div");
-      row.className = "mt-3 flex items-start gap-3 border-t border-border pt-3 text-sm";
-      row.appendChild(badgeFor(s));
-
-      var body = document.createElement("div");
-      body.className = "min-w-0 flex-1";
-      var t = document.createElement("div");
-      t.textContent = runLabel(s);
-      body.appendChild(t);
-
-      var stepPairs = detailPairs(s);
-      if (stepPairs.length) body.appendChild(pairList(stepPairs));
-      row.appendChild(body);
-      row.appendChild(timeCell(s));
-      dlg.appendChild(row);
-    });
 
     var actions = document.createElement("div");
     actions.className = "mt-5 flex justify-end";
@@ -486,11 +577,25 @@
   // in step with each other and nothing has to be cancelled when a row is
   // replaced: re-rendering simply drops the old elements and this finds the new
   // ones.
-  setInterval(function () {
-    document.querySelectorAll("[data-since]").forEach(function (el) {
+  //
+  var ticker = null;
+
+  function tick() {
+    var counting = document.querySelectorAll("[data-since]");
+    counting.forEach(function (el) {
       el.textContent = secondsSince(el.dataset.since);
     });
-  }, 1000);
+    if (counting.length === 0) {
+      clearInterval(ticker);
+      ticker = null;
+    }
+  }
+
+  function startTicking() {
+    if (ticker === null && document.querySelector("[data-since]")) {
+      ticker = setInterval(tick, 1000);
+    }
+  }
 
   // Poll a run until it finishes. The id is the capability: holding it is what
   // permits fetching the result, so nothing else needs to be sent.
@@ -498,8 +603,10 @@
   // must not stamp it again: upsertRun merges over the stored record, so
   // rewriting the field throws away when the run actually began and the counter
   // starts from zero every time the page is refreshed.
-  function trackRun(id, request, started) {
-    var seed = { id: id, request: request, outcome: "running", done: false };
+  function trackRun(id, request, started, kind) {
+    var seed = {
+      id: id, request: request, kind: kind, outcome: "running", done: false,
+    };
     if (started) seed.started = started;
     upsertRun(seed);
     setPanelOpen(true);
@@ -671,6 +778,10 @@
       var trigger = e.detail && e.detail.requestConfig && e.detail.requestConfig.elt;
       if (trigger && trigger.closest("[data-scroll-top]")) {
         scroller.scrollTop = 0;
+        // A message is on a control up the form, and scrolling to the top
+        // without moving focus leaves a keyboard user to hunt for it.
+        var invalid = document.querySelector('[aria-invalid="true"]');
+        if (invalid) invalid.focus();
         return;
       }
       scroller.scrollTop = keep;
@@ -692,7 +803,7 @@
     // so the browser can record it and still find the run after a reload.
     document.body.addEventListener("klyft:run-started", function (e) {
       if (e.detail && e.detail.id) {
-        trackRun(e.detail.id, e.detail.request, new Date().toISOString());
+        trackRun(e.detail.id, e.detail.request, new Date().toISOString(), e.detail.kind);
       }
     });
 
@@ -702,8 +813,8 @@
         return !r.done;
       })
       .forEach(function (r) {
-        // No timestamp: keep the one already stored.
-        trackRun(r.id, r.request);
+        // No timestamp and no kind: keep what is already stored.
+        trackRun(r.id, r.request, undefined, r.kind);
       });
   }
 

@@ -54,6 +54,20 @@ type Page struct {
 
 	Sidebar []NavEntry
 
+	// RefreshEvery is the interval htmx polls this page on, in seconds, empty
+	// when the surface does not refresh itself. Separate from Refresh, which is
+	// the same interval written for a person to read.
+	RefreshEvery string
+	// RefreshURL is what to re-fetch on that tick.
+	RefreshURL string
+
+	// RunsOpen is whether the run panel is drawn open.
+	//
+	// Server-rendered from a cookie the page writes, because a panel that opens
+	// itself after first paint shrinks the region above it and moves whatever
+	// the reader was already looking at.
+	RunsOpen bool
+
 	// Refresh is a human-readable interval shown in the top bar, empty when the
 	// surface does not poll.
 	Refresh string
@@ -107,8 +121,11 @@ type KlyftView struct {
 
 	// IsReview marks the generated final step.
 	IsReview bool
-	// CanSubmit is false while a required value is still missing.
-	CanSubmit bool
+
+	// Submits is whether this step is where the flow ends, and so carries Run
+	// rather than Next. Usually the review, but a klyft that turns the review
+	// off ends on its last step and still has to be sendable.
+	Submits bool
 }
 
 // RunStepView is one request within a running submit.
@@ -175,7 +192,8 @@ type StepMarker struct {
 
 // HiddenValue is one collected value carried between steps.
 type HiddenValue struct {
-	Name  string
+	// Field is the wire name, not the config name.
+	Field string
 	Value string
 }
 
@@ -188,10 +206,25 @@ type ReviewItem struct {
 	Secret bool
 }
 
+// ToggleOn is the checkbox's value attribute, written by the template. An
+// unchecked box posts nothing at all, so its hidden companion posts "" and
+// ToggleOff is only how an off toggle reads back.
+const (
+	ToggleOn  = "true"
+	ToggleOff = "false"
+)
+
 // ElementView is one form control, evaluated and ready to draw.
 type ElementView struct {
-	Kind  string
-	Name  string
+	Kind string
+
+	// Name is what the config calls this control, and what its own form's
+	// expressions read.
+	Name string
+
+	// Field is the wire name: Name namespaced by the step it belongs to.
+	Field string
+
 	Label string
 	Help  string
 
@@ -211,6 +244,13 @@ type ElementView struct {
 	Disabled bool
 	Invalid  bool
 	Message  string
+
+	// Checked is whether a toggle draws as on. Not derivable in the template:
+	// Value holds the text "false", which tests as non-empty.
+	Checked bool
+
+	// Collects is false for a label, which renders prose and answers nothing.
+	Collects bool
 
 	// Native constraints lifted from the first validate rule, so the browser
 	// participates rather than leaving every check to a round trip.

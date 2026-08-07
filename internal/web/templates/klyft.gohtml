@@ -15,7 +15,9 @@
 {{else}}
 <div class="mx-auto w-full max-w-2xl">
 
-  {{template "klyft-steps" .}}
+  {{/* A single stage is not progress through anything, and a lone bubble
+       reading "1" only takes up the space above the first field. */}}
+  {{if gt (len .Steps) 1}}{{template "klyft-steps" .}}{{end}}
 
   <form id="klyft-form"
         method="post"
@@ -27,7 +29,7 @@
 
     <input type="hidden" name="_step" value="{{.Current}}">
     {{range .Values}}
-      <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+      <input type="hidden" name="{{.Field}}" value="{{.Value}}">
     {{end}}
 
     {{if .IsReview}}
@@ -192,7 +194,7 @@
     <span></span>
   {{end}}
 
-  {{if .IsReview}}
+  {{if .Submits}}
     {{/* Replaces the whole content region: once this fires there is nothing
          left to fill in, so leaving the form on screen would only offer
          actions that no longer make sense. */}}
@@ -235,7 +237,7 @@
   {{else}}
     {{/* A radio group is not a control, so it carries no id to point `for` at.
          The label names the group through aria-labelledby instead. */}}
-    <label class="k-label" id="l-{{.Name}}" {{if ne .Kind "radio"}}for="e-{{.Name}}"{{end}}>
+    <label class="k-label" id="l-{{.Field}}" {{if ne .Kind "radio"}}for="e-{{.Field}}"{{end}}>
       {{.Label}}
       {{if .Required}}<span class="text-destructive" aria-hidden="true">*</span>{{end}}
     </label>
@@ -243,14 +245,10 @@
     {{template "control" .}}
   {{end}}
 
-  {{/* Always emitted, so a field turning invalid on a keystroke does not push
-       everything below it down a line. */}}
   {{if .Message}}
-    <p class="k-note text-destructive" id="m-{{.Name}}">{{.Message}}</p>
+    <p class="k-note text-destructive" id="m-{{.Field}}">{{.Message}}</p>
   {{else if .Help}}
-    <p class="k-note k-help" id="h-{{.Name}}">{{.Help}}</p>
-  {{else}}
-    <p class="k-note" aria-hidden="true"></p>
+    <p class="k-note k-help" id="h-{{.Field}}">{{.Help}}</p>
   {{end}}
 </div>
 {{end}}
@@ -261,12 +259,12 @@
 {{$common := ""}}
 {{if eq .Kind "textarea"}}
   <textarea class="k-control {{if .Invalid}}k-control-invalid{{end}}"
-            id="e-{{.Name}}" name="{{.Name}}"
+            id="e-{{.Field}}" name="{{.Field}}"
             {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
             {{if .Required}}required{{end}}
             {{if .Disabled}}disabled{{end}}
-            {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
-            {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
+            {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
+            {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
             hx-post="{{.PostTo}}" hx-trigger="keyup changed delay:300ms"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">{{.Value}}</textarea>
@@ -274,11 +272,11 @@
 {{else if eq .Kind "select"}}
   <div class="k-select">
     <select class="k-control {{if .Invalid}}k-control-invalid{{end}}"
-            id="e-{{.Name}}" name="{{.Name}}"
+            id="e-{{.Field}}" name="{{.Field}}"
             {{if .Required}}required{{end}}
             {{if .Disabled}}disabled{{end}}
-            {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
-            {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
+            {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
+            {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
             hx-post="{{.PostTo}}" hx-trigger="change"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">
@@ -292,11 +290,11 @@
 
 {{else if eq .Kind "multiselect"}}
   <select class="k-control {{if .Invalid}}k-control-invalid{{end}}" multiple
-          id="e-{{.Name}}" name="{{.Name}}"
+          id="e-{{.Field}}" name="{{.Field}}"
           {{if .Required}}required{{end}}
           {{if .Disabled}}disabled{{end}}
-          {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
-          {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
+          {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
+          {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
           hx-post="{{.PostTo}}" hx-trigger="change"
           hx-include="#klyft-form" hx-target="#content" hx-select="#content"
           hx-swap="outerHTML">
@@ -306,12 +304,12 @@
   </select>
 
 {{else if eq .Kind "radio"}}
-  <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="l-{{.Name}}"
-       {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
-       {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}>
+  <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="l-{{.Field}}"
+       {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
+       {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}>
     {{range $o := .Options}}
       <label class="flex items-center gap-2 text-sm">
-        <input class="k-check" type="radio" name="{{$.Name}}" value="{{$o.Value}}"
+        <input class="k-check" type="radio" name="{{$.Field}}" value="{{$o.Value}}"
                {{if $o.Selected}}checked{{end}}
                {{if $.Disabled}}disabled{{end}}
                hx-post="{{$.PostTo}}" hx-trigger="change"
@@ -327,11 +325,11 @@
        value would vanish and revert to its default on the next render. The
        server reads the last posted value, so the checkbox overrides this when
        it is checked. */}}
-  <input type="hidden" name="{{.Name}}" value="">
+  <input type="hidden" name="{{.Field}}" value="">
   <label class="flex cursor-pointer items-center gap-2.5 text-sm">
-    <input class="k-switch" type="checkbox" name="{{.Name}}" value="true"
-           id="e-{{.Name}}"
-           {{if .Value}}checked{{end}}
+    <input class="k-switch" type="checkbox" name="{{.Field}}" value="{{toggleOn}}"
+           id="e-{{.Field}}"
+           {{if .Checked}}checked{{end}}
            {{if .Disabled}}disabled{{end}}
            hx-post="{{.PostTo}}" hx-trigger="change"
            hx-include="#klyft-form" hx-target="#content" hx-select="#content"
@@ -342,7 +340,7 @@
 {{else}}
   {{/* text, number, secret */}}
   <input class="k-control {{if .Invalid}}k-control-invalid{{end}}"
-         id="e-{{.Name}}" name="{{.Name}}"
+         id="e-{{.Field}}" name="{{.Field}}"
          type="{{if eq .Kind "number"}}number{{else if eq .Kind "secret"}}password{{else}}text{{end}}"
          value="{{.Value}}"
          {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
@@ -354,8 +352,8 @@
          {{if .MinLength}}minlength="{{.MinLength}}"{{end}}
          {{if .MaxLength}}maxlength="{{.MaxLength}}"{{end}}
          {{if .Pattern}}pattern="{{.Pattern}}"{{end}}
-         {{if .Message}}aria-describedby="m-{{.Name}}" aria-invalid="true"
-         {{else if .Help}}aria-describedby="h-{{.Name}}"{{end}}
+         {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
+         {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
          hx-post="{{.PostTo}}"
          hx-trigger="{{if eq .Kind "number"}}change{{else}}keyup changed delay:300ms{{end}}"
          hx-include="#klyft-form" hx-target="#content" hx-select="#content"

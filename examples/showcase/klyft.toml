@@ -33,5 +33,10 @@ icon = "sliders-horizontal"
 name = "Controls"
 klyft = "controls"
 
+[[sidebar]]
+icon = "zap"
+name = "Quick action"
+klyft = "quick"
+
 [theme]
 preset = "bhPuRwYPA"

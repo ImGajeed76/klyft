@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"net/http"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,11 +44,11 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 	// always work, or a mistake three steps ago becomes a dead end.
 	if to > from {
 		if bad := s.firstIncompleteStep(r, k, values, from); bad.Step >= 0 {
-			s.renderKlyft(w, r, k, values, bad.Step, bad)
+			s.renderKlyft(w, r, k, values, bad.Step, false, bad)
 			return
 		}
 	}
-	s.renderKlyft(w, r, k, values, to, noComplaint)
+	s.renderKlyft(w, r, k, values, to, to < from, noComplaint)
 }
 
 // formState reads what the browser has collected so far.
@@ -74,10 +76,12 @@ func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
 		from = atoiOr(posted[0], 0)
 		to = atoiOr(posted[len(posted)-1], from)
 	}
-	// A row button opening a klyft passes context in the query string.
+	// A row button opening a klyft passes context in the query string. Stored
+	// under step 0's prefix, because a link always opens the first step.
 	for name := range r.URL.Query() {
-		if !values.Has(name) {
-			values.Set(name, r.URL.Query().Get(name))
+		field := fieldName(fieldPrefix(0), name)
+		if !values.Has(field) {
+			values.Set(field, r.URL.Query().Get(name))
 		}
 	}
 	return values, from, to
@@ -119,19 +123,17 @@ func elementComplaint(e *web.ElementView) string {
 	case e.Invalid:
 		return "Not valid."
 	case e.Required && e.Value == "":
-		label := e.Label
-		if label == "" {
-			label = e.Name
-		}
-		return label + " is required."
+		return elementLabel(e) + " is required."
 	}
 	return ""
 }
 
 // renderKlyft draws one step of a klyft.
+//
+// back decides which way a disabled step sends the reader; see landOn.
 func (s *Server) renderKlyft(
 	w http.ResponseWriter, r *http.Request,
-	k *config.Klyft, values formValues, step int, bad complaint,
+	k *config.Klyft, values formValues, step int, back bool, bad complaint,
 ) {
 	steps := s.klyftSteps(k)
 	if step >= len(steps) {
@@ -141,20 +143,11 @@ func (s *Server) renderKlyft(
 		step = 0
 	}
 
-	walked := s.walkKlyft(r.Context(), k, values, step, s.credentials(r))
+	creds := s.credentials(r)
 
 	view := &web.KlyftView{
-		ID:        k.ID,
-		Title:     klyftTitle(k),
-		Current:   step,
-		CanSubmit: true,
-	}
-	for i, st := range steps {
-		view.Steps = append(view.Steps, web.StepMarker{
-			Title: st.title,
-			Done:  i < step,
-			Here:  i == step,
-		})
+		ID:    k.ID,
+		Title: klyftTitle(k),
 	}
 
 	// onScreen names the values this step renders a control for. Those must not
@@ -163,26 +156,44 @@ func (s *Server) renderKlyft(
 	// control can then never change anything.
 	onScreen := make(map[string]bool)
 
+	// The review needs no walk to reach it: reviewItems does its own.
+	var walked klyftState
+	if !steps[step].review {
+		walked = s.walkKlyft(r.Context(), k, values, step, creds)
+		step = s.landOn(r.Context(), k, values, creds, step, back, &walked)
+	}
 	if steps[step].review {
 		view.IsReview = true
-		view.Review = s.reviewItems(k, values)
-	} else {
+		view.Review, walked = s.reviewItems(r.Context(), k, values, creds)
+	}
+	view.Submits = isLastStep(steps, walked, step)
+
+	view.Current = step
+	for i, st := range steps {
+		// Drop what the walk found disabled. Anything it never reached stays,
+		// since it may still be shown.
+		if slices.Contains(walked.skipped, i) {
+			continue
+		}
+		view.Steps = append(view.Steps, web.StepMarker{
+			Title: st.title,
+			Done:  i < step,
+			Here:  i == step,
+		})
+	}
+
+	if !view.IsReview {
 		view.Elements = walked.elements
 		for i := range view.Elements {
 			e := &view.Elements[i]
 			e.SetPostTo("/klyfts/" + k.ID)
-			if e.Name != "" {
-				onScreen[e.Name] = true
-			}
-			// The same predicate that gates Next, so a step cannot offer Submit
-			// while holding a value it would refuse to move past.
-			if elementComplaint(e) != "" {
-				view.CanSubmit = false
+			if e.Field != "" {
+				onScreen[e.Field] = true
 			}
 			// An empty required field says nothing on its own, which is right
 			// when someone has only just arrived at the step. Once they have
 			// tried to leave it, silence is the wrong answer.
-			if bad.Field != "" && e.Name == bad.Field {
+			if bad.Field != "" && e.Field == bad.Field {
 				e.Invalid = true
 				e.Message = bad.Why
 			}
@@ -196,6 +207,60 @@ func (s *Server) renderKlyft(
 	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
 		s.log.Error("rendering klyft", "klyft", k.ID, "error", err)
 	}
+}
+
+// isLastStep reports whether the flow ends here, and so whether this step
+// carries Run instead of Next.
+//
+// The review is always the end. Without one the end is the last step anyone can
+// reach, which is not the last declared step when the ones after it are
+// disabled.
+func isLastStep(steps []klyftStep, walked klyftState, step int) bool {
+	if steps[step].review {
+		return true
+	}
+	for _, reached := range walked.reached {
+		if reached > step {
+			return false
+		}
+	}
+	return !steps[len(steps)-1].review
+}
+
+// landOn resolves which step is actually drawn.
+//
+// A walk stops at the first enabled step at or after the one asked for, so a
+// disabled step already sends a reader forward. Going back it has to send them
+// the other way instead, which needs a second walk because the first one drew
+// the wrong step.
+func (s *Server) landOn(
+	ctx context.Context, k *config.Klyft, values formValues, creds map[string]string,
+	want int, back bool, walked *klyftState,
+) int {
+	if walked.index == want {
+		return want
+	}
+
+	if back {
+		if before, ok := walked.before(want); ok {
+			*walked = s.walkKlyft(ctx, k, values, before, creds)
+			return before
+		}
+	}
+	if walked.index >= 0 {
+		return walked.index
+	}
+
+	// Nothing was drawn, so every step from here on is disabled: fall back to
+	// the review, or to the last step anyone got to.
+	steps := s.klyftSteps(k)
+	if last := len(steps) - 1; steps[last].review {
+		return last
+	}
+	if n := len(walked.reached); n > 0 {
+		return walked.reached[n-1]
+	}
+	return 0
 }
 
 // stepScope is everything a step's form may read.
@@ -220,7 +285,53 @@ func (s *Server) stepScope(step klyftStep, outer eval.Scope) eval.Scope {
 		}
 		scope[name] = v
 	}
+	s.answerOwnInputs(step.form, scope)
 	return scope
+}
+
+// answerOwnInputs fills the declarations a form answers for itself.
+//
+// The wiring check lets a step omit an input that has a value, an env var or a
+// default, on the grounds that the form already answered it. Nothing applied
+// them, so the exemption was a hole: the config passed verify and the name was
+// empty in the browser.
+//
+// The order is a request's, from run.Builder.resolveInput: a fixed value always
+// wins, then whatever the caller wired, then env, then default.
+func (s *Server) answerOwnInputs(form *config.Form, scope eval.Scope) {
+	if form == nil {
+		return
+	}
+	for name, decl := range form.Input {
+		switch {
+		case !decl.Value.IsZero():
+			scope[name] = s.evalIn(name, decl.Value, scope)
+		case scope[name] != nil:
+			// The step wired it.
+		case decl.Env != "":
+			if v, ok := os.LookupEnv(decl.Env); ok {
+				scope[name] = v
+			} else if !decl.Default.IsZero() {
+				scope[name] = s.evalIn(name, decl.Default, scope)
+			}
+		case !decl.Default.IsZero():
+			scope[name] = s.evalIn(name, decl.Default, scope)
+		}
+	}
+}
+
+// evalIn resolves one of a form's own answers, keeping a plain TOML value's
+// type and evaluating an expression over what the step wired.
+func (s *Server) evalIn(name string, v config.Value, scope eval.Scope) any {
+	if !v.IsExpr() {
+		return v.Literal
+	}
+	out, err := s.exprCache().Eval(string(v.Expr), scope)
+	if err != nil {
+		s.log.Warn("form input", "input", name, "error", err)
+		return nil
+	}
+	return out
 }
 
 // klyftStep is one page of the flow, either a form or the generated review.
@@ -228,6 +339,10 @@ type klyftStep struct {
 	title  string
 	form   *config.Form
 	review bool
+
+	// disabled is read against the klyft's scope at that point, so it can depend
+	// on what earlier steps handed back.
+	disabled config.Expr
 
 	// wiring is the step's [step.input] block: the only way a value reaches
 	// this form. Nothing is inherited from the surrounding scope.
@@ -242,9 +357,10 @@ func (s *Server) klyftSteps(k *config.Klyft) []klyftStep {
 	out := make([]klyftStep, 0, len(k.Step)+1)
 	for i := range k.Step {
 		out = append(out, klyftStep{
-			title:  stepTitle(&k.Step[i], i),
-			form:   s.conf().Form[k.Step[i].Form],
-			wiring: k.Step[i].Input,
+			title:    stepTitle(&k.Step[i], i),
+			form:     s.conf().Form[k.Step[i].Form],
+			wiring:   k.Step[i].Input,
+			disabled: k.Step[i].Disabled,
 		})
 	}
 	if k.ShowsReview() || len(out) == 0 {
@@ -269,32 +385,53 @@ func klyftTitle(k *config.Klyft) string {
 
 // klyftState is what one pass over a klyft produced.
 type klyftState struct {
-	// scope is what the klyft has collected: the outputs of the steps behind
-	// the limit, and of every request block the walk reached.
+	// scope is what the klyft has collected: every step's outputs, and every
+	// request block the walk reached.
 	scope eval.Scope
 	// elements are the controls of the step the walk stopped at.
 	elements []web.ElementView
-	// bad is the earliest step not ready to be left, or noComplaint.
-	bad complaint
+	// index is where the walk landed: the first enabled step at or after the one
+	// asked for, or -1 if it never landed.
+	index int
+	// reached and skipped are the enabled and disabled step indices, for every
+	// step the blocks named, not only those up to the drawn one.
+	reached []int
+	skipped []int
 }
 
-// walkBlocks runs a klyft's blocks in document order, up to and including the
-// step at limit, calling onStep for each step it reaches.
+// before returns the last enabled step before index, which is where Back goes
+// when the step it asked for is disabled.
+func (st klyftState) before(index int) (int, bool) {
+	for i := len(st.reached) - 1; i >= 0; i-- {
+		if st.reached[i] < index {
+			return st.reached[i], true
+		}
+	}
+	return 0, false
+}
+
+// walkBlocks runs a klyft's blocks in document order, calling onStep for each
+// step it reaches up to the one at limit.
+//
+// It scans past that step to find which later ones are disabled, so the stepper
+// can drop them at once. Nothing past the drawn step may fetch: those requests
+// are declared for steps nobody has filled in.
 //
 // Only reads happen here. Writes live in submit.
 func (s *Server) walkBlocks(
 	ctx context.Context, k *config.Klyft, limit int, creds map[string]string,
-	onStep func(st klyftStep, index int, scope eval.Scope),
-) eval.Scope {
+	onStep func(st klyftStep, index int, scope eval.Scope, ahead bool),
+) (eval.Scope, walkTrail) {
 	scope := eval.Scope{}
 	steps := s.klyftSteps(k)
 	exec := s.executorFor(creds)
 
+	trail := walkTrail{landed: -1}
 	seen := 0
 	for _, ref := range k.Blocks {
 		switch ref.Kind {
 		case config.BlockRequest:
-			if ref.Index >= len(k.Request) {
+			if trail.landed >= 0 || ref.Index >= len(k.Request) {
 				continue
 			}
 			call := &k.Request[ref.Index]
@@ -308,20 +445,48 @@ func (s *Server) walkBlocks(
 			}
 
 		case config.BlockStep:
-			if seen > limit || seen >= len(steps) {
-				return scope
+			if seen >= len(steps) {
+				return scope, trail
 			}
-			onStep(steps[seen], seen, scope)
-			// Stop at the step, not after it. A request block below it is
-			// declared for the steps that follow, and running it here would
-			// fetch on a value nobody has chosen yet.
-			if seen == limit {
-				return scope
+			// A disabled step keeps its index. Renumbering the steps after it
+			// would rebind every stored answer to a different control, because
+			// a value is posted under the step it belongs to.
+			if s.stepDisabled(steps[seen], scope) {
+				trail.skipped = append(trail.skipped, seen)
+				seen++
+				continue
+			}
+			trail.reached = append(trail.reached, seen)
+			onStep(steps[seen], seen, scope, trail.landed >= 0)
+			if trail.landed < 0 && seen >= limit {
+				trail.landed = seen
 			}
 			seen++
 		}
 	}
-	return scope
+	return scope, trail
+}
+
+type walkTrail struct {
+	// landed is the step that got drawn: the first enabled one at or after the
+	// limit, or -1 if the blocks ran out first.
+	landed  int
+	reached []int
+	skipped []int
+}
+
+// stepDisabled reads a step's disabled expression. An unreadable one does not
+// hide the step: losing a step silently is worse than showing one too many.
+func (s *Server) stepDisabled(st klyftStep, scope eval.Scope) bool {
+	if st.disabled.IsZero() {
+		return false
+	}
+	off, err := s.exprCache().EvalBool(string(st.disabled), scope)
+	if err != nil {
+		s.log.Warn("step disabled", "step", st.title, "error", err)
+		return false
+	}
+	return off
 }
 
 // walkKlyft collects what the step at limit needs to be drawn.
@@ -332,24 +497,33 @@ func (s *Server) walkBlocks(
 func (s *Server) walkKlyft(
 	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
 ) klyftState {
-	state := klyftState{bad: noComplaint}
+	var state klyftState
 
-	state.scope = s.walkBlocks(ctx, k, limit, creds,
-		func(st klyftStep, index int, scope eval.Scope) {
+	var trail walkTrail
+	state.scope, trail = s.walkBlocks(ctx, k, limit, creds,
+		func(st klyftStep, index int, scope eval.Scope, ahead bool) {
 			wired := s.stepScope(st, scope)
 
-			if index < limit && !s.outputsNeedRequests(st.form) {
-				mergeScope(scope, s.formOutputs(st.form, s.answeredScope(st.form, values, wired)))
+			// Behind the reader, or past them and only being sized up: read the
+			// answers back rather than drawing.
+			if ahead || (index < limit && !s.outputsNeedRequests(st.form)) {
+				answered := s.answeredScope(st.form, values, fieldPrefix(index), wired)
+				mergeScope(scope, s.formOutputs(st.form, answered))
 				return
 			}
 
-			elements, local := s.buildElements(st.form, values, wired, creds)
-			if index == limit {
+			elements, local := s.buildElements(st.form, values, fieldPrefix(index), wired, creds)
+			// At or past the limit is the step being drawn. It overshoots when
+			// the step asked for turned out to be disabled.
+			if index >= limit {
 				state.elements = elements
+				mergeScope(scope, s.formOutputs(st.form, local))
 				return
 			}
 			mergeScope(scope, s.formOutputs(st.form, local))
 		})
+
+	state.index, state.reached, state.skipped = trail.landed, trail.reached, trail.skipped
 	return state
 }
 
@@ -363,13 +537,16 @@ func (s *Server) checkKlyft(
 ) complaint {
 	bad := noComplaint
 
-	s.walkBlocks(ctx, k, limit, creds, func(st klyftStep, index int, scope eval.Scope) {
-		elements, local := s.buildElements(st.form, values, s.stepScope(st, scope), creds)
+	s.walkBlocks(ctx, k, limit, creds, func(st klyftStep, index int, scope eval.Scope, ahead bool) {
+		if ahead {
+			return
+		}
+		elements, local := s.drawStep(st, index, values, scope, creds)
 
 		if bad.Step < 0 {
 			for i := range elements {
 				if why := elementComplaint(&elements[i]); why != "" {
-					bad = complaint{Step: index, Field: elements[i].Name, Why: why}
+					bad = complaint{Step: index, Field: elements[i].Field, Why: why}
 					break
 				}
 			}
@@ -424,22 +601,36 @@ func (s *Server) outputsNeedRequests(form *config.Form) bool {
 
 // answeredScope reads a form's values back from what the browser posted,
 // without drawing the form.
-func (s *Server) answeredScope(form *config.Form, values formValues, wired eval.Scope) eval.Scope {
+//
+// It has to reach the same answer drawing would. A control the form hid is not
+// part of what the klyft collected, but its old value is still posted back in a
+// hidden input, so reading the values alone would send something the review
+// says was never collected.
+func (s *Server) answeredScope(
+	form *config.Form, values formValues, prefix string, wired eval.Scope,
+) eval.Scope {
 	local := make(eval.Scope, len(wired)+len(form.Element))
 	mergeScope(local, wired)
 
 	for i := range form.Element {
 		e := &form.Element[i]
-		if !e.Type.CollectsValue() || e.Name == "" {
+		if !e.Type.CollectsValue() || e.Name == "" || !s.elementVisible(e, local) {
 			continue
 		}
-		one := values.One(e.Name)
-		if !values.Has(e.Name) && !e.Default.IsZero() {
+		field := fieldName(prefix, e.Name)
+		one := values.One(field)
+		if !values.Has(field) && !e.Default.IsZero() {
 			one = s.text(e.Default, local)
 		}
-		local[e.Name] = elementValue(e.Type, values.All(e.Name), one)
+		local[e.Name] = elementValue(e.Type, values.All(field), one)
 	}
 	return local
+}
+
+func (s *Server) drawStep(
+	st klyftStep, index int, values formValues, scope eval.Scope, creds map[string]string,
+) ([]web.ElementView, eval.Scope) {
+	return s.buildElements(st.form, values, fieldPrefix(index), s.stepScope(st, scope), creds)
 }
 
 // formOutputs evaluates what a form hands back to its klyft.
@@ -474,7 +665,7 @@ func hiddenValues(values formValues, onScreen map[string]bool) []web.HiddenValue
 		// choices needs three hidden inputs, or two of them are dropped the
 		// moment the flow moves to the next step.
 		for _, v := range values.All(name) {
-			out = append(out, web.HiddenValue{Name: name, Value: v})
+			out = append(out, web.HiddenValue{Field: name, Value: v})
 		}
 	}
 	return out
@@ -482,36 +673,56 @@ func hiddenValues(values formValues, onScreen map[string]bool) []web.HiddenValue
 
 // reviewItems lists what has been collected, labelled the way the forms did.
 //
-// Secret elements are marked rather than shown, so a token pasted three steps
-// ago does not appear in plain text on the confirmation screen.
-func (s *Server) reviewItems(k *config.Klyft, values formValues) []web.ReviewItem {
+// Every step is drawn, because the review has to agree with what submit will
+// use.
+func (s *Server) reviewItems(
+	ctx context.Context, k *config.Klyft, values formValues, creds map[string]string,
+) ([]web.ReviewItem, klyftState) {
 	var out []web.ReviewItem
 
-	for i := range k.Step {
-		form, ok := s.conf().Form[k.Step[i].Form]
-		if !ok {
-			continue
-		}
-		for _, ref := range form.Blocks {
-			if ref.Kind != config.BlockElement || ref.Index >= len(form.Element) {
-				continue
+	_, trail := s.walkBlocks(ctx, k, len(k.Step), creds,
+		func(st klyftStep, index int, scope eval.Scope, ahead bool) {
+			if ahead {
+				return
 			}
-			e := &form.Element[ref.Index]
-			if !e.Type.CollectsValue() || e.Name == "" {
-				continue
+			elements, local := s.drawStep(st, index, values, scope, creds)
+
+			for i := range elements {
+				if e := &elements[i]; e.Collects && e.Name != "" {
+					out = append(out, reviewItem(e))
+				}
 			}
-			label := e.Label
-			if label == "" {
-				label = e.Name
-			}
-			out = append(out, web.ReviewItem{
-				Label:  label,
-				Value:  reviewValue(e, values),
-				Secret: e.Type == config.ElementSecret,
-			})
-		}
+			mergeScope(scope, s.formOutputs(st.form, local))
+		})
+
+	// The trail comes back so the stepper can leave out the steps the walk found
+	// disabled, without walking a second time to find them.
+	return out, klyftState{index: trail.landed, reached: trail.reached, skipped: trail.skipped}
+}
+
+func reviewItem(e *web.ElementView) web.ReviewItem {
+	value := e.Value
+	switch e.Kind {
+	case string(config.ElementMultiselect):
+		// The only kind whose every value is part of the answer.
+		value = strings.Join(e.Values, ", ")
+	case string(config.ElementToggle):
+		// Off is an answer, so it renders as a value rather than as nothing.
+		value = strconv.FormatBool(e.Checked)
 	}
-	return out
+
+	return web.ReviewItem{
+		Label:  elementLabel(e),
+		Value:  value,
+		Secret: e.Kind == string(config.ElementSecret),
+	}
+}
+
+func elementLabel(e *web.ElementView) string {
+	if e.Label != "" {
+		return e.Label
+	}
+	return e.Name
 }
 
 // handleKlyftSubmit runs a klyft's submit chain.
@@ -543,7 +754,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	// Every step, not just the last one. Reaching submit means passing each gate
 	// on the way, but nothing forces a caller to have walked the flow at all.
 	if bad := s.firstIncompleteStep(r, k, values, len(k.Step)); bad.Step >= 0 {
-		s.renderKlyft(w, r, k, values, bad.Step, bad)
+		s.renderKlyft(w, r, k, values, bad.Step, false, bad)
 		return
 	}
 
@@ -558,7 +769,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	for i := range k.Submit {
 		plan = append(plan, k.Submit[i].Use)
 	}
-	s.runs.Start(runID, k.ID, plan)
+	s.runs.StartKlyft(runID, k.ID, klyftTitle(k), plan)
 
 	// Detached from the request context: the flow outlives the click that
 	// started it, and abandoning it because the browser navigated away would
@@ -568,8 +779,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	// The run panel follows every run, however it was started, so the trigger
 	// goes out here as well as the screen. Without it a submit would be the one
 	// kind of run with no history.
-	w.Header().Set("HX-Trigger",
-		`{"klyft:run-started":{"`+fieldID+`":"`+runID+`","`+fieldRequest+`":"`+k.ID+`"}}`)
+	w.Header().Set("HX-Trigger", runStartedTrigger(runID, k.ID, KindKlyft))
 
 	// The response is the running screen, not a status code. A submit takes the
 	// user somewhere: there is nothing more to fill in, Back and Run would both
@@ -704,17 +914,5 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	}
 
 	s.runs.DropPending(runID)
-	s.runs.Finish(runID, last)
-}
-
-// reviewValue renders one collected value for the review step.
-//
-// Only a multiselect joins its values. Everything else takes the single
-// effective one, because a toggle posts a hidden companion before its box and
-// joining both reads as ", true".
-func reviewValue(e *config.Element, values formValues) string {
-	if e.Type == config.ElementMultiselect {
-		return strings.Join(values.All(e.Name), ", ")
-	}
-	return values.One(e.Name)
+	s.runs.FinishKlyft(runID, last)
 }

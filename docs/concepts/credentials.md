@@ -60,7 +60,9 @@ value = "Bearer {{ credential.token }}" # (4)!
     - **`SameSite=Strict`**, so another site cannot cause your browser to use it.
     - **`Secure`** whenever klyft is served over TLS.
 
-    No credential is written to disk. klyft has no database, so one lives in the visitor's browser and in memory, and a restart forgets it.
+    No credential is written to disk. klyft has no database, so the server holds one only for as long as it is handling a request, and a restart leaves nothing behind on the server.
+
+    The cookie is a different question. It lasts a month, so restarting klyft does not sign anyone out. `POST /forget` expires it.
 
 === "env = \"NAME\""
     The value is read from the process environment at run time and the visitor is never asked. This is the right choice for an instance that acts as one identity, and for anything running unattended.

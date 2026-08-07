@@ -164,6 +164,9 @@ func awaitSubmit(t *testing.T, s *Server, body string) {
 	t.Fatalf("run %q did not finish", id)
 }
 
+// formField posts a control the way the browser does, namespaced by its step.
+func formField(step int, name string) string { return fieldName(fieldPrefix(step), name) }
+
 // fixture is the smallest instance that still has something to write: a klyft
 // whose submit calls a write request, behind a form with a required field.
 func fixture() map[string]string {

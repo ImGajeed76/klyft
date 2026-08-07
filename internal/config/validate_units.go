@@ -590,6 +590,15 @@ func (v *validator) checkColumn(file, where string, c *Column) {
 		v.checkActionTargets(file, where, c.Action)
 		v.checkDestructiveHasConfirm(file, where, c.Action)
 		v.checkActionLook(file, where, c.Label, c.Action)
+
+		// Compiled but not scope-checked, like everything else in a column: the
+		// row's fields are unknowable here. A confirm that fails to compile
+		// renders empty, and an empty confirm is a destructive button with
+		// nothing in front of it.
+		v.exprOf(file, where+" confirm", c.Confirm)
+		for _, name := range sortedMapKeys(c.Input) {
+			v.exprOnly(file, fmt.Sprintf("%s input %q", where, name), c.Input[name])
+		}
 	}
 }
 

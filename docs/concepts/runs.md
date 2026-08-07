@@ -33,6 +33,18 @@ docolin:
 
 Pressing a button in klyft starts a run. The run panel along the bottom of the window lists them, newest first, with a badge for the outcome and a timer for anything still going.
 
+## Two kinds of row
+
+A run is either one request or a whole klyft, and the panel treats them differently because they are different things.
+
+=== "A request"
+    Fired by a button in a view. Opening it shows what its `[meta]` block recorded: the pairs the config named, and the outcome's message if there was one.
+
+=== "A klyft"
+    Started by submitting. Opening it lists the requests the klyft ran, is running, and has still to run, each with its own outcome and timing. Opening one of *those* shows that request's metadata.
+
+Only a request has anything to show. A klyft carries its own title and nothing else, because a `[meta]` block belongs to the request that declared it, and a klyft ran several. A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog.
+
 ## Five outcomes, not two
 
 "Worked" and "did not work" is not enough to act on. klyft distinguishes five, because the right response to each is different.

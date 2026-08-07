@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // Two controls want different things from the same map, which is the whole
@@ -19,8 +20,8 @@ func TestFormValuesKeepsEveryValue(t *testing.T) {
 
 	// The toggle rule: a hidden companion is posted before the box, so the last
 	// value wins. Reading the first would make every toggle read as off.
-	v.Set("enabled", "", ToggleOn)
-	if got := v.One("enabled"); got != ToggleOn {
+	v.Set("enabled", "", web.ToggleOn)
+	if got := v.One("enabled"); got != web.ToggleOn {
 		t.Errorf("One: got %q, want the box to beat its companion", got)
 	}
 }
@@ -54,10 +55,10 @@ func TestHiddenValuesCarriesEveryValue(t *testing.T) {
 
 	var picked []string
 	for _, h := range out {
-		if h.Name == "onscreen" {
+		if h.Field == "onscreen" {
 			t.Error("a value the step renders a control for must not also be hidden")
 		}
-		if h.Name == "picked" {
+		if h.Field == "picked" {
 			picked = append(picked, h.Value)
 		}
 	}
@@ -66,20 +67,37 @@ func TestHiddenValuesCarriesEveryValue(t *testing.T) {
 	}
 }
 
-// A toggle posts a hidden companion before its box, so joining every value
-// renders ", true". Only a multiselect joins.
-func TestReviewValuePerType(t *testing.T) {
-	v := formValues{}
-	v.Set("enabled", "", ToggleOn)
-	v.Set("picked", "alpha", "beta")
-
-	toggle := &config.Element{Name: "enabled", Type: config.ElementToggle}
-	if got := reviewValue(toggle, v); got != ToggleOn {
-		t.Errorf("toggle = %q, want %q", got, ToggleOn)
+func TestReviewItemPerType(t *testing.T) {
+	toggle := reviewItem(&web.ElementView{
+		Name: "enabled", Kind: string(config.ElementToggle), Value: web.ToggleOn,
+		Values: []string{"", web.ToggleOn}, Checked: true,
+	})
+	if toggle.Value != web.ToggleOn {
+		t.Errorf("toggle = %q, want %q", toggle.Value, web.ToggleOn)
 	}
 
-	multi := &config.Element{Name: "picked", Type: config.ElementMultiselect}
-	if got := reviewValue(multi, v); got != "alpha, beta" {
-		t.Errorf("multiselect = %q, want both", got)
+	multi := reviewItem(&web.ElementView{
+		Name: "picked", Kind: string(config.ElementMultiselect),
+		Value: "beta", Values: []string{"alpha", "beta"},
+	})
+	if multi.Value != "alpha, beta" {
+		t.Errorf("multiselect = %q, want both", multi.Value)
+	}
+
+	named := reviewItem(&web.ElementView{Name: "cores", Kind: "number", Value: "2"})
+	if named.Label != "cores" {
+		t.Errorf("label = %q, want the name", named.Label)
+	}
+
+	secret := reviewItem(&web.ElementView{Name: "tok", Kind: string(config.ElementSecret)})
+	if !secret.Secret {
+		t.Error("a secret must be marked rather than shown")
+	}
+}
+
+func TestReviewItemShowsAnOffToggleAsFalse(t *testing.T) {
+	off := reviewItem(&web.ElementView{Name: "start", Kind: string(config.ElementToggle)})
+	if off.Value != web.ToggleOff {
+		t.Errorf("off toggle = %q, want %q", off.Value, web.ToggleOff)
 	}
 }

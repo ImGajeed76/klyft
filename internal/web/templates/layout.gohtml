@@ -60,7 +60,16 @@
            the page would jump to the top every time someone typed. The wrapper
            is never a swap target, so the position survives. */}}
       <div id="scroller" class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <main id="content" class="px-4 py-5 md:px-6">
+        {{/* A view that asked to refresh re-fetches itself and swaps this
+             region, which is the same thing every control already does. The
+             scroll position survives because the wrapper above is not the
+             target. */}}
+        <main id="content" class="px-4 py-5 md:px-6"
+              {{if .RefreshEvery}}
+              hx-get="{{.RefreshURL}}"
+              hx-trigger="every {{.RefreshEvery}}s"
+              hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+              {{end}}>
           {{block "main" .}}{{end}}
         </main>
       </div>
@@ -160,10 +169,12 @@
          data-runpanel>
   <button type="button"
           class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted md:px-6"
-          aria-expanded="false"
+          aria-expanded="{{if .RunsOpen}}true{{else}}false{{end}}"
           aria-controls="runs-body"
           data-runpanel-toggle>
-    <span class="flex-none text-muted-foreground transition-transform" data-runpanel-chevron>
+    <span class="flex-none text-muted-foreground transition-transform"
+          {{if .RunsOpen}}style="transform: rotate(90deg)"{{end}}
+          data-runpanel-chevron>
       {{icon "chevron-right" 14}}
     </span>
     <span class="font-medium">Runs</span>
@@ -173,12 +184,20 @@
     <span class="k-help" role="status" aria-live="polite" data-runpanel-count>none yet</span>
   </button>
 
-  <div id="runs-body" class="hidden max-h-64 overflow-y-auto border-t border-border" data-runpanel-body>
+  {{/* Open or shut before first paint, from the cookie the panel writes. A
+       panel that opens itself afterwards shrinks the region above it. */}}
+  <div id="runs-body" class="{{if not .RunsOpen}}hidden {{end}}max-h-64 overflow-y-auto border-t border-border" data-runpanel-body>
     <div class="k-empty" data-runpanel-empty>
       {{icon "info" 18}}
       <p>Nothing has run from this browser yet.</p>
     </div>
     <ul class="divide-y divide-border" data-runpanel-list></ul>
   </div>
+
+  {{/* The panel builds its rows in JavaScript, which clones these. */}}
+  <template data-runpanel-icons>
+    <span data-icon="klyft">{{icon "layers" 15}}</span>
+    <span data-icon="chevron">{{icon "chevron-right" 14}}</span>
+  </template>
 </section>
 {{end}}

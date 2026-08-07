@@ -88,6 +88,17 @@ One page of the klyft: a form, wired to the klyft's state.
 
 A step contributes to state whatever its form declared in `[output]`.
 
+### A skipped step keeps its place
+
+`disabled` reads the state as it stands where the step is written, so it can depend on what the steps above it collected. When it is true the step is not drawn, contributes no `[output]`, and cannot hold up the flow: a `required` field on a step nobody reaches never complains. Moving forward past it lands on the next step that is shown, and moving back lands on the previous one, so the step behind it stays reachable.
+
+The progress indicator follows the same answers. Change something that rules a later step out and it disappears from the indicator on the spot, without waiting for the reader to walk into it.
+
+!!! note "The position is fixed, the visibility is not"
+    A step keeps the position it was declared in whether or not it shows. Values are stored against the step that collected them, so renumbering the steps after a hidden one would rebind every answer to a different control.
+
+    Working out whether a later step shows never sends a request. A `[[request]]` written below the step on screen still waits until the reader gets there.
+
 ## `[[request]]`
 
 Requests may be interleaved with steps to fetch data the steps need, and they follow the same top-to-bottom rule as everywhere else: a request placed above a step can feed it, and one placed below cannot. A block below the step on screen does not run until the reader reaches the step it feeds.
@@ -143,6 +154,11 @@ Before submit, klyft generates a review section listing everything the steps col
 - A `secret` element's value is never shown back.
 - A `multiselect` shows all of its values.
 - Set `review = false` to suppress the section entirely.
+
+`review = false` suppresses the screen, not the submit. The flow then ends on its last step, which carries Run in place of Next. If the steps after it are disabled, the last one anyone can reach carries it instead.
+
+!!! warning "Nothing to confirm against"
+    Without the review there is no screen between the final field and the request going out. That is the point of turning it off, and it is worth being deliberate about for a klyft that deletes something: `confirm` belongs to a view's button, so a klyft reached from the sidebar has nothing else asking.
 
 ## While it runs
 

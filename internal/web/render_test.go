@@ -393,7 +393,7 @@ func klyftPage() Page {
 	p := samplePage()
 	p.Widgets = nil
 	p.Klyft = &KlyftView{
-		ID: "create-vm", Title: "Create VM", CanSubmit: true,
+		ID: "create-vm", Title: "Create VM",
 		Steps: []StepMarker{{Title: "Basics", Here: true}, {Title: "Review"}},
 		Elements: []ElementView{
 			{Kind: "text", Name: "name", Label: "Guest name", Required: true, Pattern: "[a-z]+"},

@@ -121,8 +121,8 @@ Start with [what klyft is](docs/concepts/overview.md), or go straight to
 
 ## What it will not do
 
-- **No database.** The upstream API is the only source of truth, and nothing is
-  written to disk.
+- **No database.** The upstream API is the only source of truth. Nothing but a
+  pid file is written to disk.
 - **No background jobs.** The only recurring work is polling an operation that
   is still running and refreshing a view that asked for it. Both stop on their
   own.

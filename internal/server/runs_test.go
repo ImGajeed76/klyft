@@ -18,7 +18,7 @@ func outcomes(r *Run) []string {
 
 func TestRunStorePlanStaysInOrder(t *testing.T) {
 	s := NewRunStore()
-	r := s.Start("id", "create-vm", []string{"clone-vm", "start-guest"})
+	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-guest"})
 
 	want := []string{"clone-vm:pending", "start-guest:pending"}
 	if !slices.Equal(outcomes(r), want) {
@@ -47,7 +47,7 @@ func TestRunStorePlanStaysInOrder(t *testing.T) {
 
 func TestRunStoreDropPending(t *testing.T) {
 	s := NewRunStore()
-	r := s.Start("id", "create-vm", []string{"clone-vm", "start-guest"})
+	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-guest"})
 
 	s.StepStarted("id", "clone-vm")
 	s.StepFinished("id", RunStep{Request: "clone-vm", Outcome: string(run.OutcomeFailed)})
@@ -63,7 +63,7 @@ func TestRunStoreDropPending(t *testing.T) {
 // filled separately, not have the first one overwritten twice.
 func TestRunStoreRepeatedRequest(t *testing.T) {
 	s := NewRunStore()
-	r := s.Start("id", "retry", []string{"ping", "ping"})
+	r := s.StartKlyft("id", "retry", "Retry", []string{"ping", "ping"})
 
 	s.StepStarted("id", "ping")
 	s.StepFinished("id", RunStep{Request: "ping", Outcome: string(run.OutcomeFailed)})
@@ -78,7 +78,7 @@ func TestRunStoreRepeatedRequest(t *testing.T) {
 
 func TestRunStoreSingleRequestHasNoSteps(t *testing.T) {
 	s := NewRunStore()
-	r := s.Start("id", "start-guest", nil)
+	r := s.Start("id", "start-guest")
 
 	if len(r.Steps) != 0 {
 		t.Fatalf("got %v, want no steps", outcomes(r))
@@ -95,7 +95,7 @@ func TestRunStoreSingleRequestHasNoSteps(t *testing.T) {
 // goroutine executing it writes the whole time. Run with -race.
 func TestRunStoreGetIsSafeWhileTheRunIsWrittenTo(t *testing.T) {
 	s := NewRunStore()
-	s.Start("id", "flow", []string{"clone", "start"})
+	s.StartKlyft("id", "flow", "Flow", []string{"clone", "start"})
 
 	done := make(chan struct{})
 	go func() {

@@ -177,13 +177,34 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 		switch {
 		case e.View != "":
 			entry.Href = "/views/" + e.View
+			if v, ok := s.conf().View[e.View]; ok {
+				fillEntry(&entry, viewTitle(v), v.Icon)
+			}
 		case e.Klyft != "":
 			entry.Href = "/klyfts/" + e.Klyft
+			if k, ok := s.conf().Klyft[e.Klyft]; ok {
+				fillEntry(&entry, klyftTitle(k), k.Icon)
+			}
 		}
 		entry.Active = entry.Href == current
 		out = append(out, entry)
 	}
 	return out
+}
+
+// fillEntry lets a view or klyft name and illustrate its own sidebar row.
+//
+// The entry still wins where it said something: one sidebar may point at a view
+// twice under different names. Without this the title and icon a view declares
+// were decoded and never read, so a config could say something that never
+// happened.
+func fillEntry(entry *web.NavEntry, title, icon string) {
+	if entry.Name == "" {
+		entry.Name = title
+	}
+	if entry.Icon == "" {
+		entry.Icon = icon
+	}
 }
 
 // page builds the shell every surface shares.
@@ -194,7 +215,17 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 		Theme:     themeFromCookie(r),
 		ThemeCSS:  s.themeCSS(),
 		Sidebar:   s.sidebarFor(current),
+		RunsOpen:  cookieIsSet(r, runPanelCookie),
 	}
+}
+
+// cookieIsSet reads a plain on/off preference the page wrote for itself.
+//
+// Absent means off, so a visitor who has never opened the panel gets the same
+// shell as one who closed it.
+func cookieIsSet(r *http.Request, name string) bool {
+	c, err := r.Cookie(name)
+	return err == nil && c.Value == "1"
 }
 
 // themeCSS renders the configured theme's token overrides.

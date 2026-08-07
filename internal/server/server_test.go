@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // A locked instance must refuse every surface that can reach the upstream. The
@@ -172,7 +174,7 @@ func TestDebugRefusesSubmit(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture(), func(o *Options) { o.Debug = true })
 
-	w := post(t, s, "/klyfts/flow/submit", url.Values{"target": {"a"}}, unlocked())
+	w := post(t, s, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"a"}}, unlocked())
 	if w.Code != http.StatusForbidden {
 		t.Errorf("submit: got %d, want %d", w.Code, http.StatusForbidden)
 	}
@@ -291,7 +293,7 @@ target = "{{ target }}"
 `
 	s := newServer(t, up, files)
 
-	w := post(t, s, "/klyfts/flow/submit", url.Values{"target": {"skip"}}, unlocked())
+	w := post(t, s, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"skip"}}, unlocked())
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
@@ -344,15 +346,15 @@ target = "{{ target }}"
 		on    string
 		calls int
 	}{
-		{"toggle off, submit skipped", "false", 0},
-		{"toggle on, submit runs", ToggleOn, 1},
+		{"toggle off, submit skipped", web.ToggleOff, 0},
+		{"toggle on, submit runs", web.ToggleOn, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			up := newUpstream(t)
 			s := newServer(t, up, files)
 
 			w := post(t, s, "/klyfts/flow/submit",
-				url.Values{"target": {"web-01"}, "start_now": {tc.on}}, unlocked())
+				url.Values{formField(0, "target"): {"web-01"}, formField(0, "start_now"): {tc.on}}, unlocked())
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
@@ -480,9 +482,12 @@ target = "{{ renamed }}"
 	s := newServer(t, up, files)
 
 	w := post(t, s, "/klyfts/flow", url.Values{
-		"_step":   {"1"},
-		"renamed": {"from-the-wiring"},
-		"target":  {"from-the-browser"},
+		"_step":                 {"1"},
+		formField(0, "renamed"): {"from-the-wiring"},
+		// Both shapes a caller could try: the form's own input name, and the
+		// wire name a control on this step would have used.
+		"target":               {"from-the-browser"},
+		formField(1, "target"): {"from-the-browser"},
 	}, unlocked())
 
 	if w.Code != http.StatusOK {
@@ -673,7 +678,7 @@ target = "{{ again }}"
 			s := newServer(t, up, files)
 
 			w := post(t, s, "/klyfts/flow/submit",
-				url.Values{"name": {"web-01"}, "again": {tc.again}}, unlocked())
+				url.Values{formField(0, "name"): {"web-01"}, formField(1, "again"): {tc.again}}, unlocked())
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
@@ -711,7 +716,7 @@ target = "{{ target }}-declared"
 	s := newServer(t, up, files)
 
 	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{"target": {"web-01"}, "scratch": {"local-only"}}, unlocked())
+		url.Values{formField(0, "target"): {"web-01"}, formField(0, "scratch"): {"local-only"}}, unlocked())
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
@@ -768,7 +773,7 @@ target = "{{ target }}"
 	// Submit is after every step, so by then it is due.
 	up2 := newUpstream(t)
 	s2 := newServer(t, up2, files)
-	w := post(t, s2, "/klyfts/flow/submit", url.Values{"target": {"a"}}, unlocked())
+	w := post(t, s2, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"a"}}, unlocked())
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
@@ -811,15 +816,15 @@ target = "{{ target }}"
 		calls    int
 	}{
 		{"off is refused", nil, 0},
-		{"on passes", []string{ToggleOn}, 1},
+		{"on passes", []string{web.ToggleOn}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			up := newUpstream(t)
 			s := newServer(t, up, files)
 
-			form := url.Values{"target": {"web-01"}}
+			form := url.Values{formField(0, "target"): {"web-01"}}
 			if tc.accepted != nil {
-				form["accepted"] = tc.accepted
+				form[formField(0, "accepted")] = tc.accepted
 			}
 			w := post(t, s, "/klyfts/flow/submit", form, unlocked())
 			if w.Code != http.StatusOK {
@@ -832,5 +837,841 @@ target = "{{ target }}"
 				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
 			}
 		})
+	}
+}
+
+func TestTheReviewDoesNotShowAHiddenControl(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "mode"
+type = "text"
+label = "Mode"
+
+  [[element.validate]]
+  required = true
+
+[[element]]
+name = "extra"
+type = "text"
+label = "Extra"
+visible = "{{ mode == 'x' }}"
+
+[output]
+target = "{{ mode }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	// extra is posted but hidden, so it is not part of what this klyft
+	// collected.
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0", "1"}, formField(0, "mode"): {"y"}, formField(0, "extra"): {"stale"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("review: got %d", w.Code)
+	}
+
+	// A hidden input still carries the value, so assert on the review's rows.
+	body := w.Body.String()
+	if !strings.Contains(body, ">Mode<") {
+		t.Fatal("the review did not list the visible control")
+	}
+	if strings.Contains(body, ">Extra<") {
+		t.Error("the review listed a control the form had hidden")
+	}
+}
+
+// A form is a portable unit, so two of them may both call a field "host".
+func TestTwoStepsMayUseTheSameFieldName(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/first.toml"] = `
+[[element]]
+name = "host"
+type = "text"
+label = "First host"
+
+[output]
+one = "{{ host }}"
+`
+	files["forms/second.toml"] = `
+[[element]]
+name = "host"
+type = "text"
+label = "Second host"
+
+[output]
+two = "{{ host }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "first"
+
+[[step]]
+form = "second"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ one }}-{{ two }}"
+`
+	s := newServer(t, up, files)
+
+	// What the browser posts on the way to the review: the first step's answer
+	// as a hidden input, the second step's from its visible control.
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"1", "2"}, formField(0, "host"): {"alpha"}, formField(1, "host"): {"beta"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("review: got %d", w.Code)
+	}
+
+	// On the review rows: a hidden input carries both values regardless, so a
+	// bare Contains would pass even if both rows showed the same answer.
+	body := w.Body.String()
+	for want, label := range map[string]string{"alpha": "First host", "beta": "Second host"} {
+		if !strings.Contains(body, `k-truncate text-right">`+want+`<`) {
+			t.Errorf("the review does not show %q for %q", want, label)
+		}
+	}
+}
+
+func TestAToggleDefaultingToFalseRendersUnchecked(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "start"
+type = "toggle"
+label = "Start it"
+default = "{{ false }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "read"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "checked") {
+		t.Error("a toggle defaulting to false is drawn checked")
+	}
+}
+
+// A three-step flow whose middle step is disabled unless mode is "advanced".
+func stepDisabledFixture() map[string]string {
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "mode"
+type = "text"
+label = "Mode"
+
+  [[element.validate]]
+  required = true
+
+[output]
+mode = "{{ mode }}"
+`
+	files["forms/extra.toml"] = `
+[[element]]
+name = "detail"
+type = "text"
+label = "Detail"
+
+  [[element.validate]]
+  required = true
+
+[output]
+detail = "{{ detail }}"
+`
+	files["forms/last.toml"] = `
+[[element]]
+name = "note"
+type = "text"
+label = "Note"
+
+[output]
+note = "{{ note }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[step]]
+form = "extra"
+disabled = "{{ mode != 'advanced' }}"
+
+[[step]]
+form = "last"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ mode }}"
+`
+	return files
+}
+
+func TestADisabledStepIsSkippedGoingForward(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	// Next from step 0 asks for step 1, which this answer disables.
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0", "1"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+
+	// On the control's id, which only exists where the control is drawn. A
+	// label sits on its own line, and a value alone would match a hidden input.
+	body := w.Body.String()
+	if strings.Contains(body, `id="e-`+formField(1, "detail")+`"`) {
+		t.Error("the disabled step was drawn")
+	}
+	if !strings.Contains(body, `id="e-`+formField(2, "note")+`"`) {
+		t.Error("the step after the disabled one was not reached")
+	}
+}
+
+func TestADisabledStepDoesNotRenumberTheOnesAfterIt(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0", "1"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	// last is the third declared step, so its control posts under s2_.
+	if !strings.Contains(w.Body.String(), `id="e-`+formField(2, "note")+`"`) {
+		t.Error("the step after a disabled one was renumbered")
+	}
+}
+
+// A step nobody can reach must not hold up the flow, or a required field on it
+// makes submit permanently refuse.
+func TestADisabledStepDoesNotBlockSubmit(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "mode"): {"simple"}, formField(2, "note"): {"hi"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	awaitSubmit(t, s, w.Body.String())
+	if calls := up.calls(); len(calls) != 1 || calls[0] != "/touch/simple" {
+		t.Errorf("upstream calls: got %v, want [/touch/simple]", calls)
+	}
+}
+
+func TestADisabledStepIsSkippedGoingBack(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	// Back from step 2 asks for step 1, which is disabled, so it must carry on
+	// to step 0 rather than bouncing forward and trapping the reader.
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"2", "1"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), `id="e-`+formField(0, "mode")+`"`) {
+		t.Error("going back past a disabled step did not reach the step before it")
+	}
+}
+
+func TestADisabledStepIsNotInTheStepper(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0", "1"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+
+	// Titles are generated from the declared position, so the hidden second step
+	// is "Step 2" and its absence is what proves it was left out.
+	body := w.Body.String()
+	if strings.Contains(body, "Step 2") {
+		t.Error("the stepper counts a step nobody can reach")
+	}
+	for _, want := range []string{"Step 1", "Step 3", "Review"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the stepper is missing %q", want)
+		}
+	}
+}
+
+func TestADisabledLastStepLandsOnTheReview(t *testing.T) {
+	up := newUpstream(t)
+
+	files := stepDisabledFixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[step]]
+form = "extra"
+disabled = "{{ mode != 'advanced' }}"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ mode }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0", "1"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+
+	body := w.Body.String()
+	if !strings.Contains(body, ">Mode<") {
+		t.Error("the review does not list what was collected")
+	}
+	if !strings.Contains(body, "/klyfts/flow/submit") {
+		t.Error("the review has no Run button, so the flow is a dead end")
+	}
+}
+
+func TestTheStepperDropsALaterStepTheAnswersRuleOut(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, stepDisabledFixture())
+
+	for _, tc := range []struct {
+		name, mode string
+		wantShown  bool
+	}{
+		{"an answer that keeps the later step", "advanced", true},
+		{"an answer that rules it out", "simple", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Still on step 0, which is where the answer is being typed.
+			w := post(t, s, "/klyfts/flow",
+				url.Values{stepField: {"0"}, formField(0, "mode"): {tc.mode}}, unlocked())
+			if w.Code != http.StatusOK {
+				t.Fatalf("step: got %d", w.Code)
+			}
+			if got := strings.Contains(w.Body.String(), "Step 2"); got != tc.wantShown {
+				t.Errorf("later step in the stepper: got %v, want %v", got, tc.wantShown)
+			}
+		})
+	}
+}
+
+func TestLookingAheadDoesNotCallTheUpstream(t *testing.T) {
+	up := newUpstream(t)
+
+	files := stepDisabledFixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[request]]
+use = "read"
+
+[[step]]
+form = "last"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ mode }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("drawing the first step fetched for a later one: %v", calls)
+	}
+}
+
+func TestAKlyftRunTakesNoDescriptionFromItsRequests(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[meta]
+title = "Touched {{ target }}"
+what = "{{ target }}"
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	awaitSubmit(t, s, w.Body.String())
+
+	_, rest, _ := strings.Cut(w.Body.String(), "/run/")
+	id, _, _ := strings.Cut(rest, `"`)
+	rec, ok := s.runs.Get(strings.TrimSpace(id))
+	if !ok {
+		t.Fatal("the run was not recorded")
+	}
+
+	if rec.Title != "Flow" {
+		t.Errorf("the klyft run is titled %q, want its own title", rec.Title)
+	}
+	if len(rec.Details) != 0 {
+		t.Errorf("the klyft run took details from a request: %v", rec.Details)
+	}
+	// The request it ran keeps its own, or the description went nowhere.
+	if len(rec.Steps) != 1 || rec.Steps[0].Title != "Touched web-01" {
+		t.Errorf("the request lost its description: %+v", rec.Steps)
+	}
+}
+
+// review = false suppresses the confirmation screen, not the submit. Without a
+// Run button the klyft collects values and offers no way to send them.
+func TestAKlyftWithoutAReviewStillSubmits(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+review = false
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "/klyfts/flow/submit") {
+		t.Error("the last step has no Run button, so the flow is a dead end")
+	}
+	if strings.Contains(body, ">Next<") {
+		t.Error("the last step offers Next, and there is nowhere to go")
+	}
+}
+
+func TestAnEarlierStepWithoutAReviewStillOffersNext(t *testing.T) {
+	up := newUpstream(t)
+
+	files := stepDisabledFixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+review = false
+
+[[step]]
+form = "pick"
+
+[[step]]
+form = "last"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ mode }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "/klyfts/flow/submit") {
+		t.Error("the first step offers Run, skipping the step after it")
+	}
+}
+
+func TestWithoutAReviewTheLastReachableStepSubmits(t *testing.T) {
+	up := newUpstream(t)
+
+	files := stepDisabledFixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+review = false
+
+[[step]]
+form = "pick"
+
+[[step]]
+form = "extra"
+disabled = "{{ mode != 'advanced' }}"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ mode }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0"}, formField(0, "mode"): {"simple"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "/klyfts/flow/submit") {
+		t.Error("the last reachable step has no Run button")
+	}
+
+	// And the answer that keeps the later step puts Next back.
+	w = post(t, s, "/klyfts/flow",
+		url.Values{stepField: {"0"}, formField(0, "mode"): {"advanced"}}, unlocked())
+	if strings.Contains(w.Body.String(), "/klyfts/flow/submit") {
+		t.Error("Run appeared on a step that still has one after it")
+	}
+}
+
+// A progress indicator with one entry says nothing: there is nowhere else to be.
+func TestAOneStepFlowDrawsNoStepper(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+review = false
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), `aria-label="Progress"`) {
+		t.Error("a one-step flow drew a progress indicator")
+	}
+
+	files["klyfts/flow.toml"] = strings.Replace(
+		files["klyfts/flow.toml"], "review = false\n", "", 1)
+	s = newServer(t, up, files)
+
+	if w := get(t, s, "/klyfts/flow", unlocked()); !strings.Contains(w.Body.String(), `aria-label="Progress"`) {
+		t.Error("a step and a review drew no progress indicator")
+	}
+}
+
+// The panel draws a row from the started event, before any poll answers. Without
+// the kind in it a klyft arrives looking like a request, so it draws the wrong
+// icon and offers a details dialog it has nothing to put in.
+func TestAStartedRunSaysWhichKindItIs(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, tc := range []struct {
+		name, path string
+		form       url.Values
+		want       string
+	}{
+		{"a request from a view button", "/actions/write?target=a", nil, KindRequest},
+		{
+			"a klyft submit", "/klyfts/flow/submit",
+			url.Values{formField(0, "target"): {"a"}},
+			KindKlyft,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := post(t, s, tc.path, tc.form, unlocked())
+			trigger := w.Header().Get("HX-Trigger")
+			if !strings.Contains(trigger, `"kind":"`+tc.want+`"`) {
+				t.Errorf("HX-Trigger %q does not say kind %q", trigger, tc.want)
+			}
+			// A submit answers with the running screen; an action answers with
+			// JSON and its run is followed by id.
+			if tc.want == KindKlyft {
+				awaitSubmit(t, s, w.Body.String())
+			}
+		})
+	}
+}
+
+// And the same answer comes back on the poll, so a reload agrees with the event.
+func TestARunReportsItsKind(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "target"): {"a"}}, unlocked())
+	awaitSubmit(t, s, w.Body.String())
+
+	_, rest, _ := strings.Cut(w.Body.String(), "/run/")
+	id, _, _ := strings.Cut(rest, `"`)
+
+	got := get(t, s, "/runs/"+strings.TrimSpace(id), unlocked())
+	if !strings.Contains(got.Body.String(), `"kind":"`+KindKlyft+`"`) {
+		t.Errorf("the run does not report its kind: %s", got.Body.String())
+	}
+}
+
+// `refresh` used to render a badge saying "30s" and nothing else, so a view that
+// asked to refresh never did. The label has to come with the mechanism.
+func TestAViewThatAsksToRefreshActuallyPolls(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+refresh = "30s"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "stat"
+label = "Items"
+value = "{{ len(items) }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/views/dash", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{
+		`hx-trigger="every 30s"`,
+		`hx-get="/views/dash"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the view does not refresh itself, %q is missing", want)
+		}
+	}
+}
+
+// And a view that did not ask stays still, rather than polling the upstream on
+// a timer nobody configured.
+func TestAViewWithoutRefreshDoesNotPoll(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	if body := get(t, s, "/views/dash", unlocked()).Body.String(); strings.Contains(body, "hx-trigger=\"every") {
+		t.Error("a view with no refresh polls anyway")
+	}
+}
+
+// The review lists what the form actually drew, so submit has to use the same
+// scope. A control the form hid still had its stale value posted back in a
+// hidden input, and the cheap read-back path took it, so the request carried a
+// value the review promised was not part of the klyft.
+func TestAHiddenControlsValueDoesNotReachSubmit(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[[element]]
+name = "advanced"
+type = "toggle"
+label = "Advanced"
+
+[[element]]
+name = "port"
+type = "text"
+label = "Port"
+visible = "{{ advanced }}"
+
+[output]
+target = "{{ port }}"
+`
+	s := newServer(t, up, files)
+
+	// advanced is off, so port is hidden. Its old value is still posted back.
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "port"): {"8006"}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	awaitSubmit(t, s, w.Body.String())
+
+	for _, call := range up.calls() {
+		if strings.Contains(call, "8006") {
+			t.Errorf("a hidden control's value reached the upstream: %s", call)
+		}
+	}
+}
+
+// A confirm that renders empty, because it read a field this row does not have,
+// left a destructive button with nothing in front of it. klyft cannot invent the
+// config author's wording, but it must not drop the question.
+func TestADestructiveButtonNeverRendersWithoutAConfirm(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["requests/destroy.toml"] = `
+[input]
+id = { required = true }
+
+[send]
+method = "DELETE"
+path = "/things/{{ id }}"
+`
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+
+  [[widget.column]]
+  type = "button"
+  label = "Delete"
+  request = "destroy"
+  style = "destructive"
+  confirm = "{{ row.no_such_field }}"
+
+    [widget.column.input]
+    id = "{{ row.id }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/views/dash", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("view: got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "/actions/destroy") {
+		t.Fatal("the destructive button did not render at all")
+	}
+	if !strings.Contains(body, "data-confirm") {
+		t.Error("a destructive button rendered with no confirmation")
+	}
+}
+
+// The wiring check lets a step omit an input the form answers itself, with a
+// default, a fixed value or an env var. If nothing then applies them, the
+// exemption is a hole: the config passes verify and the name is empty in the
+// browser, which is the inversion of failing at load.
+func TestAFormInputAnswersItselfWithADefault(t *testing.T) {
+	up := newUpstream(t)
+
+	t.Setenv("KLYFT_TEST_REGION", "eu-west")
+
+	files := fixture()
+	files["forms/pick.toml"] = `
+[input]
+flavour = { default = "small" }
+fixed = { value = "locked" }
+region = { env = "KLYFT_TEST_REGION" }
+
+[[element]]
+name = "target"
+type = "text"
+label = "Target"
+help = "{{ flavour }}/{{ fixed }}/{{ region }}"
+
+[output]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("step: got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "small/locked/eu-west") {
+		t.Error("a form's own answers to its inputs never arrived")
+	}
+}
+
+// A view and a klyft each declare a title and an icon. Both were decoded and
+// never read, so the sidebar drew a blank entry and the config said something
+// that never happened. The entry's own name and icon still win when it sets
+// them.
+func TestTheSidebarFallsBackToTheTargetsOwnTitleAndIcon(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = strings.Replace(files["klyft.toml"],
+		"[[sidebar]]\nname = \"Dash\"\nview = \"dash\"\n",
+		"[[sidebar]]\nview = \"dash\"\n\n[[sidebar]]\nklyft = \"flow\"\n", 1)
+	files["views/dash.toml"] = `
+title = "The Dashboard"
+icon = "server"
+
+[[widget]]
+type = "stat"
+label = "One"
+value = "1"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	nav, _, _ := strings.Cut(body, `id="content"`)
+	for _, want := range []string{"The Dashboard", "Flow"} {
+		if !strings.Contains(nav, want) {
+			t.Errorf("the sidebar does not name the target %q", want)
+		}
+	}
+	// The rendered SVG carries no name, so compare against the real one. A
+	// missing icon falls back to a box, which would not match.
+	if !strings.Contains(nav, string(web.Icon("server", 16))) {
+		t.Error("the sidebar does not use the view's own icon")
 	}
 }

@@ -1,0 +1,25 @@
+[[element]]
+name = "node"
+type = "select"
+label = "Node"
+options = "{{ ['panther', 'badger'] }}"
+default = "panther"
+
+  [[element.validate]]
+  required = true
+
+[[element]]
+name = "guest"
+type = "number"
+label = "Guest"
+default = "142"
+
+  [[element.validate]]
+  required = true
+  min = 100
+  max = 999
+  message = "A guest id is three digits."
+
+[output]
+node = "{{ node }}"
+guest = "{{ guest }}"

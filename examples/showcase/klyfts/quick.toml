@@ -1,0 +1,13 @@
+# A klyft with no confirmation screen, so the last step submits directly.
+title = "Quick action"
+review = false
+
+[[step]]
+form = "quick"
+
+[[submit]]
+use = "touch"
+
+  [submit.input]
+  node = "{{ node }}"
+  vmid = "{{ guest }}"

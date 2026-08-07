@@ -208,6 +208,45 @@ A preset can name things klyft does not have, such as a web font or a different 
 
 Anything left unset keeps klyft's default. Light and dark are both built in and follow the visitor's choice.
 
+### What a theme changes
+
+The same page, three themes, in whichever mode you are reading this in. Nothing but the `[theme]` block differs between them.
+
+=== "stone · blue · small"
+    ```toml
+    [theme]
+    base_color = "stone"
+    accent = "blue"
+    radius = "small"
+    ```
+
+    ![The deployments dashboard in a stone and blue theme](../images/deployments-light.png){ .light-only }
+    ![The deployments dashboard in a stone and blue theme](../images/deployments-dark.png){ .dark-only }
+
+=== "zinc · emerald · default"
+    ```toml
+    [theme]
+    base_color = "zinc"
+    accent = "emerald"
+    radius = "default"
+    ```
+
+    ![The deployments dashboard in a zinc and emerald theme](../images/theme-emerald-light.png){ .light-only }
+    ![The deployments dashboard in a zinc and emerald theme](../images/theme-emerald-dark.png){ .dark-only }
+
+=== "mauve · violet · large"
+    ```toml
+    [theme]
+    base_color = "mauve"
+    accent = "violet"
+    radius = "large"
+    ```
+
+    ![The deployments dashboard in a mauve and violet theme](../images/theme-violet-light.png){ .light-only }
+    ![The deployments dashboard in a mauve and violet theme](../images/theme-violet-dark.png){ .dark-only }
+
+Any combination of the values above works, and so does any shadcn preset code. The badge colours are the one thing a theme does not repaint: `good`, `warn` and `bad` are klyft's own, so a status stays readable whichever palette you pick.
+
 ## See also
 
 - [Credentials](../concepts/credentials.md), for what a credential does once it is declared.

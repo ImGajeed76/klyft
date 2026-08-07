@@ -35,6 +35,11 @@ Plenty of services have an API and no interface worth using. The usual answer is
 
 klyft is the wiring, already written. You describe the API in TOML and get an interface for it. There is no code to write and no framework to learn, and adding something to the interface means adding a file.
 
+![A klyft dashboard listing deployments, with counts above and per-row actions](../images/deployments-light.png){ .light-only }
+![A klyft dashboard listing deployments, with counts above and per-row actions](../images/deployments-dark.png){ .dark-only }
+
+That page is `examples/skiff` in the repository, running against the fake upstream that ships with it. Every part of it, the counts, the columns, the badge colours and both buttons, is written in config files you can read.
+
 ## The config is the product
 
 klyft ships with no integrations. It does not know what your hypervisor is, or Grafana, or your internal billing service. It knows HTTP, and it knows how to read four kinds of file.

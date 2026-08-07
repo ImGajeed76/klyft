@@ -156,6 +156,11 @@ Every widget takes `label` and `visible`. `empty` applies to the four that displ
 !!! tip "`empty` is an authored empty state"
     Shown in place of the widget's value when there is none. Without it a table falls back to a flat "Nothing to show.", and a stat to a dash, which say only that klyft has nothing rather than what the reader should make of it. The right sentence depends on what the widget is, which is why writing it is worth the line.
 
+![A view with nothing to list, showing a written explanation and a button to the klyft that fills it](../images/empty-state-light.png){ .light-only }
+![A view with nothing to list, showing a written explanation and a button to the klyft that fills it](../images/empty-state-dark.png){ .dark-only }
+
+An empty page is also the one most in need of a way forward, and klyft supplies none on its own. The button above is an ordinary `button` widget pointing at a klyft, and the sentence beside it is a `text` widget. Both are in the file.
+
 ## Table columns
 
 | Field | Type | Meaning |

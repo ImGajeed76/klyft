@@ -1,6 +1,9 @@
 package config
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Scope is the set of variable names available at a point in a file.
 //
@@ -22,11 +25,9 @@ func NewScope() *Scope {
 func (s *Scope) Clone() *Scope {
 	out := &Scope{
 		names: make(map[string]string, len(s.names)),
-		order: append([]string(nil), s.order...),
+		order: slices.Clone(s.order),
 	}
-	for k, v := range s.names {
-		out.names[k] = v
-	}
+	maps.Copy(out.names, s.names)
 	return out
 }
 

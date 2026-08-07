@@ -168,8 +168,7 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 
 	base := b.baseURL()
 	if base == nil {
-		return nil, false, fmt.Errorf(
-			"path %q is relative but no base_url is configured", rawPath)
+		return nil, false, fmt.Errorf("path %q is relative: %w", rawPath, ErrNoBaseURL)
 	}
 
 	// Join the escaped forms: url.Parse decodes %2F into Path, so joining Path

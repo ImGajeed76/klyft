@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -269,11 +270,10 @@ func (s *RunStore) Get(id string) (*Run, bool) {
 	}
 
 	out := *r
-	out.Details = append([]run.Detail(nil), r.Details...)
-	out.Steps = make([]RunStep, len(r.Steps))
-	for i, st := range r.Steps {
-		out.Steps[i] = st
-		out.Steps[i].Details = append([]run.Detail(nil), st.Details...)
+	out.Details = slices.Clone(r.Details)
+	out.Steps = slices.Clone(r.Steps)
+	for i := range out.Steps {
+		out.Steps[i].Details = slices.Clone(out.Steps[i].Details)
 	}
 	return &out, true
 }

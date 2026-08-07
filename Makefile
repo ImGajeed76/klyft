@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint test race test-root build clean tools css css-watch
+.PHONY: check check-fast fmt lint prose test race test-root build clean tools css css-watch
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
@@ -69,7 +69,7 @@ css-watch: $(TWSTAMP)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --watch
 
 # The gate. Run this before every commit.
-check: fmt lint test race
+check: fmt lint prose test race
 
 # While iterating. Skips the slower whole-repo lint pass.
 check-fast: fmt
@@ -94,6 +94,19 @@ test:
 # instrumented build is cached, and a check nobody remembers to run is not one.
 race:
 	go test -race ./...
+
+# An em dash is banned everywhere in this repo, in prose and in code comments
+# alike, and it is the one banned character with no legitimate use: a double
+# hyphen is a CLI flag, a CSS custom property and a mermaid arrow. AGENTS.md is
+# exempt because it has to name the character to forbid it.
+#
+# A rule stated in a file and checked by nobody is a rule that decays.
+prose:
+	@! grep -rnP --binary-files=without-match \
+	    --exclude-dir=.git --exclude-dir=bin --exclude-dir=tmp \
+	    --exclude=AGENTS.md --exclude=CLAUDE.md \
+	    '[\x{2013}\x{2014}]' . \
+	  || { echo "an em or en dash is banned; see AGENTS.md"; exit 1; }
 
 # `klyft install` creates a system account and writes into /etc and
 # /usr/local/bin, so it cannot run on the machine you are working on. A

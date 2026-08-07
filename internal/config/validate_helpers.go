@@ -32,15 +32,6 @@ func (v *validator) checkExprInScope(file, where string, e Expr, scope *Scope, b
 	v.checkScope(file, where, t, scope, builtins...)
 }
 
-// checkValueMap checks a table of config values, such as a request body.
-func (v *validator) checkValueMap(file, where string, m map[string]Value, scope *Scope, builtins ...string) {
-	for _, key := range sortedMapKeys(m) {
-		if t := v.exprOf(file, fmt.Sprintf("%s %q", where, key), m[key]); t != nil {
-			v.checkScope(file, fmt.Sprintf("%s %q", where, key), t, scope, builtins...)
-		}
-	}
-}
-
 // checkUseRef validates a call site: that it names something real, and that it
 // supplies what that thing declared it needs.
 func (v *validator) checkUseRef(file, where string, ref *UseRef, scope *Scope) {

@@ -379,8 +379,8 @@ type CellView struct {
 	BadgeClass string
 
 	// RowName identifies which row a button acts on, so its accessible label
-	// says "Roll back web" rather than just "Roll back". During an incident
-	// that is the difference between hitting the right row and the wrong one.
+	// can say so rather than reading "Roll back" on every row. It comes from
+	// the table's own `row_name`, and is empty when the config declares none.
 	RowName string
 	ActionView
 }

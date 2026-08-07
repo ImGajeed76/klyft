@@ -150,6 +150,14 @@ type Widget struct {
 	// Source is the list a table iterates.
 	Source Expr `toml:"source"`
 
+	// RowName names the row a button acts on, for its accessible label, and is
+	// evaluated per row.
+	//
+	// Declared, never guessed. klyft cannot tell which of your fields a person
+	// would call a row by, and picking one by name would be an opinion about
+	// your API. Unset means the button reads only its own label.
+	RowName Expr `toml:"row_name"`
+
 	Column []Column `toml:"column"`
 
 	// Action makes this widget a button.

@@ -1302,3 +1302,38 @@ source = "{{ [] }}"
 `,
 	}))
 }
+
+// klyft withholds credentials from a host the base URL does not name, but that
+// only covers the ones it attaches itself. A wire block reading a credential
+// writes it wherever the request goes, so the same rule has to reach the blocks.
+func TestAWireBlockMayNotCarryACredentialOffTheBaseURL(t *testing.T) {
+	files := func(send string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+input = true
+label = "Token"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.api }}"
+`,
+			"requests/r.toml": send,
+		}
+	}
+	const reads = "\n\n[send.header]\nX-Key = \"{{ credential.api }}\"\n"
+
+	// base_url in minimalGlobal is https://example.test/api.
+	wantNoErrors(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "/x"`+reads)))
+	wantNoErrors(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "https://example.test/api/x"`+reads)))
+	wantNoErrors(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "https://example.test/api/{{ 1 }}"`+reads)))
+
+	wantError(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "https://elsewhere.test/x"`+reads)),
+		"does not stay on the base URL")
+	// The host is decided when it runs, so it cannot be shown to stay.
+	wantError(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "{{ target }}/x"`+reads)),
+		"does not stay on the base URL")
+	// Every wire block, not only the header.
+	wantError(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "https://elsewhere.test/{{ credential.api }}"`)),
+		"does not stay on the base URL")
+}

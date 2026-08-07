@@ -267,22 +267,24 @@ func (s *Server) buildCells(
 	//
 	// A row that is not an object, a list of plain strings, contributes no
 	// fields; it is still reachable as `row`.
-	fields, isObject := item.(map[string]any)
-	if isObject {
+	if fields, isObject := item.(map[string]any); isObject {
 		maps.Copy(rowScope, fields)
 	}
+
+	// Once per row, not per column: every button in a row names the same row.
+	rowName := s.render(string(w.RowName), rowScope)
 
 	cells := make([]web.CellView, 0, len(w.Column))
 	for i := range w.Column {
 		if !shown[i] {
 			continue
 		}
-		cells = append(cells, s.buildCell(&w.Column[i], rowScope, fields))
+		cells = append(cells, s.buildCell(&w.Column[i], rowScope, rowName))
 	}
 	return cells
 }
 
-func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[string]any) web.CellView {
+func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string) web.CellView {
 	cell := web.CellView{Kind: string(config.WidgetText), Text: s.render(string(c.Value), rowScope)}
 
 	switch c.Type {
@@ -293,7 +295,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 	case config.WidgetButton:
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
-		cell.RowName = rowLabel(fields)
+		cell.RowName = rowName
 		cell.ActionView = s.actionView(c.Action, rowScope)
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:
@@ -320,19 +322,6 @@ func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
 	}
 	if a.IsDestructive() {
 		return "This cannot be undone. Continue?"
-	}
-	return ""
-}
-
-// rowLabel picks something human to name a row by, so a button's accessible
-// label can say which one it acts on.
-func rowLabel(fields map[string]any) string {
-	for _, key := range []string{"name", "title", "hostname", "id"} {
-		if v, ok := fields[key]; ok {
-			if s := eval.Stringify(v); s != "" {
-				return s
-			}
-		}
 	}
 	return ""
 }

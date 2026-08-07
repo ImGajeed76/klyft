@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -11,6 +12,10 @@ import (
 // An example that has drifted out of step with the loader is worse than no
 // example: it is the first thing someone copies. This is committed config, not
 // a fixture under tmp/, so it is safe for a test to read.
+//
+// LoadAndValidate, not Load. Load only decodes, so a test built on it passes an
+// example with names nothing declares and a tone klyft cannot draw, which is
+// exactly what this exists to catch.
 func TestShippedExamplesLoad(t *testing.T) {
 	examples := []string{"skiff"}
 
@@ -18,15 +23,20 @@ func TestShippedExamplesLoad(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := filepath.Join("..", "..", "examples", name)
 
-			cfg, diags, err := Load(root)
+			cfg, diags, err := LoadAndValidate(root)
 			if err != nil {
-				t.Fatalf("Load: %v", err)
+				t.Fatalf("LoadAndValidate: %v", err)
 			}
 			if diags.HasErrors() {
 				t.Fatalf("example config has errors:\n%s", diags.Error())
 			}
-			if _, warns := diags.Counts(); warns > 0 {
-				t.Errorf("example config has warnings:\n%s", diags.Error())
+			// The example sets a shadcn preset, and every preset names a web
+			// font and a chart palette klyft has no use for, so it always
+			// reports what it ignored. Any other warning is a real one.
+			for _, d := range diags {
+				if !strings.Contains(d.Summary, "preset") {
+					t.Errorf("unexpected warning: %s", d.Summary)
+				}
 			}
 
 			if len(cfg.Request) == 0 {

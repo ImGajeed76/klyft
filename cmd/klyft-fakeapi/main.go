@@ -16,6 +16,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,7 @@ type fake struct {
 	deployments []*deployment
 	tasks       map[string]*task
 	slow        time.Duration
+	mux         *http.ServeMux
 }
 
 // Environments differ per project on purpose. That is what makes the deploy
@@ -87,7 +89,7 @@ var projects = []map[string]any{
 }
 
 func newFake(slow time.Duration) *fake {
-	return &fake{
+	f := &fake{
 		tasks: make(map[string]*task),
 		slow:  slow,
 		// Every status appears, so a badge column has all four colours to draw
@@ -109,51 +111,60 @@ func newFake(slow time.Duration) *fake {
 			{ID: "dep_8f2d", Service: "docs", Project: "beacon", Environment: "staging", Version: "4ac9910", Status: "building", Deployed: "just now"},
 		},
 	}
+	f.mux = f.routes()
+	return f
+}
+
+// routes wires the API. A ServeMux with method patterns rather than a switch
+// over path suffixes, so a GET cannot reach a handler that mutates: klyft
+// decides what is safe to run on page load from the method, and an upstream
+// that ignored it would make that impossible to exercise honestly.
+func (f *fake) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, _ *http.Request) {
+		f.data(w, map[string]any{"version": "1.4.0"})
+	})
+	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, _ *http.Request) {
+		f.data(w, projects)
+	})
+	mux.HandleFunc("GET /v1/projects/{project}/environments", func(w http.ResponseWriter, r *http.Request) {
+		f.listEnvironments(w, r.PathValue("project"))
+	})
+	mux.HandleFunc("GET /v1/deployments", func(w http.ResponseWriter, r *http.Request) {
+		f.listDeployments(w, r.URL.Query().Get("project"))
+	})
+	mux.HandleFunc("POST /v1/deployments", f.deploy)
+	mux.HandleFunc("POST /v1/deployments/{id}/redeploy", func(w http.ResponseWriter, r *http.Request) {
+		f.act(w, r.PathValue("id"), "building")
+	})
+	mux.HandleFunc("POST /v1/deployments/{id}/rollback", func(w http.ResponseWriter, r *http.Request) {
+		f.act(w, r.PathValue("id"), "live")
+	})
+	mux.HandleFunc("POST /v1/projects/{project}/environments/{environment}/migrations",
+		func(w http.ResponseWriter, _ *http.Request) {
+			f.mu.Lock()
+			id := f.startTaskLocked(3 * time.Second)
+			f.mu.Unlock()
+			f.data(w, map[string]any{"task": id})
+		})
+	mux.HandleFunc("GET /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.taskState(w, r.PathValue("id"))
+	})
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		f.write(w, map[string]any{"message": "no such endpoint: " + r.Method + " " + r.URL.Path})
+	})
+	return mux
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.slow > 0 {
 		time.Sleep(f.slow)
 	}
-
-	path := strings.TrimPrefix(r.URL.Path, "/v1")
-	log.Printf("%s %s", r.Method, path)
-
-	switch {
-	case path == "/version":
-		f.data(w, map[string]any{"version": "1.4.0"})
-
-	case path == "/projects":
-		f.data(w, projects)
-
-	case strings.HasPrefix(path, "/projects/") && strings.HasSuffix(path, "/environments"):
-		f.listEnvironments(w, resourceID(path))
-
-	case path == "/deployments" && r.Method == http.MethodGet:
-		f.listDeployments(w, r.URL.Query().Get("project"))
-
-	case path == "/deployments" && r.Method == http.MethodPost:
-		f.deploy(w, r)
-
-	case strings.HasSuffix(path, "/redeploy"):
-		f.act(w, resourceID(path), "building")
-
-	case strings.HasSuffix(path, "/rollback"):
-		f.act(w, resourceID(path), "live")
-
-	case strings.HasSuffix(path, "/migrations"):
-		f.mu.Lock()
-		task := f.startTaskLocked(3 * time.Second)
-		f.mu.Unlock()
-		f.data(w, map[string]any{"task": task})
-
-	case strings.HasPrefix(path, "/tasks/"):
-		f.taskState(w, resourceID(path))
-
-	default:
-		w.WriteHeader(http.StatusNotFound)
-		f.write(w, map[string]any{"message": "no such endpoint: " + path})
-	}
+	log.Printf("%s %s", r.Method, r.URL.Path)
+	f.mux.ServeHTTP(w, r)
 }
 
 func (f *fake) listEnvironments(w http.ResponseWriter, project string) {
@@ -218,11 +229,9 @@ func (f *fake) act(w http.ResponseWriter, id, status string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	for _, d := range f.deployments {
-		if d.ID == id {
-			d.Status = status
-			d.Deployed = "just now"
-		}
+	if i := slices.IndexFunc(f.deployments, func(d *deployment) bool { return d.ID == id }); i >= 0 {
+		f.deployments[i].Status = status
+		f.deployments[i].Deployed = "just now"
 	}
 	f.data(w, map[string]any{"task": f.startTaskLocked(3 * time.Second)})
 }
@@ -236,10 +245,17 @@ func (f *fake) startTaskLocked(after time.Duration) string {
 }
 
 func (f *fake) taskState(w http.ResponseWriter, id string) {
+	// Copied out under the lock. Two tabs polling the same task otherwise race
+	// the write below against each other's read.
 	f.mu.Lock()
 	t, ok := f.tasks[id]
-	if ok && time.Now().After(t.Done) {
-		t.State = "finished"
+	var state string
+	var okFlag bool
+	if ok {
+		if time.Now().After(t.Done) {
+			t.State = "finished"
+		}
+		state, okFlag = t.State, t.OK
 	}
 	f.mu.Unlock()
 
@@ -248,7 +264,7 @@ func (f *fake) taskState(w http.ResponseWriter, id string) {
 		f.write(w, map[string]any{"message": "no such task: " + id})
 		return
 	}
-	f.data(w, map[string]any{"id": t.ID, "state": t.State, "ok": t.OK})
+	f.data(w, map[string]any{"id": id, "state": state, "ok": okFlag})
 }
 
 // data wraps a payload under a "data" key, the way plenty of real APIs do. It
@@ -262,15 +278,6 @@ func (f *fake) write(w http.ResponseWriter, body any) {
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		log.Printf("writing response: %v", err)
 	}
-}
-
-// resourceID returns the id in a /<collection>/<id>/... path, or "".
-func resourceID(path string) string {
-	parts := strings.Split(path, "/")
-	if len(parts) > 2 {
-		return parts[2]
-	}
-	return ""
 }
 
 // str reads a string out of a decoded JSON body, or "" if it is absent or is

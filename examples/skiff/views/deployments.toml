@@ -29,6 +29,10 @@ type = "table"
 source = "{{ deployments }}"
 empty = "Nothing deployed yet."
 
+# Names the row a button acts on, so "Redeploy" reads as "Redeploy web" to a
+# screen reader instead of the same three words on every line.
+row_name = "{{ service }}"
+
   [[widget.column]]
   label = "Service"
   value = "{{ service }}"

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -33,11 +34,23 @@ func (v *validator) checkRequest(r *Request) {
 	v.checkPathResolves(r)
 
 	// The wire block sees the inputs and nothing else: it runs before any
-	// response exists.
-	v.checkExprInScope(file, "path", r.Send.Path, scope, BuiltinCredential)
-	v.checkValueMap(file, "header", r.Send.Header, scope, BuiltinCredential)
-	v.checkValueMap(file, "query", r.Send.Query, scope, BuiltinCredential)
-	v.checkValueMap(file, "body", r.Send.Body, scope, BuiltinCredential)
+	// response exists. It may read the credential only when the path certainly
+	// stays on the base URL, because a block that reads one writes it wherever
+	// the request goes: klyft withholding the Authorization header from a
+	// foreign host means nothing if the config puts the token in the path.
+	onBase := v.pathStaysOnBase(r)
+	v.checkWireExpr(file, "path", r.Send.Path, scope, onBase)
+	for _, block := range []struct {
+		what string
+		m    map[string]Value
+	}{{"header", r.Send.Header}, {"query", r.Send.Query}, {"body", r.Send.Body}} {
+		for _, name := range sortedMapKeys(block.m) {
+			where := fmt.Sprintf("%s %q", block.what, name)
+			if val := block.m[name]; val.IsExpr() {
+				v.checkWireExpr(file, where, val.Expr, scope, onBase)
+			}
+		}
+	}
 	// Not the credential: disabled and success are evaluated over the request's
 	// own inputs, which the executor builds with the credential left out, so a
 	// name allowed here would be missing there.
@@ -120,6 +133,57 @@ func pathMayBeAbsolute(path string) bool {
 	}
 	scheme := strings.Index(path, "://")
 	return scheme >= 0 && !strings.ContainsAny(path[:scheme], "/?#")
+}
+
+// checkWireExpr scope-checks one wire expression, refusing a credential when
+// the request does not certainly stay on the base URL.
+//
+// Compiled once: calling the scope check separately would report a syntax error
+// in the same expression twice.
+func (v *validator) checkWireExpr(file, where string, e Expr, scope *Scope, onBase bool) {
+	t := v.expr(file, where, e)
+	if t == nil {
+		return
+	}
+	if !onBase && slices.Contains(t.Deps(), BuiltinCredential) {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  where + " reads a credential, and this request does not stay on the base URL",
+			Detail: "klyft withholds credentials from another host, but a wire block that\n" +
+				"reads one writes it wherever the request goes, which defeats that.",
+			Hint: "Point the path at the base URL, or drop the credential from this block.",
+		})
+	}
+	// Allowed here so the refusal above is the only thing reported.
+	v.checkScope(file, where, t, scope, BuiltinCredential)
+}
+
+// pathStaysOnBase reports whether a request certainly resolves to the base URL.
+//
+// Certainly: an authority an expression decides is unknowable here, so it
+// counts as leaving, which is the safe direction for the credential rule above.
+func (v *validator) pathStaysOnBase(r *Request) bool {
+	path := string(r.Send.Path)
+	if authorityIsDynamic(path) {
+		return false
+	}
+	// The authority is literal, so it is complete before any expression.
+	if cut := strings.Index(path, exprOpen); cut >= 0 {
+		path = path[:cut]
+	}
+	target, err := url.Parse(path)
+	if err != nil {
+		return false
+	}
+	if !target.IsAbs() {
+		return true
+	}
+	base, err := url.Parse(v.cfg.Global.API.BaseURL)
+	if err != nil || !base.IsAbs() {
+		return false
+	}
+	return strings.EqualFold(base.Scheme, target.Scheme) && strings.EqualFold(base.Host, target.Host)
 }
 
 // checkPathAuthority looks at whether an expression decides which host is

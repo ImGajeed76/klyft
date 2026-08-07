@@ -57,7 +57,7 @@ func guestRow(name, vmid, node, status string) RowView {
 		{Kind: "text", Text: name},
 		{Kind: "text", Text: vmid, Mono: true},
 		{Kind: "text", Text: node, Mono: true},
-		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(status)},
+		{Kind: "badge", Text: status, BadgeClass: BadgeClassFor(ToneGood)},
 		{
 			Kind: "button", Text: "Reboot", RowName: name,
 			ActionView: ActionView{
@@ -268,25 +268,21 @@ func TestValuesAreEscaped(t *testing.T) {
 	}
 }
 
+// The config names the tone, because which of an API's words counts as healthy
+// is something klyft cannot know. Anything else, including a status word that
+// used to be recognised, draws neutral.
 func TestBadgeClassFor(t *testing.T) {
 	tests := []struct {
 		in   string
 		want string
 	}{
-		{"running", BadgeGood},
-		{"Running", BadgeGood},
-		{" OK ", BadgeGood}, // surrounding whitespace is normalised away
-		{"online", BadgeGood},
-		{"pending", BadgeWarn},
-		{"warning", BadgeWarn},
-		{"failed", BadgeBad},
-		{"error", BadgeBad},
-		{"stopped", BadgeIdle},
-		{"paused", BadgeIdle},
-		// klyft knows no particular API, so an unrecognised word stays neutral.
-		// Guessing green on an unknown failure would actively mislead.
-		{"frobnicating", BadgeIdle},
+		{ToneGood, BadgeGood},
+		{ToneWarn, BadgeWarn},
+		{ToneBad, BadgeBad},
 		{"", BadgeIdle},
+		{"running", BadgeIdle},
+		{"Good", BadgeIdle},
+		{"frobnicating", BadgeIdle},
 	}
 
 	for _, tt := range tests {

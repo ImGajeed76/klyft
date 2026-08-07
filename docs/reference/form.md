@@ -33,26 +33,26 @@ docolin:
 
 A form lives in `forms/<id>.toml`. It collects values and hands named ones back to the klyft that used it. A form on its own does not change anything: it is used by a [klyft](./klyft.md), and writes happen in that klyft's submit.
 
-```toml title="forms/pick-guest.toml"
+```toml title="forms/pick-environment.toml"
 [input]
-node = { required = true }
+project = { required = true }
 
 [[request]]
-use = "list-guests"
+use = "list-environments"
 
 [request.input]
-node = "{{ node }}"
+project = "{{ project }}"
 
 [[element]]
-name = "guest"
+name = "environment"
 type = "select"
-label = "Guest"
-options = "{{ guests }}"
-option_value = "vmid"
+label = "Environment"
+options = "{{ environments }}"
+option_value = "id"
 option_label = "name"
 
 [output]
-guest = "{{ guest }}"
+environment = "{{ environment }}"
 ```
 
 ## Order matters
@@ -80,7 +80,7 @@ Common fields, whatever the type:
 | `validate` | list of rules | See [Validation](#validate). |
 
 !!! warning "`label` and `placeholder` are plain text, `help` is not"
-    `help` may contain expressions, because an explanation is often about what has been chosen so far and `Must be unique on {{ node }}` is worth more than a sentence that cannot name the node.
+    `help` may contain expressions, because an explanation is often about what has been chosen so far and `Must be unique in {{ environment }}` is worth more than a sentence that cannot name the environment.
 
     A label that changed as you typed would move the ground under a reader, and a placeholder is a format example rather than a reading of anything. Both stay literal on purpose, and one containing `{{` is refused at load rather than printed with its braces showing.
 
@@ -93,10 +93,10 @@ Common fields, whatever the type:
 
       ```toml
       [[element]]
-      name = "hostname"
+      name = "subdomain"
       type = "text"
-      label = "Hostname"
-      placeholder = "web-01"
+      label = "Preview subdomain"
+      placeholder = "pr-482"
       ```
 
     - **`textarea`**
@@ -117,7 +117,7 @@ Common fields, whatever the type:
       [[element.validate]]
       min = 1
       max = "{{ node_max_cores }}"
-      message = "Between 1 and {{ node_max_cores }} on this node."
+      message = "Between 1 and {{ max_replicas }} in this environment."
       ```
 
     - **`select`**
@@ -155,7 +155,7 @@ Common fields, whatever the type:
       ```toml
       [[element]]
       type = "label"
-      text = "Rebooting {{ guest }} interrupts anything running on it."
+      text = "Rolling {{ service }} back replaces the version currently running."
       ```
 
 ### Options
@@ -165,7 +165,7 @@ Common fields, whatever the type:
 === "A list of scalars"
     ```toml
     [[element]]
-    name = "node"
+    name = "project"
     type = "select"
     options = "{{ nodes }}"
     ```
@@ -175,10 +175,10 @@ Common fields, whatever the type:
 === "A list of objects"
     ```toml
     [[element]]
-    name = "guest"
+    name = "environment"
     type = "select"
-    options = "{{ guests }}"
-    option_value = "vmid"
+    options = "{{ environments }}"
+    option_value = "id"
     option_label = "name"
     ```
 
@@ -188,7 +188,7 @@ Common fields, whatever the type:
     The expression language cannot build an object literal inside a predicate, so `map(xs, {id: .a, label: .b})` is not expressible. Naming the fields is also better than projecting: the renderer learns the shape declaratively instead of trusting a transformation.
 
 !!! danger "An empty options list renders an empty control"
-    klyft does not hide a select whose options resolved to nothing, and does not substitute a message. If that should not be shown, say so: `visible = "{{ len(guests) > 0 }}"`. A rule a reader cannot find in the file is a rule they cannot reason about.
+    klyft does not hide a select whose options resolved to nothing, and does not substitute a message. If that should not be shown, say so: `visible = "{{ len(environments) > 0 }}"`. A rule a reader cannot find in the file is a rule they cannot reason about.
 
 !!! note "What load refuses in a form"
     Each of these is an error rather than a surprise in the browser:
@@ -229,8 +229,8 @@ minlength = 3
 message = "At least three characters."
 
 [[element.validate]]
-check = "{{ hostname != existing_hostname }}"
-message = "{{ hostname }} is already taken on {{ node }}."
+check = "{{ subdomain not in taken }}"
+message = "{{ subdomain }} is already serving a preview."
 ```
 
 !!! warning "Only the first rule may carry constraints"
@@ -261,11 +261,11 @@ A call site, identical to one in a view or a klyft.
 
 ```toml
 [[request]]
-use = "list-guests"
-disabled = "{{ node == '' }}"
+use = "list-environments"
+disabled = "{{ project == '' }}"
 
 [request.input]
-node = "{{ node }}"
+project = "{{ project }}"
 ```
 
 ## See also

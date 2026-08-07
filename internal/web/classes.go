@@ -2,10 +2,17 @@ package web
 
 import (
 	"html/template"
-	"strings"
-	"unicode"
 
 	"github.com/ImGajeed76/klyft/internal/config"
+)
+
+// The tones a config may ask a badge for. klyft owns exactly these three plus
+// neutral, because they are the only status colours in the design system;
+// which of an API's words maps to which is the config's business.
+const (
+	ToneGood = "good"
+	ToneWarn = "warn"
+	ToneBad  = "bad"
 )
 
 // Badge classes, matching the component layer in app.src.css.
@@ -47,36 +54,22 @@ func (w WidgetView) SpanClass() template.HTMLAttr {
 	return template.HTMLAttr("col-span-12 " + classes[w.Span-1])
 }
 
-// BadgeClassFor maps an upstream status word onto a visual weight.
+// BadgeClassFor maps a tone onto a visual weight.
 //
-// klyft does not know any particular API, so this recognises the words that
-// recur across them and leaves anything else neutral. Guessing wrong in the
-// alarming direction would be worse than not guessing: a green-looking failure
-// misleads, and a neutral unknown merely does not help.
-func BadgeClassFor(value string) string {
-	switch normalizeStatus(value) {
-	case "running", "ok", "up", "online", "active", "healthy", "success", "succeeded", "ready", "available":
+// The config decides which of its API's words is good, because klyft does not
+// know the API. A tone it does not recognise, including the empty one, draws
+// neutral: a badge that says nothing is better than one coloured by a guess.
+func BadgeClassFor(tone string) string {
+	switch tone {
+	case ToneGood:
 		return BadgeGood
-	case "pending", "starting", "stopping", "creating", "waiting", "degraded", "warning", "unknown":
+	case ToneWarn:
 		return BadgeWarn
-	case "error", "failed", "failure", "unhealthy", "down", "offline", "crashed":
+	case ToneBad:
 		return BadgeBad
-	case "stopped", "paused", "suspended", "disabled", "idle", "inactive":
-		return BadgeIdle
 	default:
 		return BadgeIdle
 	}
-}
-
-// normalizeStatus drops every space rather than only the surrounding ones: a
-// status word never contains a meaningful one.
-func normalizeStatus(v string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return unicode.ToLower(r)
-	}, v)
 }
 
 // ButtonClassFor maps a config's style word onto a class.

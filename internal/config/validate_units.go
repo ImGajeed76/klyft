@@ -189,6 +189,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
+	v.checkExprInScope(file, where+" tone", w.Tone, scope)
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
@@ -229,6 +230,7 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
+	v.exprOnly(file, where+" tone", c.Tone)
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading

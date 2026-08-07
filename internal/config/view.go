@@ -107,6 +107,9 @@ type Column struct {
 	// next proportional looks like a bug even when both are identifiers.
 	Mono bool `toml:"mono"`
 
+	// Tone colours a badge cell. See Widget.Tone.
+	Tone Expr `toml:"tone"`
+
 	// Action makes this column a button. A column renders as a badge by setting
 	// Type, not by a separate flag, so there is one spelling per decision.
 	Action
@@ -136,6 +139,16 @@ type Widget struct {
 
 	// Value is what a stat, text, or badge displays.
 	Value Expr `toml:"value"`
+
+	// Tone colours a badge: "good", "warn", "bad", or "" for neutral.
+	//
+	// An expression, because which of an API's words is good is something only
+	// the config knows. klyft used to hold a list of words it considered
+	// healthy, which was one upstream's vocabulary compiled into the binary: it
+	// coloured "running" green and left "live" grey.
+	//
+	// Unset is neutral rather than a guess, the same rule Mono follows.
+	Tone Expr `toml:"tone"`
 
 	// Source is the list a table iterates.
 	Source Expr `toml:"source"`

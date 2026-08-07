@@ -33,35 +33,36 @@ docolin:
 
 A view lives in `views/<id>.toml`. It displays things and never changes anything on its own. Structurally it is the same as a form: an ordered sequence where each block affects only what comes below.
 
-```toml title="views/dashboard.toml"
-title = "Guests"
-icon = "server"
+```toml title="views/deployments.toml"
+title = "Deployments"
+icon = "layers"
 refresh = "30s"
 
 [[request]]
-use = "list-guests"
+use = "list-deployments"
 
 [[widget]]
 type = "stat"
-label = "Running"
+label = "Live"
 span = 3
-value = "{{ len(filter(guests, .status == 'running')) }}"
+value = "{{ len(filter(deployments, .status == 'live')) }}"
 
 [[widget]]
 type = "table"
-label = "Guests"
-source = "{{ guests }}"
-empty = "No guests on this node."
+label = "Deployments"
+source = "{{ deployments }}"
+empty = "Nothing deployed yet."
 
 [[widget.column]]
-label = "Name"
-value = "{{ row.name }}"
+label = "Version"
+value = "{{ row.version }}"
 mono = true
 
 [[widget.column]]
 label = "Status"
 type = "badge"
 value = "{{ row.status }}"
+tone = "{{ row.status == 'live' ? 'good' : row.status == 'failed' ? 'bad' : '' }}"
 ```
 
 ## Top-level fields
@@ -101,9 +102,9 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       ```toml
       [[widget]]
       type = "stat"
-      label = "Running"
+      label = "Live"
       span = 3
-      value = "{{ len(running) }}"
+      value = "{{ len(live) }}"
       empty = "0"
       ```
 
@@ -115,19 +116,22 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       [[widget]]
       type = "text"
       label = "Note"
-      value = "{{ node }} was last backed up {{ last_backup }}."
+      value = "{{ project }} was last deployed {{ deployed }}."
       ```
 
     - **`badge`**
 
-      A status pill. klyft recognises the words that recur across APIs and colours them: `running`, `ok` and their relatives read as good, `failed` and `down` as bad, `pending` and `degraded` as a warning. Resting states such as `stopped` or `paused` are deliberately drawn neutral, which is also what an unrecognised word gets rather than a colour picked by a guess.
+      A status pill. `value` is the word shown; `tone` is an expression saying how it should read, and it is the config's job because klyft does not know which of your API's words means healthy.
 
       ```toml
       [[widget]]
       type = "badge"
-      label = "Cluster"
-      value = "{{ cluster.status }}"
+      label = "Environment"
+      value = "{{ environment.status }}"
+      tone = "{{ environment.status == 'live' ? 'good' : 'bad' }}"
       ```
+
+      The tones are `good`, `warn` and `bad`. Anything else, including an omitted `tone`, draws neutral.
 
     - **`table`**
 
@@ -136,9 +140,9 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       ```toml
       [[widget]]
       type = "table"
-      source = "{{ guests }}"
+      source = "{{ deployments }}"
       max_height = "24rem"
-      empty = "No guests here."
+      empty = "Nothing deployed here."
       ```
 
       Inside a column's expressions, `row` is the current item and `index` is its position.
@@ -159,14 +163,18 @@ Every widget takes `label` and `visible`. `empty` applies to the four that displ
 | `label` | plain string | The column heading, or a button column's text. An expression in it is refused at load. |
 | `value` | expression | Evaluated per row, with `row` and `index` in scope. |
 | `type` | string | `badge` renders the cell as a status pill, `button` as a per-row button. Omitted, the cell is text. |
+| `tone` | expression | For a badge cell, `good`, `warn` or `bad`. Anything else is neutral. Reads the row. |
 | `mono` | boolean | Set the column in tabular monospace. |
 | `visible` | expression | Show the column only when true. |
 | `disabled` | expression | For a button column, draw it inert. Reads the row. |
 
 A column also takes every [action field](#buttons), which is how a table gets a per-row button.
 
+!!! note "`tone` is declared, never guessed"
+    klyft used to hold a list of words it treated as healthy, so `running` came out green and `live` came out grey. That list was one API's vocabulary compiled into the binary, which is exactly what klyft is not for. Your config knows what your statuses mean; klyft only knows how to draw three of them.
+
 !!! note "`mono` is declared, never guessed"
-    klyft cannot tell an identifier from a word by looking at it, and a heuristic that sets one column monospace and the next proportional looks like a bug even when both are identifiers. Set it for ids, hostnames and hashes: things people compare character by character.
+    klyft cannot tell an identifier from a word by looking at it, and a heuristic that sets one column monospace and the next proportional looks like a bug even when both are identifiers. Set it for ids, commit hashes and keys: things people compare character by character.
 
 ## Buttons
 
@@ -182,7 +190,7 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 | `icon` | string | A Lucide name drawn before the label. |
 
 !!! warning "A button's values arrive as text"
-    The wiring is rendered into the query string when the row draws, so by the time a click arrives there is nothing left to evaluate. The types are gone with it: `{{ row.vmid }}` reaches the request as `"146"`, not `146`, and a body field built from it is a JSON string. Wire the same request from a `[[submit]]` and it keeps its type.
+    The wiring is rendered into the query string when the row draws, so by the time a click arrives there is nothing left to evaluate. The types are gone with it: `{{ row.replicas }}` reaches the request as `"3"`, not `3`, and a body field built from it is a JSON string. Wire the same request from a `[[submit]]` and it keeps its type.
 
     A wiring that renders to nothing is left out rather than sent empty, so the target's own `default` still applies.
 
@@ -191,15 +199,15 @@ A button widget, or a button column, is an **action**. It fires exactly one requ
 ```toml
 [[widget.column]]
 type = "button"                                      # (1)!
-label = "Reboot"                                     # (2)!
+label = "Roll back"                                  # (2)!
 icon = "rotate-cw"
 style = "destructive"
-confirm = "Reboot {{ row.name }}? It will be interrupted."
-request = "reboot-guest"
+confirm = "Roll {{ row.service }} back? The running version is replaced."
+request = "rollback"
 
 [widget.column.input]
-node = "{{ row.node }}"
-vmid = "{{ row.vmid }}"
+deployment = "{{ row.id }}"
+service = "{{ row.service }}"
 ```
 
 1. Required. Only a button acts, so a column or widget naming a `request` or a `klyft` without it is refused at load rather than quietly drawn as text.
@@ -210,7 +218,7 @@ vmid = "{{ row.vmid }}"
 The names are shadcn's, so a design put together against their docs uses the same words here: `default`, `secondary`, `destructive`, `outline`, `ghost`, `link`.
 
 !!! danger "`destructive` is the only thing that tells klyft an action is irreversible"
-    klyft has no idea what a request does. A `DELETE` that clears a finished task is routine; a `POST` that reinstalls a node is not. The style is how you say which this is, and setting it makes a `confirm` compulsory.
+    klyft has no idea what a request does. A `DELETE` that clears a finished task is routine; a `POST` that tears down an environment is not. The style is how you say which this is, and setting it makes a `confirm` compulsory.
 
 !!! note "Icons are declared, never inferred"
     klyft used to pick a rotate icon for any request button and a trash for a destructive one. That only makes sense if the upstream happens to be the one it was written against, so it went. No icon means no icon.
@@ -221,8 +229,8 @@ The names are shadcn's, so a design put together against their docs uses the sam
 
 !!! output "klyft verify" { type=warning }
     ```text
-      ! views/dashboard.toml
-        request "reboot-guest" is a POST and runs automatically when this view loads
+      ! views/deployments.toml
+        request "rollback" is a POST and runs automatically when this view loads
 
           Opening the page, refreshing it, or a browser restoring the tab
           would all fire it.

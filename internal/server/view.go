@@ -180,7 +180,7 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		out.Value = s.render(string(w.Value), scope)
 	}
 	if w.Type == config.WidgetBadge {
-		out.BadgeClass = web.BadgeClassFor(out.Value)
+		out.BadgeClass = web.BadgeClassFor(s.render(string(w.Tone), scope))
 	}
 	out.Disabled = s.off(w.Disabled, scope, "widget disabled", view.ID)
 
@@ -288,7 +288,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, fields map[str
 	switch c.Type {
 	case config.WidgetBadge:
 		cell.Kind = string(config.WidgetBadge)
-		cell.BadgeClass = web.BadgeClassFor(cell.Text)
+		cell.BadgeClass = web.BadgeClassFor(s.render(string(c.Tone), rowScope))
 
 	case config.WidgetButton:
 		cell.Kind = string(config.WidgetButton)

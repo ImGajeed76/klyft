@@ -80,12 +80,12 @@ func newFake(slow time.Duration) *fake {
 	}
 
 	for _, g := range []*guest{
-		{VMID: 110, Name: "newt-panther", Node: "panther", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 984213},
-		{VMID: 130, Name: "docs-01", Node: "panther", Status: "running", MaxMem: 4 << 30, MaxCPU: 2, Uptime: 512004},
-		{VMID: 142, Name: "web-01", Node: "panther", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 88431},
-		{VMID: 145, Name: "ci-runner", Node: "panther", Status: "stopped", MaxMem: 4 << 30, MaxCPU: 4},
-		{VMID: 210, Name: "newt-badger", Node: "badger", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 771002},
-		{VMID: 220, Name: "backup-target", Node: "badger", Status: "paused", MaxMem: 8 << 30, MaxCPU: 2},
+		{VMID: 110, Name: "dns-01", Node: "node-a", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 984213},
+		{VMID: 130, Name: "docs-01", Node: "node-a", Status: "running", MaxMem: 4 << 30, MaxCPU: 2, Uptime: 512004},
+		{VMID: 142, Name: "web-01", Node: "node-a", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 88431},
+		{VMID: 145, Name: "ci-runner", Node: "node-a", Status: "stopped", MaxMem: 4 << 30, MaxCPU: 4},
+		{VMID: 210, Name: "dns-02", Node: "node-b", Status: "running", MaxMem: 2 << 30, MaxCPU: 2, Uptime: 771002},
+		{VMID: 220, Name: "backup-target", Node: "node-b", Status: "paused", MaxMem: 8 << 30, MaxCPU: 2},
 	} {
 		g.Type = "qemu"
 		f.guests[g.VMID] = g
@@ -107,8 +107,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case path == "/nodes":
 		f.data(w, []any{
-			map[string]any{"node": "panther", "status": "online", "maxcpu": 16, "maxmem": 64 << 30},
-			map[string]any{"node": "badger", "status": "online", "maxcpu": 8, "maxmem": 40 << 30},
+			map[string]any{"node": "node-a", "status": "online", "maxcpu": 16, "maxmem": 64 << 30},
+			map[string]any{"node": "node-b", "status": "online", "maxcpu": 8, "maxmem": 40 << 30},
 		})
 
 	case path == "/cluster/resources":
@@ -158,11 +158,11 @@ func (f *fake) showcase(w http.ResponseWriter, path string) {
 		return
 	}
 	f.data(w, []any{
-		map[string]any{"name": "web-01", "status": "running", "node": "panther", "size": 42, "owner": "ops"},
-		map[string]any{"name": "db-primary-replica-eu-central-1a", "status": "stopped", "node": "badger", "size": 1048576, "owner": "platform"},
-		map[string]any{"name": "ci", "status": "paused", "node": "panther", "size": 0, "owner": ""},
-		map[string]any{"name": "backup", "status": "error", "node": "badger", "size": 7, "owner": "ops"},
-		map[string]any{"name": "staging", "status": "unknown", "node": "panther", "size": 128, "owner": "team-with-a-very-long-name"},
+		map[string]any{"name": "web-01", "status": "running", "node": "node-a", "size": 42, "owner": "ops"},
+		map[string]any{"name": "db-primary-replica-eu-central-1a", "status": "stopped", "node": "node-b", "size": 1048576, "owner": "platform"},
+		map[string]any{"name": "ci", "status": "paused", "node": "node-a", "size": 0, "owner": ""},
+		map[string]any{"name": "backup", "status": "error", "node": "node-b", "size": 7, "owner": "ops"},
+		map[string]any{"name": "staging", "status": "unknown", "node": "node-a", "size": 128, "owner": "team-with-a-very-long-name"},
 	})
 }
 
@@ -187,7 +187,7 @@ func (f *fake) listTemplates(w http.ResponseWriter, node string) {
 	// Templates exist twice because the invented cluster has no shared storage,
 	// which is the constraint that makes klyft's per-node template list matter.
 	base := 9000
-	if node == "badger" {
+	if node == "node-b" {
 		base = 9100
 	}
 	f.data(w, []any{

@@ -149,7 +149,7 @@ func Truthy(v any) bool {
 //
 // Floats that hold whole numbers render without a decimal point, because JSON
 // decoding turns every number into a float64 and a path built from one would
-// otherwise read /nodes/panther/qemu/9001.000000.
+// otherwise read /nodes/node-a/qemu/9001.000000.
 func Stringify(v any) string {
 	switch x := v.(type) {
 	case nil:

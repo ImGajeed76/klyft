@@ -73,7 +73,7 @@ style = "destructive"
 confirm = "This is what a destructive confirmation looks like."
 
   [widget.input]
-  node = "panther"
+  node = "node-a"
   vmid = "142"
 
 [[widget]]

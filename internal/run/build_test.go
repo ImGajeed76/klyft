@@ -73,9 +73,9 @@ node = { required = true }
 path = "/nodes/{{ node }}/qemu"
 `,
 			wiring:     map[string]config.Expr{"node": "{{ chosen }}"},
-			scope:      eval.Scope{"chosen": "panther"},
+			scope:      eval.Scope{"chosen": "node-a"},
 			wantMethod: "GET",
-			wantURL:    "https://pve.example.test/api2/json/nodes/panther/qemu",
+			wantURL:    "https://pve.example.test/api2/json/nodes/node-a/qemu",
 		},
 		{
 			// The case that breaks against a real API: JSON decoding makes every
@@ -506,7 +506,7 @@ path = "/nodes/{{ node }}/status"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	if _, err := b.Build(req, nil, eval.Scope{"node": "panther"}); !errors.Is(err, ErrMissingRequired) {
+	if _, err := b.Build(req, nil, eval.Scope{"node": "node-a"}); !errors.Is(err, ErrMissingRequired) {
 		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
 	}
 }
@@ -551,11 +551,11 @@ path = "/nodes/{{ node }}/qemu/{{ vmid }}/status/reboot"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	built, err := b.BuildSupplied(req, eval.Scope{"node": "panther", "vmid": "142"})
+	built, err := b.BuildSupplied(req, eval.Scope{"node": "node-a", "vmid": "142"})
 	if err != nil {
 		t.Fatalf("BuildSupplied: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/panther/qemu/142/status/reboot"; got != want {
+	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/node-a/qemu/142/status/reboot"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
 }
@@ -573,11 +573,11 @@ path = "/nodes/{{ node }}/status"
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
 	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
-	built, err := b.Build(req, wiring, eval.Scope{"node": "ambient", "chosen": "badger"})
+	built, err := b.Build(req, wiring, eval.Scope{"node": "ambient", "chosen": "node-b"})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/badger/status"; got != want {
+	if got, want := built.URL, "https://pve.example.test/api2/json/nodes/node-b/status"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
 }
@@ -624,8 +624,8 @@ func TestInputCannotEscapeItsPathSegment(t *testing.T) {
 		{
 			name:  "an ordinary value is untouched",
 			path:  "/nodes/{{ node }}/status",
-			input: "panther",
-			want:  "https://pve.example.test/api2/json/nodes/panther/status",
+			input: "node-a",
+			want:  "https://pve.example.test/api2/json/nodes/node-a/status",
 		},
 	}
 
@@ -685,7 +685,7 @@ path = "/nodes/{{ node }}/status"
 `)
 	b := NewBuilder(decodeGlobal(t, baseGlobal), eval.NewCache(), nil)
 
-	if _, err := b.Build(req, nil, eval.Scope{"other": "panther"}); !errors.Is(err, ErrMissingRequired) {
+	if _, err := b.Build(req, nil, eval.Scope{"other": "node-a"}); !errors.Is(err, ErrMissingRequired) {
 		t.Fatalf("Build: got %v, want ErrMissingRequired", err)
 	}
 }

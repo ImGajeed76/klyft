@@ -31,8 +31,8 @@ func TestTypePreservation(t *testing.T) {
 		{
 			name:  "bare expression keeps a list",
 			src:   "{{ nodes }}",
-			scope: Scope{"nodes": []any{"panther", "badger"}},
-			want:  []any{"panther", "badger"},
+			scope: Scope{"nodes": []any{"node-a", "node-b"}},
+			want:  []any{"node-a", "node-b"},
 		},
 		{
 			name:  "comparison yields a real bool",
@@ -51,8 +51,8 @@ func TestTypePreservation(t *testing.T) {
 		{
 			name:  "two expressions with text between them",
 			src:   "{{ node }}/{{ vmid }}",
-			scope: Scope{"node": "panther", "vmid": 146},
-			want:  "panther/146",
+			scope: Scope{"node": "node-a", "vmid": 146},
+			want:  "node-a/146",
 		},
 		{
 			name:  "no expression at all",
@@ -274,14 +274,14 @@ func TestPathInterpolationFromJSON(t *testing.T) {
 	}
 
 	got, err := tmpl.EvalString(Scope{
-		"node":     "panther",
+		"node":     "node-a",
 		"template": float64(9001), // as json.Unmarshal would produce
 	})
 	if err != nil {
 		t.Fatalf("EvalString: %v", err)
 	}
 
-	const want = "/nodes/panther/qemu/9001/clone"
+	const want = "/nodes/node-a/qemu/9001/clone"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -349,8 +349,8 @@ func TestEvalURLEscapesByPosition(t *testing.T) {
 		{
 			name:  "an ordinary value is untouched",
 			src:   "/nodes/{{ node }}",
-			scope: Scope{"node": "panther"},
-			want:  "/nodes/panther",
+			scope: Scope{"node": "node-a"},
+			want:  "/nodes/node-a",
 		},
 		{
 			name:  "a whole-URL expression is left alone",

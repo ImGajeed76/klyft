@@ -122,12 +122,12 @@ JSON decoding turns every number into a float, so without that rule a path built
 
 !!! output "Without it" { type=danger }
     ```text
-    /nodes/panther/qemu/9001.000000
+    /nodes/node-a/qemu/9001.000000
     ```
 
 !!! output "What klyft renders"
     ```text
-    /nodes/panther/qemu/9001
+    /nodes/node-a/qemu/9001
     ```
 
 ## Errors surface at load

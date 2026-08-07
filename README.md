@@ -12,6 +12,13 @@ the interface does.
 
 > **Pre-alpha.** It runs, and the shape is settled, but nothing is stable yet.
 
+## How this was built
+
+The idea and the architecture are mine. The code was written by Claude Opus 5,
+against tests, and reviewed by me and by other agents as it went.
+
+I use klyft myself, so what breaks gets fixed and what is missing gets added.
+
 ## What it looks like
 
 A request describes one HTTP call:
@@ -39,7 +46,7 @@ refresh = "30s"
 use = "list-guests"
 
 [request.input]
-node = "panther"
+node = "node-a"
 
 [[widget]]
 type = "stat"

@@ -69,8 +69,8 @@ func jsonHandler(status int, body any) http.HandlerFunc {
 func TestExecuteSimpleRequest(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
 		"data": []any{
-			map[string]any{"node": "panther"},
-			map[string]any{"node": "badger"},
+			map[string]any{"node": "node-a"},
+			map[string]any{"node": "node-b"},
 		},
 	}))
 
@@ -91,7 +91,7 @@ nodes = "{{ map(response.data, .node) }}"
 	if !ok {
 		t.Fatalf("nodes: got %#v", res.Outputs["nodes"])
 	}
-	if len(nodes) != 2 || nodes[0] != "panther" {
+	if len(nodes) != 2 || nodes[0] != "node-a" {
 		t.Errorf("nodes: got %#v", nodes)
 	}
 }
@@ -192,7 +192,7 @@ func TestPollUntilDone(t *testing.T) {
 
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
 			return
 		}
 		// Report running twice, then finished.
@@ -246,7 +246,7 @@ upid = "{{ response.data }}"
 	if res.Polls != 3 {
 		t.Errorf("polls: got %d, want 3", res.Polls)
 	}
-	if res.Outputs["upid"] != "UPID:panther:0001" {
+	if res.Outputs["upid"] != "UPID:node-a:0001" {
 		t.Errorf("upid: got %#v", res.Outputs["upid"])
 	}
 }
@@ -459,13 +459,13 @@ existing = "{{ response.value }}"
 // declared, and it fails on whichever caller names things differently.
 func TestPollSeesTheRequestsOwnInputs(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/nodes/panther/reboot" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0007"})
+		if r.URL.Path == "/nodes/node-a/reboot" {
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0007"})
 			return
 		}
 		// The poll must have reached this node-scoped path, which it can only do
 		// by reading the outer request's declared input.
-		if r.URL.Path != "/nodes/panther/tasks/UPID:panther:0007/status" {
+		if r.URL.Path != "/nodes/node-a/tasks/UPID:node-a:0007/status" {
 			t.Errorf("poll asked for %q", r.URL.Path)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -511,7 +511,7 @@ upid = "{{ response.data }}"
 	// The caller supplies node as wiring only. Nothing called "node" exists in
 	// the scope, which is exactly the klyft-submit case.
 	wiring := map[string]config.Expr{"node": "{{ chosen }}"}
-	res := e.Do(t.Context(), rebootReq, wiring, eval.Scope{"chosen": "panther"})
+	res := e.Do(t.Context(), rebootReq, wiring, eval.Scope{"chosen": "node-a"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
@@ -522,7 +522,7 @@ upid = "{{ response.data }}"
 // sorted or shuffled fails here rather than in front of a reader.
 func TestMetaDescribesTheRun(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
-		"data": "UPID:panther:0000A1B2",
+		"data": "UPID:node-a:0000A1B2",
 	}))
 
 	req := decodeRequest(t, `
@@ -539,17 +539,17 @@ zebra = "{{ node }}"
 alpha = "{{ response.data }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
 
 	if res.Outcome != OutcomeOK {
 		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
 	}
-	if want := "Reboot panther"; res.Title != want {
+	if want := "Reboot node-a"; res.Title != want {
 		t.Errorf("title: got %q, want %q", res.Title, want)
 	}
 	want := []Detail{
-		{Name: "zebra", Value: "panther"},
-		{Name: "alpha", Value: "UPID:panther:0000A1B2"},
+		{Name: "zebra", Value: "node-a"},
+		{Name: "alpha", Value: "UPID:node-a:0000A1B2"},
 	}
 	if !reflect.DeepEqual(res.Details, want) {
 		t.Errorf("details: got %#v, want %#v", res.Details, want)
@@ -595,7 +595,7 @@ func TestMetaDescribesARunBeforeItFinishes(t *testing.T) {
 	answer := make(chan struct{})
 	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 		<-answer
-		writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:1"})
+		writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:1"})
 	})
 
 	req := decodeRequest(t, `
@@ -617,12 +617,12 @@ task = "{{ response.data }}"
 
 	done := make(chan *Result, 1)
 	go func() {
-		done <- e.DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
+		done <- e.DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
 	}()
 
 	// Blocks until something is described. If meta were only collected after
 	// the response, this would deadlock against the upstream below.
-	if got := <-described; got != "Reboot panther" {
+	if got := <-described; got != "Reboot node-a" {
 		t.Errorf("title before the response: got %q", got)
 	}
 
@@ -633,10 +633,10 @@ task = "{{ response.data }}"
 	}
 	// The pair that needed the response is filled in by the second pass, and
 	// the title the first pass earned survives it.
-	if res.Title != "Reboot panther" {
+	if res.Title != "Reboot node-a" {
 		t.Errorf("title after the response: got %q", res.Title)
 	}
-	if want := []Detail{{Name: "task", Value: "UPID:panther:1"}}; !reflect.DeepEqual(res.Details, want) {
+	if want := []Detail{{Name: "task", Value: "UPID:node-a:1"}}; !reflect.DeepEqual(res.Details, want) {
 		t.Errorf("details: got %#v, want %#v", res.Details, want)
 	}
 }
@@ -661,12 +661,12 @@ title = "Reboot {{ node }}"
 upstream = "{{ response.message }}"
 `)
 
-	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "panther"})
+	res := newExecutor(t, up.URL, nil).DoSupplied(t.Context(), req, eval.Scope{"node": "node-a"})
 
 	if res.Outcome != OutcomeFailed {
 		t.Fatalf("outcome: got %s", res.Outcome)
 	}
-	if res.Title != "Reboot panther" {
+	if res.Title != "Reboot node-a" {
 		t.Errorf("a failed run is still described, got title %q", res.Title)
 	}
 	if want := []Detail{{Name: "upstream", Value: "guest is locked"}}; !reflect.DeepEqual(res.Details, want) {
@@ -757,7 +757,7 @@ func TestPollSurvivesAnUnreachableAttempt(t *testing.T) {
 
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
 			return
 		}
 		// The first poll outruns the request timeout, the way a loaded upstream
@@ -809,7 +809,7 @@ upid = "{{ response.data }}"
 func TestPollThatNeverGetsAnAnswerSaysWhy(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/clone" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:panther:0001"})
+			writeJSON(w, http.StatusOK, map[string]any{"data": "UPID:node-a:0001"})
 			return
 		}
 		time.Sleep(80 * time.Millisecond)

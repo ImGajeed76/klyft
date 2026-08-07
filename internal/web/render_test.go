@@ -41,11 +41,11 @@ func samplePage() Page {
 					{Label: ""},
 				},
 				Rows: []RowView{
-					guestRow("docs-01", "130", "panther", "running"),
-					guestRow("newt-panther", "110", "panther", "running"),
-					guestRow("ci-runner", "145", "panther", "stopped"),
-					guestRow("web-01", "142", "panther", "running"),
-					guestRow("backup-target", "210", "badger", "paused"),
+					guestRow("docs-01", "130", "node-a", "running"),
+					guestRow("dns-01", "110", "node-a", "running"),
+					guestRow("ci-runner", "145", "node-a", "stopped"),
+					guestRow("web-01", "142", "node-a", "running"),
+					guestRow("backup-target", "210", "node-b", "paused"),
 				},
 			},
 		},
@@ -401,7 +401,7 @@ func klyftPage() Page {
 			{Kind: "text", Name: "name", Label: "Guest name", Required: true, Pattern: "[a-z]+"},
 			{Kind: "number", Name: "cores", Label: "Cores", Value: "2", Min: "1", Max: "8", Step: "1"},
 			{Kind: "toggle", Name: "start_now", Label: "Start after creation", Value: "true"},
-			{Kind: "select", Name: "node", Label: "Node", Options: []OptionView{{Value: "panther", Label: "panther"}}},
+			{Kind: "select", Name: "node", Label: "Node", Options: []OptionView{{Value: "node-a", Label: "node-a"}}},
 		},
 	}
 	return p

@@ -62,7 +62,7 @@ help = "Masked here and marked rather than shown on the review step"
 name = "choice"
 type = "select"
 label = "Select"
-options = "{{ ['panther', 'badger', 'a-node-with-a-very-long-name-to-truncate'] }}"
+options = "{{ ['node-a', 'node-b', 'a-node-with-a-very-long-name-to-truncate'] }}"
 
   [[element.validate]]
   required = true

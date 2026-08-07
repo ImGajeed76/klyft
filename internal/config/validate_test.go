@@ -272,8 +272,8 @@ path = "/x/{{ node }}"
 // an env var each satisfy a requirement without the caller saying anything.
 func TestRequiredInputSatisfiedByDefault(t *testing.T) {
 	for _, satisfier := range []string{
-		`node = { required = true, default = "panther" }`,
-		`node = { required = true, value = "panther" }`,
+		`node = { required = true, default = "node-a" }`,
+		`node = { required = true, value = "node-a" }`,
 		`node = { required = true, env = "KLYFT_NODE" }`,
 	} {
 		t.Run(satisfier, func(t *testing.T) {

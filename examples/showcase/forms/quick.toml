@@ -2,8 +2,8 @@
 name = "node"
 type = "select"
 label = "Node"
-options = "{{ ['panther', 'badger'] }}"
-default = "panther"
+options = "{{ ['node-a', 'node-b'] }}"
+default = "node-a"
 
   [[element.validate]]
   required = true

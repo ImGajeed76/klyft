@@ -29,12 +29,12 @@ disabled = "{{ !enabled }}"
 use = "touch"
 
   [submit.input]
-  node = "panther"
+  node = "node-a"
   vmid = "142"
 
 [[submit]]
 use = "touch"
 
   [submit.input]
-  node = "badger"
+  node = "node-b"
   vmid = "210"

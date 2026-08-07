@@ -157,7 +157,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the operator made, and reaching such an instance through a proxy means
 // arriving under a name only they know.
 func (s *Server) hostAllowed(host string) bool {
-	if s.conf().Global.BindOrDefault() != config.DefaultBind {
+	if s.conf().Global.BindsBeyondLoopback() {
 		return true
 	}
 

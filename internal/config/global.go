@@ -1,5 +1,10 @@
 package config
 
+import (
+	"net"
+	"strings"
+)
+
 // DefaultPort is klyft's listening port: KLYFT on a phone keypad.
 const DefaultPort = 55938
 
@@ -135,6 +140,19 @@ type ThemeConfig struct {
 	// set explicitly above, so a code is a starting point rather than a
 	// replacement for saying what you mean.
 	Preset string `toml:"preset"`
+}
+
+// BindsBeyondLoopback reports whether klyft is reachable from another machine.
+//
+// Decided on the address rather than on the spelling: "::1" and "localhost" are
+// loopback too, and comparing against DefaultBind would call them wide.
+func (g *Global) BindsBeyondLoopback() bool {
+	bind := g.BindOrDefault()
+	if bind == "localhost" {
+		return false
+	}
+	ip := net.ParseIP(strings.Trim(bind, "[]"))
+	return ip == nil || !ip.IsLoopback()
 }
 
 // BindOrDefault returns the address to listen on.

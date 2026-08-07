@@ -288,7 +288,7 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 	addr := net.JoinHostPort(bind, strconv.Itoa(port))
 
 	r.Line("listening on " + cli.Link("http://localhost:"+strconv.Itoa(port)))
-	if bind != config.DefaultBind {
+	if cfg.Global.BindsBeyondLoopback() {
 		r.Line("bound to " + bind + ", so anything that can reach this port can use the upstream")
 	}
 	if debug && !allowWrite {

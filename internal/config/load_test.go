@@ -421,3 +421,30 @@ func loadForBind(t *testing.T, global string) *Config {
 	}
 	return cfg
 }
+
+// The rebinding guard keys off this, so it has to decide on the address rather
+// than on how the address was spelled. "::1" and "localhost" are loopback, and
+// treating them as wide switches the guard off on an instance that is not
+// reachable from anywhere else.
+func TestBindsBeyondLoopbackDecidesOnTheAddress(t *testing.T) {
+	for bind, want := range map[string]bool{
+		"":            false,
+		"127.0.0.1":   false,
+		"127.0.0.2":   false,
+		"::1":         false,
+		"[::1]":       false,
+		"localhost":   false,
+		"0.0.0.0":     true,
+		"::":          true,
+		"192.168.1.5": true,
+	} {
+		global := minimalGlobal
+		if bind != "" {
+			global = strings.Replace(global, "port = 55938",
+				"port = 55938\nbind = \""+bind+"\"", 1)
+		}
+		if got := loadForBind(t, global).Global.BindsBeyondLoopback(); got != want {
+			t.Errorf("bind %q: got %v, want %v", bind, got, want)
+		}
+	}
+}

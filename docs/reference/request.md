@@ -90,6 +90,8 @@ They are also the one place scope-checked more narrowly than the rest of the fil
 
 Setting both `env` and `value` on one input is a load error: a fixed value can never be overridden, so the environment would be read and discarded.
 
+An input may not take a name klyft supplies. `credential`, `response`, `poll`, `row` and `index` are reserved, because an input holding one of those shadows the thing itself: an input called `credential` breaks the credential's own `value` expression, and one called `response` hides the body an `[output]` reads.
+
 !!! warning "Precedence when more than one applies"
     A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
 

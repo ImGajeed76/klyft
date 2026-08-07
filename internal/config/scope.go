@@ -75,6 +75,14 @@ const (
 	BuiltinIndex = "index"
 )
 
+// Builtins lists every name klyft supplies itself, so nothing else may claim
+// one. Reserved rather than shadowable: `credential` is the security boundary,
+// and an input that took the name broke the credential's own `value` wrapper
+// with a run-time type error instead of a load-time refusal.
+var Builtins = []string{
+	BuiltinCredential, BuiltinResponse, BuiltinPoll, BuiltinRow, BuiltinIndex,
+}
+
 // scopeSource describes where a declared name came from, for diagnostics.
 // These read as sentence fragments completing "produced by ...".
 const (

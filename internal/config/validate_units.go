@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
 // fieldLabel names the field in a diagnostic. Not ElementLabel, which is an
@@ -189,8 +191,12 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
-	v.checkExprInScope(file, where+" tone", w.Tone, scope)
-	v.checkTone(file, where, w.Tone)
+	// Compiled once: scope-checking and judging it separately would report a
+	// syntax error in the same expression twice.
+	tone := v.expr(file, where+" tone", w.Tone)
+	v.checkScope(file, where+" tone", tone, scope)
+	v.checkTone(file, where, tone)
+	v.checkToneApplies(file, where, w.Type, w.Tone)
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
@@ -231,8 +237,8 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
-	v.exprOnly(file, where+" tone", c.Tone)
-	v.checkTone(file, where, c.Tone)
+	v.checkTone(file, where, v.expr(file, where+" tone", c.Tone))
+	v.checkToneApplies(file, where, c.Type, c.Tone)
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading
@@ -271,11 +277,7 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 // answers differently every time, so a check built on that would decide from
 // the clock. A tone built from a row is left alone, since what it comes out as
 // is not knowable here.
-func (v *validator) checkTone(file, where string, e Expr) {
-	if e.IsZero() {
-		return
-	}
-	t := v.expr(file, where+" tone", e)
+func (v *validator) checkTone(file, where string, t *eval.Template) {
 	if t == nil {
 		return
 	}
@@ -289,6 +291,22 @@ func (v *validator) checkTone(file, where string, e Expr) {
 		Summary:  fmt.Sprintf("%s tone is always %q, which klyft does not draw", where, got),
 		Detail:   "Tones are " + strings.Join(Tones, ", ") + ".",
 		Hint:     hintNearest(got, Tones),
+	})
+}
+
+// checkToneApplies refuses a tone on something that never draws one, the same
+// way a column on a non-table is refused: a line that does nothing is the
+// failure this design exists to prevent.
+func (v *validator) checkToneApplies(file, where string, kind WidgetType, tone Expr) {
+	if tone.IsZero() || kind == WidgetBadge {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  where + " sets a tone but is not a badge",
+		Detail:   "Only a badge is drawn in a tone, so this line would do nothing.",
+		Hint:     "Set type = \"badge\", or drop the tone.",
 	})
 }
 

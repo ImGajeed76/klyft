@@ -274,7 +274,7 @@ func TestRequiredInputSatisfiedByDefault(t *testing.T) {
 	for _, satisfier := range []string{
 		`project = { required = true, default = "atlas" }`,
 		`project = { required = true, value = "atlas" }`,
-		`project = { required = true, env = "KLYFT_NODE" }`,
+		`project = { required = true, env = "KLYFT_PROJECT" }`,
 	} {
 		t.Run(satisfier, func(t *testing.T) {
 			wantNoErrors(t, loadAndValidate(t, map[string]string{
@@ -1336,4 +1336,21 @@ value = "Bearer {{ credential.api }}"
 	// Every wire block, not only the header.
 	wantError(t, loadAndValidate(t, files(`[send]`+"\n"+`path = "https://elsewhere.test/{{ credential.api }}"`)),
 		"does not stay on the base URL")
+}
+
+// Three times now a name klyft supplies has been declarable as an input: $env,
+// which laundered a credential past every scope check, and then `credential`
+// itself, which silently broke the credential's own value wrapper with a
+// run-time type error. Reserved as a class rather than one at a time.
+func TestAnInputMayNotTakeANameKlyftSupplies(t *testing.T) {
+	request := func(name string) map[string]string {
+		return map[string]string{
+			"klyft.toml":      minimalGlobal,
+			"requests/r.toml": "[input]\n" + name + ` = { default = "x" }` + "\n\n[send]\npath = \"/x\"\n",
+		}
+	}
+	for _, name := range Builtins {
+		wantError(t, loadAndValidate(t, request(name)), "is a name klyft supplies")
+	}
+	wantNoErrors(t, loadAndValidate(t, request("project")))
 }

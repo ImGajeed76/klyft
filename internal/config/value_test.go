@@ -16,8 +16,8 @@ func TestValueDecoding(t *testing.T) {
 	}{
 		{
 			name:        "plain string stays a literal",
-			src:         `v = "Guest name"`,
-			wantLiteral: "Guest name",
+			src:         `v = "Service name"`,
+			wantLiteral: "Service name",
 		},
 		{
 			name:     "string with delimiters is an expression",

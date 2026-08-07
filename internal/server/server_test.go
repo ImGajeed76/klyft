@@ -1676,7 +1676,7 @@ target = "{{ 'widget-to-klyft' }}"
 
 [[widget]]
 type = "table"
-label = "Guests"
+label = "Deployments"
 source = "{{ items }}"
 
 [[widget.column]]
@@ -1710,7 +1710,7 @@ use = "read"
 
 [[widget]]
 type = "table"
-label = "Guests"
+label = "Deployments"
 source = "{{ items }}"
 
 [[widget.column]]

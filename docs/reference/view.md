@@ -133,7 +133,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
       The tones are `good`, `warn`, `bad` and `neutral`, and an omitted `tone` is neutral too.
 
-      A `tone` that reads nothing is checked at load, so `tone = "{{ 'goood' }}"` is refused rather than quietly drawing grey. One built from a row is left alone: what it comes out as is not knowable before the data arrives.
+      A `tone` written out in the file is checked at load, so `tone = "{{ 'goood' }}"` is refused rather than quietly drawing grey. One computed from a row is left alone: what it comes out as is not knowable before the data arrives. Setting a `tone` on anything but a badge is a load error, since nothing else draws one.
 
     - **`table`**
 

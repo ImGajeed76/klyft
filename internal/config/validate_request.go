@@ -301,6 +301,15 @@ func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope 
 	for _, name := range sortedMapKeys(in) {
 		decl := in[name]
 
+		if slices.Contains(Builtins, name) {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("input %q is a name klyft supplies", name),
+				Detail:   "Reserved: " + strings.Join(Builtins, ", ") + ".",
+				Hint:     "Call the input something else.",
+			})
+		}
 		if decl.Env != "" && !decl.Value.IsZero() {
 			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
 		}

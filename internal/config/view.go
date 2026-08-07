@@ -46,7 +46,7 @@ type Action struct {
 	// appearance among several and a flag per appearance does not compose. It
 	// is also the only thing that tells klyft an action is irreversible: klyft
 	// has no idea what a request does, and a DELETE that clears a finished task
-	// is routine where a POST that reinstalls a node is not.
+	// is routine where a POST that tears down an environment is not.
 	Style string `toml:"style"`
 
 	// Icon is a Lucide name drawn before the label.

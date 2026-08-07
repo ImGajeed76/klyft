@@ -17,7 +17,3 @@ docolin rather than klyft. To refresh:
 Then run `make lint-docs` and update the commit above. If docomd has grown
 syntax this snapshot does not know, the check says so rather than passing
 quietly: an unknown construct does not parse into the node the check expects.
-
-`check.ts` also runs docolin's transforms in the order its own renderer does,
-which is load bearing. `remarkBlockAttrList` before `remarkTree` consumes the
-`{ .tree }` marker before the list it belongs to can be promoted.

@@ -61,14 +61,9 @@ func compileProgram(src string) (*program, error) {
 // like the `.status` inside filter(xs, .status == "up") are pointer nodes, so
 // neither shows up here.
 //
-// A `let` binds its own name, so a read of that name inside its body is not a
-// dependency: reporting one would have verify reject a file for reading a name
-// the expression provides itself.
-//
-// Judged per occurrence rather than per name. A binding covers its own body and
-// nothing else, so `let x = x` reads the outer x, and a read beside the binding
-// rather than inside it is untouched by it. Every scope check trusts this list,
-// so a name this misses is a name nothing refuses.
+// A binding covers its own body and nothing else, so `let x = x` reads the
+// outer x and a read beside the binding is untouched by it. Every scope check
+// trusts this list, so a name it misses is a name nothing refuses.
 func identifiers(node ast.Node) []string {
 	all := collectIdents(&node)
 

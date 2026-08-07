@@ -5,9 +5,8 @@
 // implementation: see SOURCE.md for the commit and how to refresh it. Everything
 // below is klyft's, and only asks the parsed tree questions.
 //
-// Every check here has been shown to catch a planted example of its own defect.
-// A check nobody has watched fail is a check that reports green for free, so
-// anything that could not be demonstrated was left out rather than guessed at.
+// A check is added only once it has been watched fail against a planted
+// example of its own defect.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

@@ -155,11 +155,9 @@ type Widget struct {
 
 // MinRefresh is the shortest refresh klyft will draw a view at.
 //
-// A view's refresh re-runs its whole request chain against the upstream, from
-// every open tab, so a wait finer than this is not a fast page, it is a load
-// nobody asked for. Refused at load rather than quietly raised, because a view
-// polling at a rate the config did not ask for is the kind of surprise that is
-// only ever found by looking at the upstream.
+// A refresh re-runs the view's whole request chain against the upstream, from
+// every open tab, so anything finer is load nobody asked for. Refused at load,
+// since a view over-polling is only ever found by looking at the upstream.
 const MinRefresh = time.Millisecond
 
 // Columns is how many columns a view is divided into.

@@ -142,10 +142,7 @@ func (s *RunStore) sweepLocked() {
 	}
 }
 
-// The in-memory record of what has run. klyft keeps no database, so this is
-// what the run panel reads and it expires on its own.
-
-// runTTL is how long a finished run stays fetchable after nobody collects it.
+// runTTL is how long a finished run stays fetchable.
 const runTTL = 15 * time.Minute
 
 // Run is one execution, identified by an unguessable id.

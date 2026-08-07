@@ -397,8 +397,7 @@ func TestEvalURLRefusesADotSegment(t *testing.T) {
 	}
 }
 
-// A binding covers its own body: a read beside it, or in the initializer it is
-// built from, is still a dependency.
+// Where a binding does and does not cover a read of its own name.
 func TestDepsJudgeALetBindingWhereItApplies(t *testing.T) {
 	for src, want := range map[string]string{
 		"{{ credential.api }}":                                  "credential",

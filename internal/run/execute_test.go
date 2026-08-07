@@ -1253,9 +1253,8 @@ func TestADisabledConditionThatReadsAnInputCannotAnswerWithoutOne(t *testing.T) 
 	}
 }
 
-// A declared default is a value, and load counts one as satisfying `required`.
-// Refusing ahead of it at run time would reject what load accepted, and a form
-// resolving the same declaration falls through to the default.
+// A required input with an unset env and a default resolves; without the
+// default it ends the run.
 func TestARequiredInputFallsBackToItsDefaultWhenTheVariableIsUnset(t *testing.T) {
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
 

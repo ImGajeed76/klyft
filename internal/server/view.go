@@ -34,14 +34,10 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	if d := view.Refresh.Duration(); d > 0 {
 		page.Refresh = view.Refresh.String()
 		// Milliseconds rather than the config's own spelling, because htmx parses
-		// its own duration syntax and "1m30s" is not one of its. Not whole
-		// seconds, which drop the remainder and round anything under one down to
-		// zero.
-		//
-		// Milliseconds, not whole seconds, which drop the remainder: htmx reads
-		// "every 0ms" as no trigger at all, so a fractional interval would leave
-		// the page still while the bar above it said it was refreshing. Load
-		// refuses anything shorter than a millisecond, so this cannot reach zero.
+		// only its own duration syntax and "1m30s" is not one of its. Whole
+		// seconds would drop the remainder and reach "every 0s", which htmx reads
+		// as no trigger at all; load refuses anything under a millisecond, so
+		// this cannot.
 		page.RefreshEvery = strconv.FormatInt(d.Milliseconds(), 10)
 		page.RefreshURL = "/views/" + id
 	}

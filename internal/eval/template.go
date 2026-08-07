@@ -74,8 +74,8 @@ func (t *Template) ConstantText() string {
 
 // Deps returns the names this template reads, sorted and deduplicated.
 //
-// This is what makes minimal recomputation possible: when a value changes, only
-// the blocks whose Deps mention it need re-running.
+// Every scope check decides from this list, so a name it misses is a name
+// nothing refuses.
 func (t *Template) Deps() []string {
 	seen := make(map[string]bool)
 	for _, p := range t.parts {

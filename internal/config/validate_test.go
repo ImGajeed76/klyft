@@ -1213,9 +1213,7 @@ func TestAColumnsVisibleMayNotReadARow(t *testing.T) {
 	wantNoErrors(t, loadAndValidate(t, view("{{ true }}")))
 }
 
-// An input reading a credential launders it into a name an [output] may read,
-// which puts the token in the caller's scope and from there on the page. The
-// wire blocks read a credential directly, so nothing needs this.
+// Refused in an [input], still allowed in the wire blocks below it.
 func TestAnInputMayNotReadACredential(t *testing.T) {
 	files := func(where string) map[string]string {
 		return map[string]string{
@@ -1243,10 +1241,7 @@ value = "{{ credential.api }}"
 		"[send]\npath = \"/x\"\n\n[send.header]\nX-Token = \"{{ credential.api }}\"\n")))
 }
 
-// A refresh re-runs a view's whole request chain from every open tab, so one
-// finer than klyft draws is a load on the upstream nobody asked for. Refused
-// rather than raised quietly: a view polling at a rate the config did not ask
-// for is only ever found by looking at the upstream.
+// The boundary in both directions, plus an ordinary interval.
 func TestARefreshShorterThanKlyftDrawsIsRefused(t *testing.T) {
 	view := func(every string) map[string]string {
 		return map[string]string{

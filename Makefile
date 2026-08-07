@@ -1,4 +1,5 @@
-.PHONY: check check-fast fmt lint prose static test race test-root lint-docs build clean tools css css-watch
+.PHONY: check check-fast fmt lint prose static test race test-root lint-docs \
+        build clean tools css css-watch icons
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
 # the stamp files below make the next `make` reinstall.
@@ -58,8 +59,6 @@ icons:
 	rm -rf $$tmp && \
 	echo "wrote $$(wc -l < $(ICONS_OUT)) icons to $(ICONS_OUT)"
 
-.PHONY: icons
-
 # CSS is committed, because the Go binary embeds it and a checkout should build
 # without downloading anything.
 css: $(TWSTAMP)
@@ -113,11 +112,9 @@ prose:
 # its author meant is to parse it the way docolin does. tools/docslint carries a
 # snapshot of docolin's own parser for exactly that; see its SOURCE.md.
 #
-# Deliberately not part of `check`, for the same reason as test-root below: it
-# needs bun and an install, and the gate has to stay runnable with nothing but
-# Go. A check that silently skips when its tool is missing would be worse than
-# no check, because it reports green having looked at nothing.
-.PHONY: lint-docs
+# Deliberately not part of `check`: it needs bun and an install, and the gate has
+# to stay runnable with nothing but Go. A check that skips when its tool is
+# missing is worse than none, because it reports green having looked at nothing.
 lint-docs:
 	cd tools/docslint && bun install --frozen-lockfile && bun run check.ts
 
@@ -127,7 +124,6 @@ lint-docs:
 #
 # Deliberately not part of `check`: it needs podman and pulls an image, and the
 # gate has to stay fast enough to run constantly.
-.PHONY: test-root
 test-root:
 	podman run --rm -v "$(CURDIR)":/src:ro,Z \
 	  -e KLYFT_ROOT_TESTS=1 -e GOFLAGS=-buildvcs=false \

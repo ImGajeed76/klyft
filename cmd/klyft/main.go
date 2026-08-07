@@ -260,17 +260,14 @@ func serve(dir string, portOverride int, debug, allowWrite bool) int {
 		return 1
 	}
 
-	// SIGHUP reloads. The systemd unit's ExecReload sends exactly this, so
-	// `klyft apply` and `systemctl reload klyft` are the same operation rather
-	// than two that might diverge.
-	//
-	// A failed reload is logged and the running config is kept. The server was
-	// working a moment ago; a signal is not a reason to stop.
 	if path := service.WritePIDFile(); path != "" {
 		//nolint:errcheck // best-effort cleanup on the way out; a stale pid file is harmless
 		defer os.Remove(path)
 	}
 
+	// SIGHUP reloads. The systemd unit's ExecReload sends exactly this, so
+	// `klyft apply` and `systemctl reload klyft` are the same operation rather
+	// than two that might diverge.
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {

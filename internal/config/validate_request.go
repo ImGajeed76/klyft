@@ -121,19 +121,66 @@ func (v *validator) checkPathResolves(r *Request) {
 	})
 }
 
+// maskExpressions blanks the inside of every expression so a path can be
+// classified by its shape rather than its text.
+//
+// An expression body may contain any character, including the / ? and # that
+// decide where an authority ends and the : that opens one. Those belong to the
+// expression, not to the URL, and reading them as structure is how
+// "ht{{ a ? 'tp' : 'tp' }}://elsewhere" passed for a relative path. Length and
+// delimiters are preserved, so an index into the result indexes the original.
+func maskExpressions(path string) string {
+	out := []byte(path)
+	for i := 0; i < len(out); {
+		open := strings.Index(path[i:], exprOpen)
+		if open < 0 {
+			break
+		}
+		open += i
+		body := open + len(exprOpen)
+
+		end := strings.Index(path[body:], exprClose)
+		if end < 0 {
+			// Never closed. Compiling refuses it, but until then nothing inside
+			// may be read as structure either.
+			for j := body; j < len(out); j++ {
+				out[j] = 'x'
+			}
+			break
+		}
+		end += body
+		for j := body; j < end; j++ {
+			out[j] = 'x'
+		}
+		i = end + len(exprClose)
+	}
+	return string(out)
+}
+
+// schemePosition returns the index of the "://" that makes a path absolute, or
+// -1 when there is none.
+//
+// Only one with no /, ? or # before it counts: a "://" further along is
+// somebody else's URL being carried as a path segment or a query parameter.
+func schemePosition(path string) int {
+	masked := maskExpressions(path)
+	scheme := strings.Index(masked, "://")
+	if scheme < 0 || strings.ContainsAny(masked[:scheme], "/?#") {
+		return -1
+	}
+	return scheme
+}
+
 // pathMayBeAbsolute reports whether a path could resolve on its own.
 //
-// A "://" further along is somebody else's URL being carried as a parameter, so
-// only one in the scheme position counts. Separate from authorityIsDynamic
-// below, which asks the different question of whether an expression lands in
-// the host.
+// Separate from authorityIsDynamic below, which asks the different question of
+// whether an expression lands in the host.
 func pathMayBeAbsolute(path string) bool {
 	path = strings.TrimSpace(path)
 	if strings.HasPrefix(path, exprOpen) {
 		return true
 	}
-	scheme := strings.Index(path, "://")
-	return scheme >= 0 && !strings.ContainsAny(path[:scheme], "/?#")
+	return schemePosition(path) >= 0
 }
 
 // checkWireExpr scope-checks one wire expression, refusing a credential when
@@ -230,11 +277,8 @@ func authorityIsDynamic(path string) bool {
 		return false
 	}
 
-	// A path is only absolute when its "://" comes before any /, ? or #.
-	// Otherwise the "://" is inside a path segment or a query, and the path is
-	// relative however many of them it contains.
-	scheme := strings.Index(path, "://")
-	if scheme < 0 || strings.ContainsAny(path[:scheme], "/?#") {
+	scheme := schemePosition(path)
+	if scheme < 0 {
 		// Relative, unless the whole value is an expression, which could render
 		// its own scheme and host.
 		return strings.HasPrefix(strings.TrimSpace(path), exprOpen)
@@ -245,7 +289,7 @@ func authorityIsDynamic(path string) bool {
 		return true
 	}
 
-	rest := path[scheme+len("://"):]
+	rest := maskExpressions(path)[scheme+len("://"):]
 	end := strings.IndexAny(rest, "/?#")
 	if end < 0 {
 		end = len(rest)

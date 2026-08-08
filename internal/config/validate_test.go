@@ -1392,6 +1392,14 @@ value = "Bearer {{ credential.api }}"
 	// A "://" inside a segment or a query does not make a path absolute, so a
 	// relative path carrying one is still on the base.
 	wantNoErrors(t, loadAndValidate(t, files("/proxy/{{ 1 }}?target=https://elsewhere.test")))
+
+	// The delimiters that decide all of the above may also appear inside an
+	// expression, where they belong to the expression. A ternary or a division
+	// is enough, and scanning the raw text read those as structure.
+	wantError(t, loadAndValidate(t, files("ht{{ 1/1 == 1 ? 'tp' : 'tp' }}://elsewhere.test/x")),
+		"does not stay on the base URL")
+	wantError(t, loadAndValidate(t, files("https{{ 'a?b/c' }}://elsewhere.test/x")),
+		"does not stay on the base URL")
 	// One after the authority is not.
 	wantNoErrors(t, loadAndValidate(t, files("https://example.test/api/{{ 1 }}")))
 }

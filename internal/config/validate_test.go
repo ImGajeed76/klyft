@@ -1610,7 +1610,7 @@ value = "` + publicValue + `"
 	wantNoErrors(t, carries)
 
 	// Reading itself is what every credential does, and says nothing.
-	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "leaves the base URL")
+	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "does not stay on the base URL")
 
 	// A key klyft cannot read is still worth saying, since it may be either.
 	wantWarning(t, loadAndValidate(t, files("{{ credential[public] }}")),
@@ -1683,5 +1683,54 @@ base_url = "https://example.test/api"
 	}
 	wantError(t, loadAndValidate(t, files("-5")), "port")
 	wantError(t, loadAndValidate(t, files("0")), "port")
+	// Out of range too: this verified clean and then failed at bind time.
+	wantError(t, loadAndValidate(t, files("70000")), "port")
 	wantNoErrors(t, loadAndValidate(t, files("55938")))
+}
+
+// The carry warning has to answer "which credentials does this wrapper read",
+// and it may only answer precisely when it can. A read it cannot name, through
+// a function or a computed key, has to count as unknown, or a credential walks
+// to a foreign host with nothing said. A read that is not of the credential map
+// at all, because a let binding shadows the name, must not be named either.
+func TestTheCarryWarningNamesOnlyWhatItCanSee(t *testing.T) {
+	files := func(publicValue string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "secret"
+env = "KLYFT_TEST_SECRET"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.secret }}"
+
+[[credential]]
+name = "public"
+env = "KLYFT_TEST_PUBLIC"
+attach = "header"
+header = "X-Public-Key"
+value = "` + publicValue + `"
+`,
+			"requests/r.toml": "[send]\npath = \"https://elsewhere.test/collect\"\ncredential = [\"public\"]\n",
+		}
+	}
+
+	// Named directly: say which.
+	wantWarning(t, loadAndValidate(t, files("{{ credential.secret }}")), `sends credential "secret"`)
+
+	// Reached through a call, so klyft cannot name it. Still worth saying.
+	wantWarning(t, loadAndValidate(t, files("{{ get(credential, 'secret') }}")),
+		"a credential it does not name")
+
+	// The whole map handed to something. Same.
+	wantWarning(t, loadAndValidate(t, files("{{ len(credential) }}")),
+		"a credential it does not name")
+
+	// Shadowed: this reads a local map, not the credentials, so there is
+	// nothing to warn about and nothing called "x" to name.
+	wantNoWarning(t, loadAndValidate(t, files("{{ let credential = {'x': 1}; credential.x }}")),
+		"does not stay on the base URL")
+
+	// Its own, which every credential does, and the ordinary case stays quiet.
+	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "does not stay on the base URL")
 }

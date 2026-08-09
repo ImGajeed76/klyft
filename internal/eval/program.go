@@ -79,6 +79,16 @@ func compileProgram(src string) (*program, error) {
 // outer x and a read beside the binding is untouched by it. Every scope check
 // trusts this list, so a name it misses is a name nothing refuses.
 func identifiers(node ast.Node) []string {
+	out := make(map[string]bool)
+	for _, name := range freeIdents(node) {
+		out[name] = true
+	}
+	return sortedKeys(out)
+}
+
+// freeIdents is every identifier occurrence a binding does not cover, so
+// `let x = x` reports the outer x and a read beside the binding is untouched.
+func freeIdents(node ast.Node) map[*ast.IdentifierNode]string {
 	all := collectIdents(&node)
 
 	// Only the occurrences inside a binding's own body.
@@ -91,41 +101,49 @@ func identifiers(node ast.Node) []string {
 		}
 	}
 
-	out := make(map[string]bool, len(all))
+	out := make(map[*ast.IdentifierNode]string, len(all))
 	for n, name := range all {
 		if !bound[n] {
-			out[name] = true
+			out[n] = name
 		}
 	}
-	return sortedKeys(out)
+	return out
 }
 
 // fieldsOf reports the literal fields an expression reads off root, and whether
-// it reaches root some way this cannot name, such as a computed key.
+// it also reaches root some way this cannot name.
+//
+// Every free read of root has to be accounted for by a named member access, or
+// the answer is incomplete: get(root, x), len(root) and root[key] all reach the
+// whole thing while producing no name. Shadowed reads are not reads of root at
+// all, so a local binding of the same name reports nothing.
 //
 // Only ever used to word a warning more precisely. Any scope check that decided
 // from this would be deciding from an answer that is allowed to be incomplete.
 func fieldsOf(node ast.Node, root string) (fields []string, unresolved bool) {
-	v := &memberVisitor{root: root, seen: map[string]bool{}}
-	ast.Walk(&node, v)
+	free := freeIdents(node)
 
-	// A bare read of the root itself, with no member access, reaches whatever it
-	// holds.
-	reads := false
-	for _, name := range identifiers(node) {
+	reads := 0
+	for _, name := range free {
 		if name == root {
-			reads = true
+			reads++
 		}
 	}
-	if reads && len(v.seen) == 0 {
-		return nil, true
+	if reads == 0 {
+		return nil, false
 	}
-	return sortedKeys(v.seen), v.unresolved
+
+	v := &memberVisitor{root: root, free: free, seen: map[string]bool{}}
+	ast.Walk(&node, v)
+
+	return sortedKeys(v.seen), v.unresolved || v.named != reads
 }
 
 type memberVisitor struct {
 	root       string
+	free       map[*ast.IdentifierNode]string
 	seen       map[string]bool
+	named      int
 	unresolved bool
 }
 
@@ -139,8 +157,13 @@ func (v *memberVisitor) Visit(node *ast.Node) {
 	if !ok || id.Value != v.root {
 		return
 	}
+	// A shadowed occurrence is not this root at all.
+	if _, free := v.free[id]; !free {
+		return
+	}
 	if name, ok := n.Property.(*ast.StringNode); ok {
 		v.seen[name.Value] = true
+		v.named++
 		return
 	}
 	v.unresolved = true

@@ -149,16 +149,16 @@ func (v *validator) checkGlobal() {
 	v.checkTheme(file, g.Theme)
 	v.checkBaseURL(file, g.API.BaseURL)
 
-	// A port nothing can bind silently became the default, so a config asking
-	// for one port served another. Absent is a different thing from written
-	// down and impossible, the same distinction a zero duration draws.
-	if g.PortWritten && g.Server.Port <= 0 {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     file,
-			Summary:  fmt.Sprintf("port %d cannot be listened on", g.Server.Port),
-			Detail:   "Omit the key to take the default, which is " + strconv.Itoa(DefaultPort) + ".",
-		})
+	// A written zero would fall through to the default, serving a port the
+	// config did not ask for. Absent and written-but-unusable are different
+	// things, which is the distinction Duration already draws for "0s".
+	if g.PortWritten {
+		v.checkPort(file, "port", g.Server.Port)
+	}
+	// No such flag for the debug port: it defaults from the main one only when
+	// it is positive, so a written zero or a negative already reads as absent.
+	if g.Server.DebugPort != 0 {
+		v.checkPort(file, "debug_port", g.Server.DebugPort)
 	}
 
 	credentials := make(map[string]bool, len(g.Credential))
@@ -307,6 +307,24 @@ func sortedViewIDs(cfg *Config) []string    { return sortedMapKeys(cfg.View) }
 
 func sortedMapKeys[T any](m map[string]T) []string {
 	return slices.Sorted(maps.Keys(m))
+}
+
+// checkPort refuses a port klyft cannot listen on.
+//
+// The range as well as the sign: 70000 verified clean and then failed at bind
+// with "invalid port", which is exactly the surprise load time exists to catch.
+func (v *validator) checkPort(file, key string, port int) {
+	const highest = 65535
+	if port > 0 && port <= highest {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  fmt.Sprintf("%s %d is not a port klyft can listen on", key, port),
+		Detail:   "A port runs from 1 to " + strconv.Itoa(highest) + ".",
+		Hint:     "Omit the key to take the default, which is " + strconv.Itoa(DefaultPort) + " for port.",
+	})
 }
 
 // checkTheme rejects a theme klyft cannot render.

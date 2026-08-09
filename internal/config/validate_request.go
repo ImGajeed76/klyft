@@ -409,7 +409,8 @@ func (v *validator) noteCredentialsCarried(r *Request, onBase bool) {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityWarning,
 			File:     r.File,
-			Summary: fmt.Sprintf("this request leaves the base URL naming credential %q, and sends %s",
+			Summary: fmt.Sprintf(
+				"this request does not stay on the base URL, and naming credential %q sends %s",
 				name, also),
 			Detail: "A credential's value is rendered with every credential in scope, so\n" +
 				"one named credential carries whatever its wrapper reads.",
@@ -428,7 +429,7 @@ func (v *validator) credential(name string) *Credential {
 	return nil
 }
 
-// noteCredentialVariable says when an input reads the environment variable a// noteCredentialVariable says when an input reads the environment variable a
+// noteCredentialVariable says when an input reads the environment variable a
 // credential reads.
 //
 // Every check that keeps a credential in its place watches `credential.<name>`.

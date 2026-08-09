@@ -14,34 +14,6 @@ import (
 // What a klyft step reads and what it hands back: resolving a form's inputs,
 // reading its answers back from the browser, and its [output] block.
 
-// secretValues collects what a visitor typed into every `secret` element of a
-// klyft, so the executor can keep those values out of what it records.
-//
-// Read from the posted values rather than from the scope, because the scope has
-// already been through a form's outputs and may carry the value under a name
-// the config chose. This is the one place all of it is still spelled the way
-// the browser sent it.
-func (s *Server) secretValues(k *config.Klyft, values formValues) []string {
-	var out []string
-	for i := range k.Step {
-		form, ok := s.conf().Form[k.Step[i].Form]
-		if !ok {
-			continue
-		}
-		prefix := fieldPrefix(i)
-		for j := range form.Element {
-			e := &form.Element[j]
-			if e.Type != config.ElementSecret || e.Name == "" {
-				continue
-			}
-			if v := values.One(fieldName(prefix, e.Name)); v != "" {
-				out = append(out, v)
-			}
-		}
-	}
-	return out
-}
-
 // stepScope is everything a step's form may read.
 //
 // Only what the step wired, never the klyft's whole scope. A form declares an

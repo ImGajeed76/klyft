@@ -29,6 +29,14 @@ type Builder struct {
 	// credentials holds resolved credential values by name. Values reach here
 	// from the visitor's cookie or the environment, never from config.
 	credentials map[string]string
+
+	// noteSecret receives each credential in the form it is actually sent.
+	//
+	// That is not the stored value whenever the config wraps it: HTTP Basic
+	// base64s the pair, so the store's copy is not a substring of the header
+	// and scrubbing by it finds nothing. This is the only place the wire form
+	// exists, so it is the only place that can report it.
+	noteSecret func(string)
 }
 
 // NewBuilder makes a builder for one config and one visitor's credentials.
@@ -41,9 +49,8 @@ func NewBuilder(global *config.Global, cache *eval.Cache, credentials map[string
 
 // Built is a request ready to send, with enough context to explain itself.
 //
-// The rendered fields exist so debug mode and the run panel can show what klyft
-// would send without re-deriving it, and so a golden test can assert on the
-// exact bytes.
+// The rendered fields exist so the run panel can show what klyft sent without
+// re-deriving it, and so a golden test can assert on the exact bytes.
 type Built struct {
 	Method string
 	URL    string

@@ -132,7 +132,7 @@ func NewExecutor(
 	global *config.Global, cache *eval.Cache, credentials map[string]string,
 	lookup func(id string) *config.Request,
 ) *Executor {
-	return &Executor{
+	e := &Executor{
 		builder:   NewBuilder(global, cache, credentials),
 		cache:     cache,
 		global:    global,
@@ -151,6 +151,8 @@ func NewExecutor(
 		now:   time.Now,
 		sleep: sleepCtx,
 	}
+	e.builder.noteSecret = e.noteSecret
+	return e
 }
 
 // Do runs one request to completion, polling if it is async.

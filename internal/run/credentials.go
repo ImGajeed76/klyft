@@ -54,7 +54,8 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 	return nil
 }
 
-// credentialValue renders what actually gets sent for a credential.
+// credentialValue renders what actually gets sent for a credential, reporting
+// it to noteSecret so the wire form is scrubbed as well as the stored one.
 func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (string, error) {
 	if c.Value.IsZero() {
 		// No wrapping configured: send the raw secret.
@@ -63,6 +64,12 @@ func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (strin
 	rendered, err := b.cache.EvalString(string(c.Value), scope)
 	if err != nil {
 		return "", fmt.Errorf("credential %q: %w", c.Name, err)
+	}
+	// Only when there is a secret inside it. With the credential unset the
+	// render is nothing but the config's own wrapper text, and scrubbing that
+	// rewrites the config's words wherever they appear.
+	if b.noteSecret != nil && b.credentials[c.Name] != "" {
+		b.noteSecret(rendered)
 	}
 	return rendered, nil
 }

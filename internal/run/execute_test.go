@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -1065,6 +1066,35 @@ func TestRedactionCoversTheEscapedFormOfACredential(t *testing.T) {
 		if got := e.redact("saw " + form); strings.Contains(got, "abc123def456") {
 			t.Errorf("a credential survived redaction:\n%s", got)
 		}
+	}
+}
+
+// A credential's `value` is what actually goes on the wire, and it need not
+// contain the raw secret: HTTP Basic base64s it, so scrubbing the store's copy
+// finds nothing to replace and the header sails through into the run panel.
+func TestAWrappedCredentialIsRedactedInTheFormItIsSent(t *testing.T) {
+	const secret = "deploybot:hunter2"
+	wrapped := "Basic " + base64.StdEncoding.EncodeToString([]byte(secret))
+
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		// The shape an API gateway uses when it rejects the credential.
+		http.Error(w, "rejected "+r.Header.Get("Authorization"), http.StatusUnauthorized)
+	})
+
+	global := &config.Global{}
+	global.API.BaseURL = up.URL
+	global.Credential = []config.Credential{{
+		Name: "basic", Attach: config.AttachHeader, Header: "Authorization",
+		Value: config.Expr(`{{ "Basic " + toBase64(credential.basic) }}`),
+	}}
+
+	e := NewExecutor(global, eval.NewCache(),
+		map[string]string{"basic": secret}, func(string) *config.Request { return nil })
+
+	res := e.Do(t.Context(), decodeRequest(t, "[send]\npath = \"/things\"\n"), nil, nil)
+
+	if strings.Contains(res.Message, wrapped) {
+		t.Errorf("the credential as sent came back through the message:\n%s", res.Message)
 	}
 }
 

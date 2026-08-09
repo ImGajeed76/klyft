@@ -135,10 +135,37 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 		if v == nil {
 			continue
 		}
-		out[name] = v
+		out[name] = e.redactValue(v)
 	}
 	res.Outputs = out
 	return nil
+}
+
+// redactValue scrubs credential values out of whatever shape an output carries.
+//
+// An output is where a value leaves the request and enters the caller's scope,
+// and from there a widget and the page. Meta was scrubbed and this was not, so
+// the same expression came out redacted in the run JSON and bare in the DOM.
+func (e *Executor) redactValue(v any) any {
+	if len(e.secrets) == 0 {
+		return v
+	}
+	switch shape := v.(type) {
+	case string:
+		return e.redact(shape)
+	case []any:
+		for i := range shape {
+			shape[i] = e.redactValue(shape[i])
+		}
+		return shape
+	case map[string]any:
+		for key := range shape {
+			shape[key] = e.redactValue(shape[key])
+		}
+		return shape
+	default:
+		return v
+	}
 }
 
 func (e *Executor) fail(res *Result, start time.Time, format string, args ...any) *Result {

@@ -60,8 +60,12 @@ type Built struct {
 
 	// TLSVerify is the effective setting after per-request override.
 	TLSVerify bool
-	// Credentials names the credentials attached, for display. Values are
-	// deliberately absent so this can be shown and logged safely.
+	// Credentials names the credentials attached. Names only, never values, so
+	// it is safe to log or show.
+	//
+	// Nothing renders it today. It exists so a test can assert which credentials
+	// a request received, which is how the rule that a foreign host receives
+	// none is checked directly rather than inferred from a missing header.
 	Credentials []string
 
 	// SafeURL is the same URL rendered with every credential blank, for the one

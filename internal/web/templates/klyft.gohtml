@@ -128,7 +128,7 @@
   {{end}}
 
   {{if .RunDone}}
-    {{if and .RunFailed (not .RunGone)}}{{template "klyft-kept" .}}{{end}}
+    {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
     {{/* Primary on the right, where Next sits on every other step of this
          flow, so finishing reads as carrying on rather than starting over. */}}
     <div class="mt-6 flex items-center justify-between gap-3">

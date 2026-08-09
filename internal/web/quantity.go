@@ -48,6 +48,8 @@ func FillClassFor(tone string) string {
 		return FillWarn
 	case config.ToneBad:
 		return FillBad
+	case config.ToneNeutral:
+		return FillDefault
 	default:
 		return FillDefault
 	}
@@ -62,10 +64,9 @@ type TrackView struct {
 	Class   string
 	Percent string
 	Label   string
-	// Value and Scale are the two numbers the proportion came from. Both are
-	// shown, because a bar at 80% beside a bare 8 does not say 8 of what, and
-	// klyft was handed the other number rather than having to guess it.
-	Value string
+	// Scale is the number the value was measured against. The widget prints it
+	// beside the value, because a bar at 80% next to a bare 8 does not say 8 of
+	// what, and klyft was handed the other number rather than guessing it.
 	Scale string
 }
 
@@ -94,7 +95,6 @@ func Track(value, scale float64, tone, label string) TrackView {
 		Class:   FillClassFor(tone),
 		Percent: trim(percent),
 		Label:   label,
-		Value:   trim(value),
 		Scale:   trim(scale),
 	}
 }

@@ -3,6 +3,8 @@ package web
 import (
 	"strings"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/config"
 )
 
 // The cases a quantity widget is actually broken by are the ones at the edges
@@ -218,12 +220,22 @@ func TestADeclaredRangeWinsOverTheData(t *testing.T) {
 // Every tone config accepts has to reach a colour, or a config that loads draws
 // a bar klyft never styled.
 func TestEveryToneFillsATrack(t *testing.T) {
+	// Ranging config.Tones, not a copy of it. A copy passes while a tone the
+	// loader accepts reaches no case here and draws as the default, which is
+	// exactly what a hardcoded list here would have hidden.
 	seen := map[string]bool{}
-	for _, tone := range []string{"good", "warn", "bad", "neutral"} {
+	for _, tone := range config.Tones {
+		if !config.IsTone(tone) {
+			t.Errorf("config.Tones holds %q, which config.IsTone rejects", tone)
+		}
 		seen[FillClassFor(tone)] = true
 	}
-	if len(seen) != 4 {
-		t.Errorf("four tones produced %d distinct fills: %v", len(seen), seen)
+	// One distinct fill per tone, counted against the list rather than against
+	// a number written here. A tone with no case of its own falls to the
+	// default, which neutral already holds, so the count stops matching and
+	// this fails. A literal 4 would have sat there and passed.
+	if len(seen) != len(config.Tones) {
+		t.Errorf("%d tones produced %d distinct fills: %v", len(config.Tones), len(seen), seen)
 	}
 	// An unknown tone is the primary fill rather than a guess at meaning.
 	if got := FillClassFor("mauve"); got != FillDefault {

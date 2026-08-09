@@ -439,7 +439,13 @@ type CellView struct {
 //
 // In Go, not in the template: "ok" is the run package's word, and a template
 // that spells it copies a vocabulary nothing keeps in step.
-func (v KlyftView) RunFailed() bool { return v.RunOutcome != string(run.OutcomeOK) }
+// A run klyft has no record of did not fail. klyft does not know what it did,
+// which is a different answer and the one RunGone carries. The exception lives
+// here rather than at each call site: a third caller that forgot the guard
+// would tell a reader the work went wrong on no evidence.
+func (v KlyftView) RunFailed() bool {
+	return !v.RunGone && v.RunOutcome != string(run.OutcomeOK)
+}
 
 // RunTimedOut reports the one non-success klyft words differently, because it
 // stopped waiting rather than being told no.

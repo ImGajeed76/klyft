@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ImGajeed76/klyft/internal/eval"
@@ -148,6 +149,18 @@ func (v *validator) checkGlobal() {
 	v.checkTheme(file, g.Theme)
 	v.checkBaseURL(file, g.API.BaseURL)
 
+	// A port nothing can bind silently became the default, so a config asking
+	// for one port served another. Absent is a different thing from written
+	// down and impossible, the same distinction a zero duration draws.
+	if g.PortWritten && g.Server.Port <= 0 {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("port %d cannot be listened on", g.Server.Port),
+			Detail:   "Omit the key to take the default, which is " + strconv.Itoa(DefaultPort) + ".",
+		})
+	}
+
 	credentials := make(map[string]bool, len(g.Credential))
 	for i := range g.Credential {
 		c := &g.Credential[i]
@@ -158,6 +171,21 @@ func (v *validator) checkGlobal() {
 			v.diags.Errorf(file, 0, "duplicate credential %q", c.Name)
 		default:
 			credentials[c.Name] = true
+		}
+
+		// Two sources contradict each other, and klyft would have to pick one.
+		// It picks env, so the unlock screen asks a question whose answer is
+		// then discarded, and with the variable unset the instance never
+		// unlocks at all.
+		if c.Input && c.Env != "" {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     file,
+				Summary:  fmt.Sprintf("credential %q both asks and reads the environment", c.Name),
+				Detail: "input asks the visitor and env reads a variable. klyft cannot do\n" +
+					"both, so one of them would be a line that does nothing.",
+				Hint: "Keep input = true to ask, or env to read it, not both.",
+			})
 		}
 
 		if !c.Input && c.Env == "" {

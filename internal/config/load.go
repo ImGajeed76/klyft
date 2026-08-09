@@ -158,6 +158,7 @@ func loadGlobal(fsys fs.FS, cfg *Config, diags *Diagnostics) {
 		addTOMLError(diags, GlobalFile, err)
 		return
 	}
+	cfg.Global.PortWritten = md.IsDefined("server", "port")
 	reportUnknownKeys(diags, GlobalFile, md, globalKeys())
 }
 

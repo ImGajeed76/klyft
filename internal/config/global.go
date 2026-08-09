@@ -111,6 +111,11 @@ type APIConfig struct {
 type Global struct {
 	File string `toml:"-"`
 
+	// PortWritten records that server.port was in the file, so a written zero
+	// can be told from an absent key. Only the file can say which, and one of
+	// them is a port nothing can bind.
+	PortWritten bool `toml:"-"`
+
 	Server     ServerConfig   `toml:"server"`
 	API        APIConfig      `toml:"api"`
 	Credential []Credential   `toml:"credential"`

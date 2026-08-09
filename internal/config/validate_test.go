@@ -404,10 +404,10 @@ func TestElementChecks(t *testing.T) {
 			want: `duplicate element name "a"`,
 		},
 		{
-			name: "only one of option_value and option_label",
+			name: "option_label without option_value",
 			element: "[[element]]\nname = \"a\"\ntype = \"select\"\n" +
-				"options = \"{{ [1,2] }}\"\noption_value = \"id\"\n",
-			want: "sets only one of option_value and option_label",
+				"options = \"{{ [1,2] }}\"\noption_label = \"name\"\n",
+			want: "sets option_label without option_value",
 		},
 	}
 
@@ -1615,4 +1615,73 @@ value = "` + publicValue + `"
 	// A key klyft cannot read is still worth saying, since it may be either.
 	wantWarning(t, loadAndValidate(t, files("{{ credential[public] }}")),
 		"a credential it does not name")
+}
+
+// input and env on one credential contradict each other: klyft puts the field
+// on the unlock screen, the visitor types a token, and then env is used and the
+// answer discarded. With the variable unset the instance is unusable and says
+// nothing. A request input setting both env and value is refused for exactly
+// this reason.
+func TestACredentialMayNotBothAskAndReadTheEnvironment(t *testing.T) {
+	files := func(extra string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "tok"
+input = true
+label = "Token"
+` + extra + `
+attach = "header"
+header = "Authorization"
+value = "{{ credential.tok }}"
+`,
+			"requests/r.toml": "[send]\npath = \"/x\"\n",
+		}
+	}
+	wantError(t, loadAndValidate(t, files(`env = "KLYFT_TEST_TOK"`)), "both asks and reads")
+	wantNoErrors(t, loadAndValidate(t, files("")))
+}
+
+// option_value alone works: the runtime reads that field and falls back to the
+// value for the label, which is the ordinary "show the id" config. Only
+// option_label alone cannot work, because an object with no value field is
+// skipped and the select comes out empty.
+func TestOnlyOptionLabelIsRefusedAndOnlyOptionValueIsNot(t *testing.T) {
+	files := func(keys string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"forms/f.toml": `
+[[element]]
+name = "svc"
+type = "select"
+label = "Service"
+options = "{{ [{'id': 'a1'}] }}"
+` + keys + `
+`,
+		}
+	}
+	wantNoErrors(t, loadAndValidate(t, files(`option_value = "id"`)))
+	wantError(t, loadAndValidate(t, files(`option_label = "name"`)), "option_label")
+}
+
+// A port klyft cannot bind is a line that says something and does another: it
+// silently became the default, so a config asking for one port served another.
+func TestAPortThatCannotBeBoundIsRefused(t *testing.T) {
+	files := func(port string) map[string]string {
+		return map[string]string{
+			"klyft.toml": `
+title = "Test"
+
+[server]
+port = ` + port + `
+
+[api]
+base_url = "https://example.test/api"
+`,
+			"requests/r.toml": "[send]\npath = \"/x\"\n",
+		}
+	}
+	wantError(t, loadAndValidate(t, files("-5")), "port")
+	wantError(t, loadAndValidate(t, files("0")), "port")
+	wantNoErrors(t, loadAndValidate(t, files("55938")))
 }

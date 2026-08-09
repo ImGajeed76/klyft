@@ -148,14 +148,18 @@ func (v *validator) checkElementOptions(file, where string, e *Element) {
 		v.diags.Errorf(file, 0, "%s needs options", where)
 	}
 
-	// One without the other silently falls back to using the whole option as
-	// both, which is never what someone setting a single field meant.
-	if (e.OptionValue == "") != (e.OptionLabel == "") {
+	// option_value alone is the ordinary "show the id" config: the label falls
+	// back to the value. option_label alone cannot work at all, because an
+	// object with no value field named is skipped and the control comes out
+	// empty.
+	if e.OptionValue == "" && e.OptionLabel != "" {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
-			Summary:  where + " sets only one of option_value and option_label",
-			Detail:   "Set both when options are objects, or neither when they are plain values.",
+			Summary:  where + " sets option_label without option_value",
+			Detail: "Every option would be dropped: klyft has no field to take the value\n" +
+				"from, so there is nothing to submit.",
+			Hint: "Add option_value, or drop both when the options are plain values.",
 		})
 	}
 }

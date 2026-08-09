@@ -15,8 +15,8 @@ func TestAFormsLoadTimeRefusals(t *testing.T) {
 		"a select has no options": {
 			"[[element]]\nname = \"a\"\ntype = \"select\"\nlabel = \"A\"\n", "options",
 		},
-		"option_value without option_label": {
-			"[[element]]\nname = \"a\"\ntype = \"select\"\nlabel = \"A\"\noptions = \"{{ [] }}\"\noption_value = \"id\"\n", "option_label",
+		"option_label without option_value": {
+			"[[element]]\nname = \"a\"\ntype = \"select\"\nlabel = \"A\"\noptions = \"{{ [] }}\"\noption_label = \"name\"\n", "option_label",
 		},
 		"a validate rule sets nothing": {
 			"[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n\n  [[element.validate]]\n  message = \"no\"\n", "nothing",

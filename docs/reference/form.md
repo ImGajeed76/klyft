@@ -182,7 +182,7 @@ Common fields, whatever the type:
     option_label = "name"
     ```
 
-    `option_value` and `option_label` name the fields to read from each object.
+    `option_value` and `option_label` name the fields to read from each object. `option_value` alone shows the value as its own label, which is the ordinary way to offer a list of ids.
 
 !!! note "Why name the fields rather than reshape the list"
     The expression language cannot build an object literal inside a predicate, so `map(xs, {id: .a, label: .b})` is not expressible. Naming the fields is also better than projecting: the renderer learns the shape declaratively instead of trusting a transformation.
@@ -197,7 +197,7 @@ Common fields, whatever the type:
     - an element that collects a value with no `name` at all
     - two elements sharing a `name`
     - a `select`, `multiselect` or `radio` with no `options`
-    - setting one of `option_value` and `option_label` without the other
+    - setting `option_label` without `option_value`, which would drop every option
     - a `validate` rule that sets nothing
     - constraints on any `validate` rule but the first
     - an `[input]` entry setting both `env` and `value`

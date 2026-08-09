@@ -167,6 +167,8 @@ Omit it and the default rule applies: credentials attach only to requests resolv
 
     Without a credential list the same path is only a warning: klyft still withholds the token, so what is at stake is which host it fetches from rather than what it hands over.
 
+    Naming one names one. Off the base URL a credential's `value` sees only the credentials the request listed, so a named credential cannot render an unnamed one into its own header and carry it out. A credential klyft holds no value for is not attached at all.
+
 ## `[send.poll]`
 
 Present it and the request is asynchronous; absent and it is not. There is no separate flag, so a boolean and a block can never contradict each other.
@@ -220,7 +222,9 @@ count = "{{ len(response.data) }}"
 The name `response` holds the parsed body. It is available here, in `[meta]`, in `success` and `error`, and throughout the poll block, both its `[input]` wiring and its conditions.
 
 !!! note "`response.status` is your API's field if it has one"
-    klyft adds the HTTP status under `response.status`, but only when the body does not already carry that name. A body of its own wins, because the parsed body is your API's namespace and klyft does not claim a name inside it. So `{{ response.status }}` is `200` for most APIs and `"queued"` for one that answers `{"status": "queued"}`. Where you mean the HTTP code and the body might use the name, compare against something the body cannot supply, or have the request declare an `[output]` for the field you actually want.
+    klyft adds the HTTP status under `response.status`, and only when the body is a JSON object that does not already carry that name. A body of its own wins, because the parsed body is your API's namespace and klyft does not claim a name inside it.
+
+    So `{{ response.status }}` is `200` for an object, `"queued"` for one answering `{"status": "queued"}`, and **undefined** when the body is a top-level array, a bare scalar, or not JSON at all. An API that answers a list, which many do, has no `response.status` to read.
 
 !!! note "An output that will not evaluate fails the request"
     It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.

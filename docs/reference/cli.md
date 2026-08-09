@@ -125,7 +125,7 @@ Validates, then signals the running process to reload. If validation fails, noth
     ```
 
 !!! note "Diagnostics name a file, not a line"
-    Only an error raised while the TOML is being read carries a line number: a syntax error, or a value klyft refuses as it decodes it, such as a zero duration or an expression that never closes. Everything else, wiring and scope included, is found after the file has parsed, where the position of a block is no longer the useful thing to point at.
+    Only an error raised while the TOML is being read carries a line number: a syntax error, or a value klyft refuses as it decodes it, such as a zero duration. An expression that never closes carries one in a field decoded as a value, like `help` or `default`, and not in a field held as an expression, like `path` or `visible`, which is compiled after the file is read. Everything else, wiring and scope included, is found after the file has parsed, where the position of a block is no longer the useful thing to point at.
 
 That ordering is the point: a bad edit cannot take down a working instance. Reloading is a SIGHUP, which is also what `systemctl reload klyft` sends, so the two do exactly the same thing.
 

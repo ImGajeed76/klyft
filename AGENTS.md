@@ -39,7 +39,7 @@ Stack & conventions:
 - **Theme:** light and dark.
 - **Config format:** TOML, parsed with a library whose key ordering can recover document order across sibling arrays of tables. That behaviour is pinned by a test.
 - **Expressions:** expr-lang only, in `{{ }}`, one syntax everywhere. There is no second expression language and no JSONPath.
-- **Logging:** stdlib `log/slog` with `lumberjack` as the rotating writer.
+- **Logging:** stdlib `log/slog`, a text handler on stderr at info level. Nothing is written to disk and nothing rotates; whatever supervises klyft owns its output. If rotation is ever wanted it is a feature to build, not a convention already in force.
 - **Default port:** 55938. Debug mode binds its own port.
 - **License:** Apache-2.0.
 - **Docs:** docolin docos. The files live in `docs/`, grouped by Diátaxis category (`tutorial/`, `concepts/`, `reference/`, `how-to/`), each with a `doco_sitemap.yaml`; `tools/klyft/` is the *kind path* they publish under, not a directory. A doco is not plain markdown: it carries docolin frontmatter (`title`, `description`, `authors`, then a `docolin:` block with `schema_version`, `kind`, `type`, `applies_to`, `aliases`, `prev`/`next`) and uses docomd components, `!!! callouts`, `??? collapsibles`, `!!! cards`, `!!! steps`, `!!! accordion`, `=== tabs`, `!!! output`, `{ .tree }`, mermaid fences, inline `:icons:`. Write with them rather than writing plain markdown. Internal notes go in gitignored `tmp/`, never in the docs directory.

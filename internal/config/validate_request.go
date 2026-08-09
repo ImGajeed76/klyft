@@ -41,6 +41,7 @@ func (v *validator) checkRequest(r *Request) {
 	// the request goes: klyft withholding the Authorization header from a
 	// foreign host means nothing if the config puts the token in the path.
 	onBase := v.pathStaysOnBase(r)
+	v.noteCredentialsCarried(r, onBase)
 	v.checkWireExpr(file, "path", r.Send.Path, scope, onBase)
 	for _, block := range []struct {
 		what string
@@ -87,10 +88,8 @@ func metaWhere(name string) string { return fmt.Sprintf("meta %q", name) }
 // metaExpr parses one meta entry and refuses a credential in it, answering nil
 // when there is nothing left to scope-check.
 //
-// A meta block leaves the server: it travels in the run JSON and is kept in the
-// browser's storage, so a credential named in one outlives the run it
-// describes. Shared, because a request and a klyft each declare a meta block
-// and the rule is the same for both.
+// The credential rule is the reader-facing Detail below; this only says which
+// entries reach it.
 func (v *validator) metaExpr(file, name string, expr Expr) *eval.Template {
 	where := metaWhere(name)
 
@@ -374,31 +373,87 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
 }
 
-// refuseCredentialVariable stops an input reading the environment variable a
+// noteCredentialsCarried says when naming one credential sends another.
+//
+// A credential's `value` is an expression over the whole credential map, so a
+// named credential whose wrapper reads a second one takes it along, and the
+// request never named the second. Off the base URL that is the difference
+// between the host the config points at and any other.
+//
+// Said rather than refused, and rather than quietly narrowing what the wrapper
+// can see: the config asked for this, and a klyft that sends something other
+// than what the file reads is worse than one that warns.
+func (v *validator) noteCredentialsCarried(r *Request, onBase bool) {
+	if onBase || len(r.Send.Credential) == 0 {
+		return
+	}
+	for _, name := range r.Send.Credential {
+		c := v.credential(name)
+		if c == nil {
+			continue
+		}
+		t := v.expr(r.File, fmt.Sprintf("credential %q value", name), c.Value)
+		if t == nil {
+			continue
+		}
+		fields, unresolved := t.Fields(BuiltinCredential)
+		carried := slices.DeleteFunc(fields, func(f string) bool { return f == name })
+		if len(carried) == 0 && !unresolved {
+			continue
+		}
+
+		also := "a credential it does not name"
+		if len(carried) > 0 {
+			also = fmt.Sprintf("credential %q, which it does not name", carried[0])
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityWarning,
+			File:     r.File,
+			Summary: fmt.Sprintf("this request leaves the base URL naming credential %q, and sends %s",
+				name, also),
+			Detail: "A credential's value is rendered with every credential in scope, so\n" +
+				"one named credential carries whatever its wrapper reads.",
+			Hint: "Name both if that is the intent, or have " + name + "'s value read only itself.",
+		})
+	}
+}
+
+// credential finds a configured credential by name, or nil.
+func (v *validator) credential(name string) *Credential {
+	for i := range v.cfg.Global.Credential {
+		if v.cfg.Global.Credential[i].Name == name {
+			return &v.cfg.Global.Credential[i]
+		}
+	}
+	return nil
+}
+
+// noteCredentialVariable says when an input reads the environment variable a// noteCredentialVariable says when an input reads the environment variable a
 // credential reads.
 //
 // Every check that keeps a credential in its place watches `credential.<name>`.
-// Read through `env` the same secret arrives as an ordinary value, which may be
-// sent to any host, rendered onto a page, or written into meta, and none of
-// those checks can see it any more.
-func (v *validator) refuseCredentialVariable(file, name, variable string) {
+// Through `env` the same secret arrives as an ordinary value, free to go to any
+// host or onto a page, and none of those checks can see it. A warning and not a
+// refusal: naming the variable twice is a deliberate line in the config, and
+// klyft does not decide the author meant something else.
+func (v *validator) noteCredentialVariable(file, name, variable string) {
 	if variable == "" {
 		return
 	}
 	for i := range v.cfg.Global.Credential {
 		c := &v.cfg.Global.Credential[i]
-		if c.Env == "" || c.Env != variable {
+		if c.Env != variable {
 			continue
 		}
 		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
+			Severity: SeverityWarning,
 			File:     file,
 			Summary: fmt.Sprintf("input %q reads the variable credential %q reads",
 				name, c.Name),
-			Detail: "klyft attaches a credential itself, and checks every place one could\n" +
-				"leave. Through an input it is an ordinary value, and none of that applies.",
-			Hint: "Name a different variable. If the upstream wants the token somewhere " +
-				"klyft does not put it, say so on the credential's attach and value.",
+			Detail: "klyft attaches a credential itself and checks every place one could\n" +
+				"leave. Held in an input it is an ordinary value, and none of that applies.",
+			Hint: "Intended for a token the API wants somewhere klyft does not put it. " +
+				"If not, name a different variable.",
 		})
 	}
 }
@@ -423,7 +478,7 @@ func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope 
 		if decl.Env != "" && !decl.Value.IsZero() {
 			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
 		}
-		v.refuseCredentialVariable(file, name, decl.Env)
+		v.noteCredentialVariable(file, name, decl.Env)
 		for _, part := range []struct {
 			what string
 			val  Value

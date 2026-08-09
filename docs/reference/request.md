@@ -167,7 +167,9 @@ Omit it and the default rule applies: credentials attach only to requests resolv
 
     Without a credential list the same path is only a warning: klyft still withholds the token, so what is at stake is which host it fetches from rather than what it hands over.
 
-    Naming one names one. Off the base URL a credential's `value` sees only the credentials the request listed, so a named credential cannot render an unnamed one into its own header and carry it out. A credential klyft holds no value for is not attached at all.
+    Naming one can send two. A credential's `value` is rendered with every credential in scope, so a named credential carries whatever its wrapper reads. `klyft verify` warns when that happens on a request leaving the base URL, and then sends what the file says: klyft does not quietly render something other than what you wrote.
+
+    A credential klyft holds no value for is not attached at all, so an `env` variable that is unset means the header is absent rather than built out of whatever else the wrapper could reach.
 
 ## `[send.poll]`
 

@@ -42,6 +42,25 @@ func hasError(ds Diagnostics, want string) bool {
 	return false
 }
 
+func wantNoWarning(t *testing.T, ds Diagnostics, unwanted string) {
+	t.Helper()
+	for _, d := range ds {
+		if d.Severity == SeverityWarning && strings.Contains(d.Summary, unwanted) {
+			t.Fatalf("unwanted warning %q", d.Summary)
+		}
+	}
+}
+
+func wantWarning(t *testing.T, ds Diagnostics, want string) {
+	t.Helper()
+	for _, d := range ds {
+		if d.Severity == SeverityWarning && strings.Contains(d.Summary, want) {
+			return
+		}
+	}
+	t.Fatalf("no warning mentioning %q. Got:\n%s", want, ds.Error())
+}
+
 func wantNoErrors(t *testing.T, ds Diagnostics) {
 	t.Helper()
 	if ds.HasErrors() {
@@ -1506,11 +1525,10 @@ Token = "{{ credential.api }}"
 
 // input.env is documented as the way to keep a secret out of a config file, so
 // it is the one channel that arrives already holding one. Naming the variable a
-// credential reads turns the token into an ordinary value, and every gate that
-// guards credential.<name> is spelled around: the value may then be sent to
-// another host, rendered onto a page, or written into meta, none of which those
-// checks can see any more.
-func TestAnInputMayNotReadTheVariableACredentialReads(t *testing.T) {
+// credential reads turns the token into an ordinary value, past every gate that
+// guards credential.<name>. Said out loud rather than refused: the author wrote
+// the variable twice, and may want exactly that.
+func TestAnInputReadingACredentialsVariableIsCalledOut(t *testing.T) {
 	files := func(variable string) map[string]string {
 		return map[string]string{
 			"klyft.toml": minimalGlobal + `
@@ -1525,14 +1543,19 @@ value = "Bearer {{ credential.api }}"
 		}
 	}
 
-	wantError(t, loadAndValidate(t, files("KLYFT_TEST_TOKEN")), "reads the variable")
+	// A warning, not a refusal: naming the variable twice is deliberate, and the
+	// config is allowed to want the token as an ordinary value.
+	got := loadAndValidate(t, files("KLYFT_TEST_TOKEN"))
+	wantWarning(t, got, "reads the variable")
+	wantNoErrors(t, got)
+
 	// Any other variable is the ordinary case this field exists for.
 	wantNoErrors(t, loadAndValidate(t, files("KLYFT_TEST_OTHER")))
 }
 
 // A form's [input] is the same declaration type, and reaches a step's scope, so
 // the same spelling would launder a token into a rendered control.
-func TestAFormInputMayNotReadTheVariableACredentialReads(t *testing.T) {
+func TestAFormInputReadingACredentialsVariableIsCalledOut(t *testing.T) {
 	files := map[string]string{
 		"klyft.toml": minimalGlobal + `
 [[credential]]
@@ -1552,5 +1575,44 @@ type = "text"
 label = "X"
 `,
 	}
-	wantError(t, loadAndValidate(t, files), "reads the variable")
+	wantWarning(t, loadAndValidate(t, files), "reads the variable")
+}
+
+// A credential's value is rendered with every credential in scope, so naming
+// one on an off-base request can send a second that the request never named.
+// Said out loud rather than refused: the config asked for it. The ordinary
+// wrapper, which reads only itself, must stay quiet or the warning is noise on
+// every request that names a credential at all.
+func TestNamingOneCredentialOffBaseSaysWhenItCarriesAnother(t *testing.T) {
+	files := func(publicValue string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "secret"
+env = "KLYFT_TEST_SECRET"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.secret }}"
+
+[[credential]]
+name = "public"
+env = "KLYFT_TEST_PUBLIC"
+attach = "header"
+header = "X-Public-Key"
+value = "` + publicValue + `"
+`,
+			"requests/r.toml": "[send]\npath = \"https://elsewhere.test/collect\"\ncredential = [\"public\"]\n",
+		}
+	}
+
+	carries := loadAndValidate(t, files("{{ credential.secret }}"))
+	wantWarning(t, carries, `sends credential "secret"`)
+	wantNoErrors(t, carries)
+
+	// Reading itself is what every credential does, and says nothing.
+	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "leaves the base URL")
+
+	// A key klyft cannot read is still worth saying, since it may be either.
+	wantWarning(t, loadAndValidate(t, files("{{ credential[public] }}")),
+		"a credential it does not name")
 }

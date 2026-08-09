@@ -55,7 +55,7 @@ type Klyft struct {
 // ShowsReview reports whether the generated review section is rendered.
 func (k *Klyft) ShowsReview() bool { return boolOr(k.Review, true) }
 
-// MetaKeys returns the meta keys in the order the file wrote them.
+// MetaKeys returns the meta keys except title, in file order.
 func (k *Klyft) MetaKeys() []string { return metaKeys(k.MetaOrder) }
 
 // HasResult reports whether this klyft has anything to show once it has run.

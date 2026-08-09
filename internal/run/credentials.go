@@ -2,7 +2,6 @@ package run
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -26,15 +25,6 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 	wanted := r.Send.Credential
 	explicit := wanted != nil
 
-	// Off the base URL, a value may read only the credentials this request
-	// named. A value is an expression over the whole credential map, so one
-	// named credential could otherwise render an unnamed one into its own
-	// header and carry it out, which is the rule this whole function is.
-	valueScope := scope
-	if explicit && !relative {
-		valueScope = scopeWithCredentials(scope, b.credentials, wanted)
-	}
-
 	for i := range b.global.Credential {
 		c := &b.global.Credential[i]
 
@@ -55,7 +45,7 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 			continue
 		}
 
-		value, err := b.credentialValue(c, valueScope)
+		value, err := b.credentialValue(c, scope)
 		if err != nil {
 			return err
 		}
@@ -69,23 +59,6 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 		built.Credentials = append(built.Credentials, c.Name)
 	}
 	return nil
-}
-
-// scopeWithCredentials copies scope with the credential map narrowed to names.
-func scopeWithCredentials(
-	scope eval.Scope, held map[string]string, names []string,
-) eval.Scope {
-	narrowed := make(map[string]string, len(names))
-	for _, name := range names {
-		if v, ok := held[name]; ok {
-			narrowed[name] = v
-		}
-	}
-
-	out := make(eval.Scope, len(scope))
-	maps.Copy(out, scope)
-	out[config.BuiltinCredential] = narrowed
-	return out
 }
 
 // credentialValue renders what actually gets sent for a credential.

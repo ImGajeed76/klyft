@@ -50,11 +50,14 @@ func (f *foreignHost) carried(value string) bool {
 	return false
 }
 
-// A credential leaves the base URL only when the request names it. A value is
-// an expression over the whole credential map, so a named credential could
-// carry an unnamed one out with it: the request below names "public" and never
-// names "secret", and it was "secret" that arrived at the other host.
-func TestANamedCredentialCannotCarryAnUnnamedOneOffBase(t *testing.T) {
+// A credential's value is an expression over the whole credential map, so
+// naming one on an off-base request sends whatever its wrapper reads. klyft
+// says so at load and then does what the file says, rather than rendering
+// something other than what is written there.
+//
+// Pinned so nobody quietly blocks it again: the diagnostic is the contract,
+// not the behaviour.
+func TestANamedCredentialCarriesWhatItsValueReads(t *testing.T) {
 	up := newUpstream(t)
 	away := newForeignHost(t)
 
@@ -110,11 +113,13 @@ value = "1"
 		t.Fatalf("view: got %d", w.Code)
 	}
 
+	// Its own header is a different question: the request never named it, so
+	// the default rule still withholds it.
 	if away.carried("Bearer " + suppliedToken) {
-		t.Error("the secret walked to another host in its own header")
+		t.Error("a credential the request did not name attached on its own")
 	}
-	if away.carried(suppliedToken) {
-		t.Error("the secret walked to another host inside another credential's value")
+	if !away.carried(suppliedToken) {
+		t.Error("the config said to send it and klyft sent something else")
 	}
 }
 

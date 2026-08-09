@@ -61,7 +61,7 @@ value = "Bearer {{ credential.token }}" # (4)!
 
     That refusal is what makes the others hold. An input reading a credential would put it under a name that `[output]` may read, and an output reaches the caller's scope, a widget, and the browser. `[meta]` is refused for the same reason, and would be reachable through an input in one hop otherwise.
 
-    An `[input]` naming the environment variable a credential reads is refused on the same grounds, in a request and in a form. It is the same secret arriving under a name none of these checks watch, and the spelling is the only difference.
+    An `[input]` naming the environment variable a credential reads is the one way around all of this, and klyft warns rather than refusing. The same secret arrives under a name none of these checks watch, and from there it is an ordinary value. That may be exactly what you want, for a token an API expects somewhere klyft does not put it, so klyft says what it sees and leaves the decision with you.
 
 ## Where the secret lives
 
@@ -115,6 +115,11 @@ credential = []         # explicitly none
 ```
 
 Omit the field and the default rule applies.
+
+!!! warning "Naming one credential can send two"
+    A credential's `value` is rendered with every credential in scope, so a named credential takes along whatever its wrapper reads. Point a request off the base URL naming `public`, and give `public` a value of `{{ credential.secret }}`, and `secret` goes too although nothing named it.
+
+    `klyft verify` warns when a request leaving the base URL names a credential whose value reads another. It is a warning and not a refusal, because the config asked for it and klyft sends what the file says.
 
 ## klyft authorizes nothing
 

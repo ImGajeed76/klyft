@@ -109,7 +109,9 @@ func (s *Server) lookupRequest(id string) *config.Request { return s.conf().Requ
 
 // executorFor builds an executor for one visitor's credentials.
 func (s *Server) executorFor(creds map[string]string) *run.Executor {
-	return run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+	exec := run.NewExecutor(&s.conf().Global, s.exprCache(), creds, s.lookupRequest)
+	exec.Warn = s.log.Warn
+	return exec
 }
 
 // runReadBlock runs one request block from a chain that draws a page, merging

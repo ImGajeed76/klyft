@@ -222,7 +222,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i], scope)
 	}
 	if len(w.Column) > 0 && w.Type != WidgetTable {
-		v.diags.Errorf(file, 0, "%s has columns but is not a table", where)
+		v.refuseUnusedField(file, where, "columns", "table")
 	}
 }
 
@@ -314,9 +314,8 @@ func (v *validator) checkTone(file, where string, t *eval.Template) {
 	})
 }
 
-// refuseUnusedField refuses a field set on something that never reads it, the
-// same way a column on a non-table is refused: a line that does nothing is the
-// failure this whole design exists to prevent.
+// refuseUnusedField refuses a field its type never reads, rather than ignoring
+// it: a line that does nothing should fail at load.
 func (v *validator) refuseUnusedField(file, where, field, needs string) {
 	v.diags.Add(Diagnostic{
 		Severity: SeverityError,

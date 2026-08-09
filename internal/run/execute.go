@@ -116,6 +116,14 @@ type Executor struct {
 	// Called from the goroutine running the request, never concurrently with
 	// itself for one executor.
 	Describe func(title string, details []Detail)
+
+	// Warn, when set, receives anything klyft had to work around while running
+	// a request, so a config author is told rather than left with the fallback.
+	//
+	// A callback rather than a logger, the same way Describe is: this package
+	// has none of its own, and a caller without one loses only the message. The
+	// shape is slog's, so a server passes its own Warn straight in.
+	Warn func(msg string, args ...any)
 }
 
 // NewExecutor builds an executor. lookup resolves a request id, which is how a
@@ -251,11 +259,25 @@ func (e *Executor) failureMessage(
 	r *config.Request, scope eval.Scope, body []byte, status int,
 ) string {
 	if !r.Send.Error.IsZero() {
-		if text, err := e.cache.EvalString(string(r.Send.Error), scope); err == nil && text != "" {
+		text, err := e.cache.EvalString(string(r.Send.Error), scope)
+		switch {
+		case err != nil:
+			e.warn("error message could not be evaluated, falling back",
+				"expr", string(r.Send.Error), "error", err)
+		case text == "":
+			e.warn("error message came out empty, falling back",
+				"expr", string(r.Send.Error))
+		default:
 			return statusMessage(status, text)
 		}
 	}
 	return upstreamMessage(body, status)
+}
+
+func (e *Executor) warn(msg string, args ...any) {
+	if e.Warn != nil {
+		e.Warn(msg, args...)
+	}
 }
 
 func (e *Executor) lookupRequest(id string) *config.Request {

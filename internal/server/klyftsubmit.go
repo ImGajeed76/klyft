@@ -344,7 +344,13 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 		}
 
 		res := exec.Do(ctx, target, call.Input, scope)
-		last = res
+		// Not a skip: that is the request declining to run, not a verdict on
+		// the chain, and the call site's own `disabled` never reached here
+		// either. Letting it through made the same flow report ok or skipped
+		// depending on which of the two the author had written.
+		if res.Outcome != run.OutcomeSkipped {
+			last = res
+		}
 
 		s.runs.StepFinished(runID, RunStep{
 			Request: call.Use,

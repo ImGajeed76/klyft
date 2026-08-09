@@ -7,12 +7,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/run"
 )
 
 // metaFixture is the base instance with a klyft that describes its own result.
-//
-// The title reads what the steps collected, the pairs read what the submit
-// produced, which is the split the result screen exists to show.
 func metaFixture() map[string]string {
 	files := fixture()
 	files["requests/write.toml"] = `
@@ -177,6 +176,62 @@ func TestAResultWithNoTitleOfItsOwnDoesNotRepeatTheChrome(t *testing.T) {
 	}
 }
 
+// A submit can be turned off at the call site or on the request itself, and a
+// run cannot report a different verdict depending on which the author chose.
+// Skipping is not a verdict on the chain: everything that ran, worked.
+func TestASkippedSubmitDoesNotDecideTheRunsOutcome(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	files["requests/off.toml"] = `
+disabled = "{{ true }}"
+
+[send]
+method = "POST"
+path = "/off"
+`
+	// The same flow twice, differing only in where disabled is written.
+	base := `
+title = "Flow"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	files["klyfts/flow.toml"] = base + `
+[[submit]]
+use = "off"
+`
+	files["klyfts/atsite.toml"] = base + `
+[[submit]]
+use = "write"
+disabled = "{{ true }}"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	onRequest, _ := s.runs.Get(submitFlow(t, s, "web-01"))
+
+	w := post(t, s, "/klyfts/atsite/submit",
+		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	atSite, _ := s.runs.Get(awaitSubmit(t, s, w.Body.String()))
+
+	if onRequest.Outcome != atSite.Outcome {
+		t.Errorf("disabled on the request reports %q, at the call site %q",
+			onRequest.Outcome, atSite.Outcome)
+	}
+	if onRequest.Outcome != string(run.OutcomeOK) {
+		t.Errorf("every submit that ran succeeded, but the run reports %q", onRequest.Outcome)
+	}
+}
+
 // A failed run still has facts from its steps, so the screen is not empty and
 // the badge is the only sign anything went wrong. What ran is collapsed, so
 // without the reason spelled out the screen reads as a success.
@@ -228,8 +283,8 @@ func TestTheResultButtonAppearsOnlyOnceTheRunIsDone(t *testing.T) {
 		t.Error("a finished run does not offer its result")
 	}
 
-	// A run this server never started stands in for one still going: renderRun
-	// reports it as not done, which is the branch the button hangs off.
+	// A run this server never started: klyftRun finds nothing, and it is that,
+	// not the outcome, that withholds the button.
 	w = get(t, s, "/klyfts/flow/run/nosuchrun", unlocked())
 	if strings.Contains(w.Body.String(), "/klyfts/flow/result/") {
 		t.Error("a run with no result offers one anyway")
@@ -250,9 +305,7 @@ func TestAKlyftWithoutMetaOffersNoResult(t *testing.T) {
 	}
 }
 
-// The run panel builds its own rows in the browser and cannot see the config,
-// so whether a run has a result screen has to travel in the poll. Oliver's
-// rule: the icon appears on a klyft row and nowhere else.
+// The icon appears on a klyft row that has meta, and nowhere else.
 func TestOnlyAKlyftWithMetaCarriesAResultHrefInItsPoll(t *testing.T) {
 	up := newUpstream(t)
 

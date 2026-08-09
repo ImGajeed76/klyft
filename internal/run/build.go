@@ -160,7 +160,7 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 		base := b.baseURL()
 		// An absolute path that happens to name the same host as the base is
 		// still the base, and should still receive credentials.
-		if base != nil && sameOrigin(base, parsed) {
+		if base != nil && config.SameOrigin(base, parsed) {
 			return parsed, true, nil
 		}
 		return parsed, false, nil
@@ -203,9 +203,6 @@ func (b *Builder) baseURL() *url.URL {
 }
 
 // sameOrigin compares scheme, host and port.
-func sameOrigin(a, c *url.URL) bool {
-	return strings.EqualFold(a.Scheme, c.Scheme) && strings.EqualFold(a.Host, c.Host)
-}
 
 // applyQuery renders query parameters onto the URL.
 func (b *Builder) applyQuery(target *url.URL, params map[string]config.Value, scope eval.Scope) error {

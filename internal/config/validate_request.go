@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
 // Validation of request files: the interface a request declares, what it puts
@@ -84,7 +86,7 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 		if t == nil {
 			continue
 		}
-		if slices.Contains(t.Deps(), BuiltinCredential) {
+		if readsCredential(t) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     r.File,
@@ -193,7 +195,7 @@ func (v *validator) checkWireExpr(file, where string, e Expr, scope *Scope, onBa
 	if t == nil {
 		return
 	}
-	if !onBase && slices.Contains(t.Deps(), BuiltinCredential) {
+	if !onBase && readsCredential(t) {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
@@ -231,7 +233,25 @@ func (v *validator) pathStaysOnBase(r *Request) bool {
 	if err != nil || !base.IsAbs() {
 		return false
 	}
-	return strings.EqualFold(base.Scheme, target.Scheme) && strings.EqualFold(base.Host, target.Host)
+	return SameOrigin(base, target)
+}
+
+// readsCredential reports whether an expression reads a credential. One place,
+// because both callers are security gates: if the dependency list ever changed
+// granularity, one would be updated and the other would keep passing tokens.
+func readsCredential(t *eval.Template) bool {
+	return t != nil && slices.Contains(t.Deps(), BuiltinCredential)
+}
+
+// SameOrigin reports whether two URLs address the same host over the same
+// scheme.
+//
+// Exported because the loader decides from it whether a wire block may name a
+// credential, and the builder decides from it whether to attach one. If those
+// two ever learned different rules, a config would verify clean and behave
+// differently.
+func SameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
 }
 
 // checkPathAuthority looks at whether an expression decides which host is

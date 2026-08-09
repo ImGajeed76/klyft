@@ -158,6 +158,25 @@ func TestAKlyftsResultScreenShowsWhatItsMetaDeclared(t *testing.T) {
 	}
 }
 
+// meta.title is optional, and without it the run keeps the klyft's own name.
+// The top bar is already showing that, so heading the screen with it spends the
+// top of the page saying one thing twice.
+func TestAResultWithNoTitleOfItsOwnDoesNotRepeatTheChrome(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	// The same klyft, with the meta title taken out and the pairs left.
+	files["klyfts/flow.toml"] = strings.ReplaceAll(files["klyfts/flow.toml"],
+		"title = \"Touched {{ target }}\"\n", "")
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/klyfts/flow/result/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
+
+	if n := strings.Count(body, ">Flow<"); n != 1 {
+		t.Errorf("the klyft's name appears %d times in the chrome and heading, want 1", n)
+	}
+}
+
 // A failed run still has facts from its steps, so the screen is not empty and
 // the badge is the only sign anything went wrong. What ran is collapsed, so
 // without the reason spelled out the screen reads as a success.

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -226,9 +225,18 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The top bar already names the klyft. A run that never got a name of its
+	// own still carries the klyft's, so heading the screen with it would spend
+	// the top of the page saying one thing twice; klyft's own word for the
+	// screen goes there instead.
+	heading := rec.Title
+	if heading == klyftTitle(k) {
+		heading = "Result"
+	}
+
 	view := &web.KlyftView{
 		ID:         k.ID,
-		Title:      cmp.Or(rec.Title, klyftTitle(k)),
+		Title:      heading,
 		RunID:      runID,
 		IsResult:   true,
 		RunDone:    true,

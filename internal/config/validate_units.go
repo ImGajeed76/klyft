@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,6 +40,10 @@ func (v *validator) checkKlyft(k *Klyft) {
 	file := k.File
 	scope := NewScope()
 
+	// Which names in this klyft's scope carry a secret element's value, gathered
+	// as the steps declare them, so meta can be refused the ones that do.
+	secret := make(map[string]bool)
+
 	for _, ref := range k.Blocks {
 		switch ref.Kind {
 		case BlockRequest:
@@ -47,7 +52,11 @@ func (v *validator) checkKlyft(k *Klyft) {
 			}
 		case BlockStep:
 			if ref.Index < len(k.Step) {
-				v.checkStep(file, &k.Step[ref.Index], scope)
+				step := &k.Step[ref.Index]
+				v.checkStep(file, step, scope)
+				if form, ok := v.cfg.Form[step.Form]; ok {
+					maps.Copy(secret, v.secretNames(form))
+				}
 			}
 		}
 	}
@@ -65,17 +74,77 @@ func (v *validator) checkKlyft(k *Klyft) {
 		v.checkUseRef(file, fmt.Sprintf("submit %d", i+1), &k.Submit[i], scope)
 	}
 
-	v.checkKlyftMeta(k, collected, scope)
+	v.checkKlyftMeta(k, collected, scope, secret)
+}
+
+// refuseSecretInMeta refuses a meta entry that reads a secret element's value.
+//
+// The same channel and the same reason [meta] refuses a credential: meta is
+// rendered into the run JSON and kept in the browser's storage, so a token
+// named here outlives the run, survives Forget, and prints in full on the
+// result screen.
+func (v *validator) refuseSecretInMeta(file, name string, t *eval.Template, secret map[string]bool) {
+	if len(secret) == 0 {
+		return
+	}
+	for _, f := range t.Deps() {
+		if !secret[f] {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s reads %q, which carries a secret element", metaWhere(name), f),
+			Detail: "Meta is sent in the run JSON and kept in the browser's storage, so a\n" +
+				"secret named here outlives the run and prints in full on the result\nscreen.",
+			Hint: "Describe what happened, not what it authenticated with.",
+		})
+		return
+	}
+}
+
+// secretNames collects the outputs of a form that carry a secret element's
+// value into the klyft that used it.
+//
+// A `secret` element is masked on the review screen because a token pasted
+// three steps ago should not be sitting in plain text on a confirmation. That
+// masking is the whole of what the type means today, so the name it writes has
+// to be tracked to anywhere else it could come back out.
+func (v *validator) secretNames(f *Form) map[string]bool {
+	elements := make(map[string]bool)
+	for i := range f.Element {
+		if e := &f.Element[i]; e.Type == ElementSecret && e.Name != "" {
+			elements[e.Name] = true
+		}
+	}
+	if len(elements) == 0 {
+		return nil
+	}
+
+	out := make(map[string]bool)
+	for name, expr := range f.Output {
+		t := v.exprOf(f.File, fmt.Sprintf("output %q", name), Value{Expr: expr})
+		if t == nil {
+			continue
+		}
+		for _, dep := range t.Deps() {
+			if elements[dep] {
+				out[name] = true
+			}
+		}
+	}
+	return out
 }
 
 // checkKlyftMeta checks each half of a meta block against the scope it will
 // actually have when it renders. See Klyft.Meta.
-func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope) {
+func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope, secret map[string]bool) {
 	for _, name := range k.MetaOrder {
 		t := v.metaExpr(k.File, name, k.Meta[name])
 		if t == nil {
 			continue
 		}
+		v.refuseSecretInMeta(k.File, name, t, secret)
 		// The title is the one key that renders before the submits do.
 		scope := final
 		if name == MetaTitle {

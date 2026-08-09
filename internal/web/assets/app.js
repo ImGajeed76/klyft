@@ -252,9 +252,9 @@
     return span;
   }
 
-  // The class travels with the outcome rather than being mapped again here, so
-  // the panel and the server-rendered badges cannot drift. An empty one is the
-  // neutral badge: k-badge alone already carries it.
+  // A server run's class arrives with its outcome; only a failure this browser
+  // recorded itself picks one. An empty class is the neutral badge, which
+  // k-badge alone already carries.
   function badgeFor(item) {
     // A fixed-width slot rather than a fixed-width pill. Outcome words run from
     // "ok" to "timed out", so a pill sized to its text puts every title in a

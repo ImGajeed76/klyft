@@ -432,9 +432,7 @@
 {{end}}
 
 
-{{/* The two ways out of a finished flow. Shared, so the run screen and the
-     result screen cannot drift into offering different words for the same
-     thing. */}}
+{{/* The two ways out of a finished flow. */}}
 {{define "klyft-exits"}}
 <a href="/klyfts/{{.ID}}" class="k-btn {{if .RepeatIsPrimary}}k-btn-primary{{else}}k-btn-quiet{{end}}">Run another</a>
 <a href="/" class="k-btn k-btn-quiet">Back to the start</a>

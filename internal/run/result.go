@@ -17,9 +17,8 @@ import (
 // RenderTitle renders a meta block's title, or "" when there is none or it will
 // not evaluate: a description that fails to render must not fail the run.
 //
-// A klyft declares a meta block too, and the server renders it at a different
-// moment than a request's. Both go through here, because the copy that renders
-// without scrubbing is the one that leaks.
+// Both callers go through here, because the copy that renders without scrubbing
+// is the one that leaks.
 func (e *Executor) RenderTitle(meta map[string]config.Expr, scope eval.Scope) string {
 	expr, ok := meta[config.MetaTitle]
 	if !ok {
@@ -100,21 +99,12 @@ func (e *Executor) describe(r *config.Request, scope eval.Scope, res *Result) {
 		return
 	}
 
-	res.Title, res.Details = "", nil
-	e.collectMeta(r, scope, res)
+	res.Title = e.RenderTitle(r.Meta, scope)
+	res.Details = e.RenderDetails(r.Meta, r.MetaKeys(), scope)
 
 	if e.Describe != nil {
 		e.Describe(res.Title, res.Details)
 	}
-}
-
-// collectMeta renders what the request said is worth knowing about this run.
-//
-// Assigned rather than appended: describe clears both first, so a second pass
-// with the response in scope replaces what the first could not render.
-func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result) {
-	res.Title = e.RenderTitle(r.Meta, scope)
-	res.Details = e.RenderDetails(r.Meta, r.MetaKeys(), scope)
 }
 
 // collectOutputs evaluates a request's declared outputs.
@@ -143,9 +133,9 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 
 // redactValue scrubs credential values out of whatever shape an output carries.
 //
-// An output is where a value leaves the request and enters the caller's scope,
-// and from there a widget and the page. Meta was scrubbed and this was not, so
-// the same expression came out redacted in the run JSON and bare in the DOM.
+// An output is where a value leaves the request for the caller's scope, and from
+// there a widget and the page, which is the last point a token an upstream
+// echoed back can still be caught.
 func (e *Executor) redactValue(v any) any {
 	if len(e.secrets) == 0 {
 		return v

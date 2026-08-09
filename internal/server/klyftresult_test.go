@@ -158,9 +158,6 @@ func TestAKlyftsResultScreenShowsWhatItsMetaDeclared(t *testing.T) {
 	}
 }
 
-// meta.title is optional, and without it the run keeps the klyft's own name.
-// The top bar is already showing that, so heading the screen with it spends the
-// top of the page saying one thing twice.
 func TestAResultWithNoTitleOfItsOwnDoesNotRepeatTheChrome(t *testing.T) {
 	up := newUpstream(t)
 
@@ -271,8 +268,6 @@ touched = "wrote-{{ response.data[0].id }}"
 	}
 }
 
-// The button is the only way to the screen, and offering it while requests are
-// still in flight would show a half-finished result as a finished one.
 func TestTheResultButtonAppearsOnlyOnceTheRunIsDone(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, metaFixture())
@@ -384,11 +379,6 @@ target = "{{ target }}"
 	}
 }
 
-// Asked for early, the screen used to answer as though the run were over: it
-// said the run did not finish, that it recorded nothing, and that whatever had
-// been created was left behind. All three are false about a run that is going
-// fine. The result is not ready rather than absent, so this is not an error and
-// the run page is where the answer will appear.
 func TestAResultAskedForBeforeItExistsGoesToTheRunPage(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, metaFixture())

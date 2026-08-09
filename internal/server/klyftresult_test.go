@@ -1,0 +1,249 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// metaFixture is the base instance with a klyft that describes its own result.
+//
+// The title reads what the steps collected, the pairs read what the submit
+// produced, which is the split the result screen exists to show.
+func metaFixture() map[string]string {
+	files := fixture()
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+
+[output]
+touched = "wrote-{{ response.data[0].id }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+title = "Pick"
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+
+[meta]
+title = "Touched {{ target }}"
+Target = "{{ target }}"
+Result = "{{ touched }}"
+`
+	return files
+}
+
+func submitFlow(t *testing.T, s *Server, target string) string {
+	t.Helper()
+
+	w := post(t, s, "/klyfts/flow/submit",
+		url.Values{formField(0, "target"): {target}}, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("submit: got %d", w.Code)
+	}
+	return awaitSubmit(t, s, w.Body.String())
+}
+
+func TestAKlyftsResultScreenShowsWhatItsMetaDeclared(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	id := submitFlow(t, s, "web-01")
+
+	w := get(t, s, "/klyfts/flow/result/"+id, unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("result: got %d", w.Code)
+	}
+	body := w.Body.String()
+
+	// The title, from the steps.
+	if !strings.Contains(body, "Touched web-01") {
+		t.Error("the result screen does not carry the title meta rendered")
+	}
+	// A pair naming a submit's output, which is the half that can only be
+	// known after the submit ran.
+	for _, want := range []string{"Target", "web-01", "Result", "wrote-a"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the result screen is missing %q", want)
+		}
+	}
+}
+
+// A failed run still has facts from its steps, so the screen is not empty and
+// the badge is the only sign anything went wrong. What ran is collapsed, so
+// without the reason spelled out the screen reads as a success.
+func TestAFailedResultSaysWhyAndNotJustThatItFailed(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+success = "{{ false }}"
+error = "{{ 'the upstream refused it' }}"
+
+[output]
+touched = "wrote-{{ response.data[0].id }}"
+`
+	s := newServer(t, up, files)
+
+	id := submitFlow(t, s, "web-01")
+
+	w := get(t, s, "/klyfts/flow/result/"+id, unlocked())
+	body := w.Body.String()
+
+	if !strings.Contains(body, "web-01") {
+		t.Fatal("the failed run lost the facts its steps had already collected")
+	}
+	if !strings.Contains(body, "the upstream refused it") {
+		t.Error("the result screen shows a failure without saying what failed")
+	}
+	if !strings.Contains(body, "left in place") {
+		t.Error("the result screen does not say what happened to the work already done")
+	}
+}
+
+// The button is the only way to the screen, and offering it while requests are
+// still in flight would show a half-finished result as a finished one.
+func TestTheResultButtonAppearsOnlyOnceTheRunIsDone(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	id := submitFlow(t, s, "web-01")
+
+	w := get(t, s, "/klyfts/flow/run/"+id, unlocked())
+	if !strings.Contains(w.Body.String(), "/klyfts/flow/result/"+id) {
+		t.Error("a finished run does not offer its result")
+	}
+
+	// A run this server never started stands in for one still going: renderRun
+	// reports it as not done, which is the branch the button hangs off.
+	w = get(t, s, "/klyfts/flow/run/nosuchrun", unlocked())
+	if strings.Contains(w.Body.String(), "/klyfts/flow/result/") {
+		t.Error("a run with no result offers one anyway")
+	}
+}
+
+// A klyft that declared no meta has nothing to show, so the flow ends on the
+// run screen rather than sending someone to an empty page.
+func TestAKlyftWithoutMetaOffersNoResult(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	id := submitFlow(t, s, "web-01")
+
+	w := get(t, s, "/klyfts/flow/run/"+id, unlocked())
+	if strings.Contains(w.Body.String(), "/result/") {
+		t.Error("a klyft with no meta offers a result screen")
+	}
+}
+
+// The run panel builds its own rows in the browser and cannot see the config,
+// so whether a run has a result screen has to travel in the poll. Oliver's
+// rule: the icon appears on a klyft row and nowhere else.
+func TestOnlyAKlyftWithMetaCarriesAResultHrefInItsPoll(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	files["klyfts/plain.toml"] = `
+title = "Plain"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	want := "/klyfts/flow/result/"
+
+	id := submitFlow(t, s, "web-01")
+	if body := get(t, s, "/runs/"+id, unlocked()).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("a klyft with meta offers no result href: %s", body)
+	}
+
+	// Same shape, no meta block.
+	w := post(t, s, "/klyfts/plain/submit",
+		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	plain := awaitSubmit(t, s, w.Body.String())
+	if body := get(t, s, "/runs/"+plain, unlocked()).Body.String(); strings.Contains(body, "/result/") {
+		t.Errorf("a klyft with no meta offers a result href: %s", body)
+	}
+
+	// A single request is not a klyft and has no result screen at all.
+	w = post(t, s, "/actions/write?target=web-01", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	if body := get(t, s, "/runs/"+started.ID, unlocked()).Body.String(); strings.Contains(body, "/result/") {
+		t.Errorf("a request run offers a result href: %s", body)
+	}
+}
+
+// The id is the capability, so this is not about privacy. It is about the page
+// not stating something false: another klyft's run under this klyft's title.
+func TestTheResultScreenRefusesARunFromSomewhereElse(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	files["klyfts/other.toml"] = `
+title = "Other"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+	s := newServer(t, up, files)
+
+	id := submitFlow(t, s, "web-01")
+
+	w := get(t, s, "/klyfts/other/result/"+id, unlocked())
+	if w.Code != http.StatusNotFound {
+		t.Errorf("another klyft's run rendered as this one's result: got %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "web-01") {
+		t.Error("the refused page still printed the other run's values")
+	}
+}
+
+func TestAnExpiredResultSaysSoRatherThanRenderingEmpty(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	w := get(t, s, "/klyfts/flow/result/nosuchrun", unlocked())
+	if w.Code != http.StatusNotFound {
+		t.Errorf("an unknown run: got %d, want 404", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "This run is gone") {
+		t.Error("an unknown run does not say what happened to it")
+	}
+}

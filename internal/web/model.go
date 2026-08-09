@@ -110,6 +110,23 @@ type KlyftView struct {
 	// IsReview marks the generated final step.
 	IsReview bool
 
+	// IsResult marks the screen shown after a run, drawn from the klyft's own
+	// [meta]. The review says what is about to happen; this says what did.
+	IsResult bool
+
+	// Result is what the klyft's [meta] recorded, in the order the file wrote
+	// it. Empty when the run failed before producing anything, or when the
+	// config declared no meta, and the outcome message stands in its place.
+	Result []ReviewItem
+
+	// ResultHref is where the run page's "See results" button goes. Empty when
+	// there is nothing to show, so the button is not drawn at all.
+	ResultHref string
+
+	// RunBadge is the class for RunOutcome, worked out here rather than in the
+	// template, the same as a step's.
+	RunBadge string
+
 	// Submits is whether this step is where the flow ends, and so carries Run
 	// rather than Next. Usually the review, but a klyft that turns the review
 	// off ends on its last step and still has to be sendable.

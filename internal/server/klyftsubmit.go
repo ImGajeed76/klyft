@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -152,7 +153,7 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 		Running: true,
 	}
 
-	rec, ok := s.runs.Get(runID)
+	rec, ok := s.klyftRun(k, runID)
 	if !ok {
 		// Collected already, or the server restarted. Say so rather than
 		// showing an empty progress list forever.
@@ -177,12 +178,98 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 		}
 	}
 
+	// Only once the work is over, and only when the klyft has something to
+	// say. A button reaching a half-written result would be worse than none.
+	if view.RunDone && ok && k.HasResult() {
+		view.ResultHref = klyftResultHref(k, runID)
+	}
+
 	page := s.page(r, view.Title, "/klyfts/"+k.ID)
 	page.Klyft = view
 
 	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
 		s.log.Error("rendering run", "klyft", k.ID, "error", err)
 	}
+}
+
+// handleKlyftResult draws what a finished klyft produced.
+//
+// Its own page rather than a panel on the run screen: it is where the flow
+// ends, a reload has to bring it back, and there is nothing to go back to.
+func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
+	k, ok := s.conf().Klyft[r.PathValue("id")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.hasCredentials(r) {
+		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+		return
+	}
+
+	runID := r.PathValue("run")
+	rec, found := s.klyftRun(k, runID)
+	if !found {
+		s.renderMessage(w, r, http.StatusNotFound, "This run is gone",
+			"klyft keeps a finished run for a short while, and this one has expired.",
+			"The run panel keeps its own history in your browser.")
+		return
+	}
+
+	view := &web.KlyftView{
+		ID:         k.ID,
+		Title:      cmp.Or(rec.Title, klyftTitle(k)),
+		RunID:      runID,
+		IsResult:   true,
+		RunDone:    true,
+		RunOutcome: rec.Outcome,
+		RunMessage: rec.Message,
+		RunBadge:   web.BadgeClassForOutcome(rec.Outcome),
+	}
+	for _, d := range rec.Details {
+		view.Result = append(view.Result, web.ReviewItem{Label: d.Name, Value: d.Value})
+	}
+	for _, st := range rec.Steps {
+		view.RunSteps = append(view.RunSteps, web.RunStepView{
+			Request: st.Request,
+			Outcome: st.Outcome,
+			Message: st.Message,
+			Polls:   st.Polls,
+			Elapsed: roundElapsed(st.Elapsed),
+			Badge:   web.BadgeClassForOutcome(st.Outcome),
+			Title:   st.Title,
+			Details: st.Details,
+		})
+	}
+
+	// The chrome names the klyft, the heading names this run of it. Both
+	// saying the same sentence would waste the top of the screen.
+	page := s.page(r, klyftTitle(k), "/klyfts/"+k.ID)
+	page.Klyft = view
+
+	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
+		s.log.Error("rendering result", "klyft", k.ID, "error", err)
+	}
+}
+
+// klyftResultHref is where a finished run's result screen lives. Built here
+// rather than at each of its two call sites, so the run page's button and the
+// run panel's icon cannot end up pointing at different URLs.
+func klyftResultHref(k *config.Klyft, runID string) string {
+	return "/klyfts/" + k.ID + "/result/" + runID
+}
+
+// klyftRun fetches a run and refuses one that belongs to something else.
+//
+// Not a privacy boundary, the id already is one. It stops a page stating
+// something false: a request's run, or another klyft's, drawn under this
+// klyft's title and its meta.
+func (s *Server) klyftRun(k *config.Klyft, runID string) (*Run, bool) {
+	rec, ok := s.runs.Get(runID)
+	if !ok || rec.Kind != KindKlyft || rec.Request != k.ID {
+		return nil, false
+	}
+	return rec, true
 }
 
 func roundElapsed(d time.Duration) string {

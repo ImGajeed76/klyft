@@ -150,8 +150,8 @@ func post(
 //
 // A submit answers as soon as the run is recorded and does the work in a
 // detached goroutine, so asserting on the upstream right after the post is a
-// race.
-func awaitSubmit(t *testing.T, s *Server, body string) {
+// race. Returns the run's id, so a test can go on to ask what it recorded.
+func awaitSubmit(t *testing.T, s *Server, body string) string {
 	t.Helper()
 
 	// The running screen polls itself at /klyfts/<id>/run/<runID>.
@@ -159,15 +159,17 @@ func awaitSubmit(t *testing.T, s *Server, body string) {
 	if !found {
 		t.Fatalf("the response is not a running screen, so no run was started")
 	}
-	id, _, _ := strings.Cut(rest, `"`)
+	raw, _, _ := strings.Cut(rest, `"`)
+	id := strings.TrimSpace(raw)
 
 	for range 200 {
-		if r, ok := s.runs.Get(strings.TrimSpace(id)); ok && r.Done() {
-			return
+		if r, ok := s.runs.Get(id); ok && r.Done() {
+			return id
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("run %q did not finish", id)
+	return ""
 }
 
 // formField posts a control the way the browser does, namespaced by its step.

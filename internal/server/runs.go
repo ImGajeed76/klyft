@@ -78,6 +78,7 @@ const (
 	fieldBadge   = "badge"
 	fieldTitle   = "title"
 	fieldDetails = "details"
+	fieldResult  = "result"
 )
 
 // writeRunStarted answers a started run.
@@ -158,6 +159,13 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if run.Done() {
 		body["elapsed"] = run.Finished.Sub(run.Started).Round(time.Millisecond).String()
+
+		// Only a klyft has a result screen, and only one whose config declared
+		// a meta block has anything to put on it. Sent rather than derived in
+		// the browser, because the panel cannot see the config.
+		if k, isKlyft := s.conf().Klyft[run.Request]; run.Kind == KindKlyft && isKlyft && k.HasResult() {
+			body[fieldResult] = klyftResultHref(k, run.ID)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

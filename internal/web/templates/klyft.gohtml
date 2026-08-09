@@ -10,7 +10,9 @@
      --------------------------------------------------------------------- */}}
 {{define "klyft-body"}}
 {{with .Klyft}}
-{{if .Running}}
+{{if .IsResult}}
+  {{template "klyft-result" .}}
+{{else if .Running}}
   {{template "klyft-running" .}}
 {{else}}
 <div class="mx-auto w-full max-w-2xl">
@@ -113,17 +115,17 @@
   </ol>
 
   {{if .RunDone}}
-    {{if ne .RunOutcome "ok"}}
-      {{/* Whatever was created stays. Saying so is the difference between a
-           user who knows to go and look and one who assumes nothing happened. */}}
-      <p class="k-help mt-4">
-        Anything already created was left in place. klyft does not undo, because
-        a rollback can fail too.
-      </p>
-    {{end}}
-    <div class="mt-6 flex gap-3">
-      <a href="/klyfts/{{.ID}}" class="k-btn k-btn-primary">Run another</a>
-      <a href="/" class="k-btn k-btn-quiet">Back to the start</a>
+    {{if ne .RunOutcome "ok"}}{{template "klyft-kept" .}}{{end}}
+    {{/* Primary on the right, where Next sits on every other step of this
+         flow, so finishing reads as carrying on rather than starting over. */}}
+    <div class="mt-6 flex items-center justify-between gap-3">
+      <div class="flex gap-3">{{template "klyft-exits" .}}</div>
+      {{if .ResultHref}}
+        <a href="{{.ResultHref}}" class="k-btn k-btn-primary">
+          <span>See results</span>
+          <span class="flex-none">{{icon "arrow-right" 16}}</span>
+        </a>
+      {{end}}
     </div>
   {{end}}
 
@@ -359,4 +361,92 @@
          hx-include="#klyft-form" hx-target="#content" hx-select="#content"
          hx-swap="outerHTML">
 {{end}}
+{{end}}
+
+
+{{/* ---------------------------------------------------------------------------
+     What the klyft produced.
+
+     Deliberately the review's layout, past tense: the same labelled rows the
+     reader saw before submitting, so the end of the flow looks like the flow.
+     No way back, because the work has happened and there is nothing to change.
+     --------------------------------------------------------------------- */}}
+{{define "klyft-result"}}
+<div class="mx-auto w-full max-w-2xl">
+
+  {{/* h2, not h1: the top bar already carries the page's h1. */}}
+  <div class="mb-6 flex items-start justify-between gap-4">
+    <h2 class="k-title">{{.Title}}</h2>
+    <span class="k-badge {{.RunBadge}} mt-1 flex-none">{{.RunOutcome}}</span>
+  </div>
+
+  {{if ne .RunOutcome "ok"}}
+    {{/* The badge says it went wrong, this says what went wrong. What ran is
+         collapsed, so without this the reason is behind a click. */}}
+    <p class="mb-4 flex items-start gap-2 text-sm text-destructive">
+      <span class="mt-0.5 flex-none">{{icon "circle-alert" 16}}</span>
+      <span>{{if .RunMessage}}{{.RunMessage}}{{else}}This run did not finish.{{end}}</span>
+    </p>
+  {{end}}
+
+  {{if .Result}}
+    <div class="k-card divide-y divide-border">
+      {{range .Result}}
+        {{/* Wraps rather than truncating, unlike the review's identical row:
+             this is the record of what happened, and an ellipsis here would
+             hide the one thing the screen exists to show. */}}
+        <div class="flex items-start justify-between gap-4 px-4 py-2.5 text-sm">
+          <span class="k-label flex-none text-muted-foreground">{{.Label}}</span>
+          <span class="k-ident wrap-anywhere text-right">{{.Value}}</span>
+        </div>
+      {{end}}
+    </div>
+  {{else}}
+    {{/* Nothing to report is the case a reader most needs answering, not the
+         one to leave blank: a run that failed before producing anything, or a
+         klyft whose config declared no meta. */}}
+    <div class="k-card px-4 py-3 text-sm text-muted-foreground">
+      This run recorded nothing.
+    </div>
+  {{end}}
+
+  {{if ne .RunOutcome "ok"}}{{template "klyft-kept" .}}{{end}}
+
+  {{if .RunSteps}}
+    <details class="mt-6">
+      <summary class="k-help cursor-pointer">What ran</summary>
+      <ol class="mt-3 space-y-2">
+        {{range .RunSteps}}
+          <li class="flex items-center justify-between gap-3 text-sm">
+            <span class="k-ident">{{.Request}}</span>
+            <span class="k-badge {{.Badge}} flex-none">{{.Outcome}}</span>
+          </li>
+        {{end}}
+      </ol>
+    </details>
+  {{end}}
+
+  <div class="mt-6 flex gap-3">{{template "klyft-exits" .}}</div>
+
+</div>
+{{end}}
+
+
+{{/* The two ways out of a finished flow. Shared, so the run screen and the
+     result screen cannot drift into offering different words for the same
+     thing. */}}
+{{define "klyft-exits"}}
+<a href="/klyfts/{{.ID}}" class="k-btn k-btn-quiet">Run another</a>
+<a href="/" class="k-btn k-btn-quiet">Back to the start</a>
+{{end}}
+
+
+{{/* Whatever was created stays. Saying so is the difference between a user who
+     knows to go and look and one who assumes nothing happened. Shared, because
+     the result screen is reachable without passing the run screen. */}}
+{{define "klyft-kept"}}
+<p class="k-help mt-4">
+  Anything already created was left in place. klyft does not undo, because a
+  rollback can fail too.
+</p>
 {{end}}

@@ -1259,11 +1259,7 @@ path = "/touch/{{ target }}"
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s, w.Body.String())
-
-	_, rest, _ := strings.Cut(w.Body.String(), "/run/")
-	id, _, _ := strings.Cut(rest, `"`)
-	rec, ok := s.runs.Get(strings.TrimSpace(id))
+	rec, ok := s.runs.Get(awaitSubmit(t, s, w.Body.String()))
 	if !ok {
 		t.Fatal("the run was not recorded")
 	}

@@ -173,6 +173,49 @@ func TestSubmitRefusesAnIncompleteFlow(t *testing.T) {
 	}
 }
 
+// _step says where the browser is, and the browser posts it. Honouring one in
+// the query lets a link name any step, and a step is where a klyft's blocks
+// have already run: the blocks before step 2 run to draw it, so an address
+// anyone can put in a page reaches work the flow says is two answers away.
+func TestAStepInTheQueryDoesNotSkipTheFlow(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+title = "Pick"
+form = "pick"
+
+[[request]]
+use = "write"
+
+[request.input]
+target = "{{ target }}"
+
+[[step]]
+title = "Confirm"
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+`
+
+	s := newServer(t, up, files)
+
+	w := get(t, s, "/klyfts/flow?_step=1&target=EVIL", unlocked())
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d", w.Code)
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("a step named in the query ran the blocks before it: %v", calls)
+	}
+}
+
 // A config that says "not this one" and is ignored is the worst shape a klyft
 // bug takes: behaviour written in a file that verifies clean, and never happens.
 func TestDisabledCallSiteDoesNotRun(t *testing.T) {

@@ -35,6 +35,11 @@ name = "Deployments"
 view = "deployments"
 
 [[sidebar]]
+icon = "chart-line"
+name = "Usage"
+view = "usage"
+
+[[sidebar]]
 icon = "circle-dashed"
 name = "Corvus"
 view = "corvus"

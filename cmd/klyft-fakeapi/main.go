@@ -71,6 +71,10 @@ type fake struct {
 	tasks       map[string]*task
 	slow        time.Duration
 	mux         *http.ServeMux
+
+	// metricReads turns the fixed request series a little on every read, so a
+	// view refreshing on a tick shows a chart that moves.
+	metricReads int
 }
 
 // Environments differ per project on purpose. That is what makes the deploy
@@ -86,6 +90,51 @@ var projects = []map[string]any{
 	{"id": "atlas", "name": "Atlas"},
 	{"id": "beacon", "name": "Beacon"},
 	{"id": "corvus", "name": "Corvus"},
+}
+
+// What a plan grants. The limits are here rather than implied, because a
+// proportion needs both numbers and klyft will not invent the second one.
+const (
+	deploymentLimit = 10
+	memoryLimitMB   = 512
+)
+
+// Twenty-four hourly readings per project, written out rather than generated,
+// so the docs can quote what a reader will actually see. The shapes differ on
+// purpose: Atlas has a clear daily curve, Beacon is flat with one spike, and
+// Corvus is nearly idle, which is what a sparkline has to stay readable across.
+var requestSeries = map[string][]int{
+	"atlas": {
+		412, 388, 301, 254, 233, 251, 318, 502, 861, 1104, 1298, 1361,
+		1422, 1388, 1301, 1247, 1195, 1102, 964, 831, 702, 615, 528, 466,
+	},
+	"beacon": {
+		96, 94, 98, 91, 95, 99, 93, 97, 92, 96, 101, 98,
+		94, 97, 512, 103, 95, 99, 92, 96, 94, 98, 95, 97,
+	},
+	"corvus": {
+		3, 2, 4, 1, 0, 2, 3, 1, 2, 4, 3, 2,
+		1, 3, 2, 0, 1, 2, 3, 2, 1, 4, 2, 3,
+	},
+}
+
+// Memory against the plan's per-service limit, so a bar's rows share one scale.
+// Atlas's worker is over it, which is the case klyft has to draw honestly
+// rather than clamping the number along with the bar.
+var serviceUsage = map[string][]map[string]any{
+	"atlas": {
+		{"service": "web", "memory_mb": 348, "requests": 18402},
+		{"service": "api", "memory_mb": 461, "requests": 14118},
+		{"service": "worker", "memory_mb": 549, "requests": 2044},
+		{"service": "docs", "memory_mb": 96, "requests": 806},
+	},
+	"beacon": {
+		{"service": "web", "memory_mb": 212, "requests": 2210},
+		{"service": "api", "memory_mb": 188, "requests": 1904},
+		{"service": "worker", "memory_mb": 240, "requests": 122},
+		{"service": "cron", "memory_mb": 64, "requests": 18},
+	},
+	"corvus": {},
 }
 
 func newFake(slow time.Duration) *fake {
@@ -130,6 +179,9 @@ func (f *fake) routes() *http.ServeMux {
 	})
 	mux.HandleFunc("GET /v1/projects/{project}/environments", func(w http.ResponseWriter, r *http.Request) {
 		f.listEnvironments(w, r.PathValue("project"))
+	})
+	mux.HandleFunc("GET /v1/projects/{project}/metrics", func(w http.ResponseWriter, r *http.Request) {
+		f.projectMetrics(w, r.PathValue("project"))
 	})
 	mux.HandleFunc("GET /v1/deployments", func(w http.ResponseWriter, r *http.Request) {
 		f.listDeployments(w, r.URL.Query().Get("project"))
@@ -180,6 +232,62 @@ func (f *fake) listEnvironments(w http.ResponseWriter, project string) {
 		out = append(out, map[string]any{"id": name, "name": title(name)})
 	}
 	f.data(w, out)
+}
+
+// projectMetrics answers what the example's charts read.
+//
+// Every number a widget draws is a field here, including the ones it measures
+// against: klyft will not assume what a value is out of, so a plan that grants
+// 512 MB per service and ten deployment slots has to say so. An API that only
+// answered the used side would give klyft nothing to draw a proportion from,
+// which is the shape of upstream this deliberately does not pretend away.
+func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
+	if _, ok := environments[project]; !ok {
+		w.WriteHeader(http.StatusNotFound)
+		f.write(w, map[string]any{"message": "no such project: " + project})
+		return
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	// Rotated by how many times it has been asked, so a view on a refresh tick
+	// visibly moves without the shape being different every time. Deterministic:
+	// a test that asks once gets the series written below, in that order.
+	f.metricReads++
+	series := rotate(requestSeries[project], f.metricReads-1)
+
+	used := 0
+	for _, d := range f.deployments {
+		if d.Project == project {
+			used++
+		}
+	}
+
+	f.data(w, map[string]any{
+		"project": project,
+		"window":  "requests per hour, last 24 hours",
+		// A plain list of numbers, which is what most metrics endpoints answer
+		// and what a sparkline's source has to iterate.
+		"requests": series,
+		"services": serviceUsage[project],
+		"plan": map[string]any{
+			"deployments":       used,
+			"deployment_limit":  deploymentLimit,
+			"memory_limit_mb":   memoryLimitMB,
+			"memory_limit_note": "per service",
+		},
+	})
+}
+
+// rotate turns a fixed series by n, so successive reads differ without the data
+// being invented fresh each time.
+func rotate(series []int, n int) []int {
+	if len(series) == 0 {
+		return nil
+	}
+	at := n % len(series)
+	return append(append([]int{}, series[at:]...), series[:at]...)
 }
 
 // listDeployments answers the whole list, or one project's. A project with

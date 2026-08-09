@@ -1,0 +1,22 @@
+# One project's usage: a request series to plot, per-service memory, and the
+# plan those are measured against.
+#
+# The limits are outputs in their own right rather than numbers written into the
+# view. klyft never assumes what a value is out of, so a chart's scale comes
+# from the API the same way its value does, and a plan change upstream moves
+# every bar here without the config being touched.
+
+[input]
+project = { required = true }
+
+[send]
+path = "/projects/{{ project }}/metrics"
+
+[output]
+requests = "{{ response.data.requests }}"
+services = "{{ response.data.services }}"
+window = "{{ response.data.window }}"
+
+deployments_used = "{{ response.data.plan.deployments }}"
+deployment_limit = "{{ response.data.plan.deployment_limit }}"
+memory_limit = "{{ response.data.plan.memory_limit_mb }}"

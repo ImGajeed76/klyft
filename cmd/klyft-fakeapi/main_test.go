@@ -139,3 +139,75 @@ func TestATaskFinishes(t *testing.T) {
 		t.Errorf("state: got %q, want finished", got)
 	}
 }
+
+// The metrics endpoint is what the example's charts read, so its shape is a
+// contract with examples/skiff and with the docs. Both halves of every
+// proportion are here: klyft will not draw a bar from the used side alone.
+func TestMetricsAnswerBothHalvesOfEveryProportion(t *testing.T) {
+	srv := httptest.NewServer(newFake(0))
+	defer srv.Close()
+
+	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
+	res, err := http.Get(srv.URL + "/v1/projects/atlas/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeData[struct {
+		Requests []int
+		Services []struct {
+			Service  string
+			MemoryMB int `json:"memory_mb"`
+		}
+		Plan struct {
+			Deployments     int
+			DeploymentLimit int `json:"deployment_limit"`
+			MemoryLimitMB   int `json:"memory_limit_mb"`
+		}
+	}](t, res)
+
+	// The first read is the series as written, so the docs can quote it.
+	if len(got.Requests) != 24 || got.Requests[0] != 412 {
+		t.Errorf("requests: got %d points starting %v, want 24 starting 412",
+			len(got.Requests), got.Requests[:min(3, len(got.Requests))])
+	}
+	if got.Plan.DeploymentLimit == 0 || got.Plan.MemoryLimitMB == 0 {
+		t.Error("a plan with no limits gives a progress widget nothing to measure against")
+	}
+	if got.Plan.Deployments != 8 {
+		t.Errorf("deployments in use: got %d, want the 8 atlas rows in the fixture", got.Plan.Deployments)
+	}
+
+	// One service deliberately exceeds the limit, because a bar that fills past
+	// its scale is the case klyft has to draw honestly.
+	over := false
+	for _, s := range got.Services {
+		if s.MemoryMB > got.Plan.MemoryLimitMB {
+			over = true
+		}
+	}
+	if !over {
+		t.Error("no service is over its memory limit, so the overfull bar is never exercised")
+	}
+}
+
+// A project with nothing in it answers empty lists rather than a 404, which is
+// what lets the example show an authored empty state instead of an error.
+func TestAnIdleProjectStillReportsMetrics(t *testing.T) {
+	srv := httptest.NewServer(newFake(0))
+	defer srv.Close()
+
+	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
+	res, err := http.Get(srv.URL + "/v1/projects/corvus/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeData[struct {
+		Services []map[string]any
+		Plan     struct{ Deployments int }
+	}](t, res)
+
+	if len(got.Services) != 0 || got.Plan.Deployments != 0 {
+		t.Errorf("corvus reports %d services and %d deployments, want none",
+			len(got.Services), got.Plan.Deployments)
+	}
+}

@@ -1,0 +1,60 @@
+# Atlas's usage, and the example's charts.
+#
+# Read top to bottom the page answers three questions in the order someone
+# actually asks them: what is happening (the trend), how much room is left (the
+# plan), and where it is going (per service).
+
+title = "Usage"
+refresh = "10s"
+
+[[request]]
+use = "project-metrics"
+
+  [request.input]
+  project = "atlas"
+
+# A line wants width, so it takes the row. Twenty-four points across a span of 4
+# would be a scribble.
+#
+# No max: a sparkline scales to its own extent, because its subject is the shape
+# over the range it covers. The two numbers under it are the axis it does not
+# draw.
+[[widget]]
+type = "sparkline"
+label = "Requests per hour"
+source = "{{ requests }}"
+value = "{{ row }}"
+
+# What a point is called when you hover it. klyft cannot know that index 0 is
+# the oldest reading in a 24 hour window, so the config says it. Left out, the
+# tooltip shows the number alone.
+row_name = "{{ 24 - index }}h ago"
+
+empty = "Skiff has no request history for Atlas yet."
+
+# max comes from the plan rather than being written as 10 here. The number a
+# proportion is measured against is data, and a plan upgrade should move this
+# bar without anyone editing a config file.
+[[widget]]
+type = "progress"
+span = 4
+label = "Deployment slots"
+value = "{{ deployments_used }}"
+max = "{{ deployment_limit }}"
+tone = "{{ deployments_used >= deployment_limit ? 'bad' : deployments_used * 10 >= deployment_limit * 8 ? 'warn' : 'good' }}"
+empty = "No plan reported."
+
+# One scale for every row, so the rows are comparable to each other, which is
+# the only reason to draw them together. Atlas's worker is over its limit: the
+# bar fills and the number still reads 549, because klyft cannot tell deliberate
+# overcommit from a bug and will not quietly correct either one.
+[[widget]]
+type = "bar"
+span = 8
+label = "Memory per service"
+source = "{{ services }}"
+row_name = "{{ service }}"
+value = "{{ memory_mb }}"
+max = "{{ memory_limit }}"
+tone = "{{ memory_mb > memory_limit ? 'bad' : memory_mb * 10 >= memory_limit * 8 ? 'warn' : 'good' }}"
+empty = "Nothing deployed, so nothing is using memory."

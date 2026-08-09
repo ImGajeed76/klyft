@@ -1380,6 +1380,29 @@ func TestAnInputMayNotTakeANameKlyftSupplies(t *testing.T) {
 	wantNoErrors(t, loadAndValidate(t, request(BuiltinIndex)))
 }
 
+// An output takes a name too, and the same three are supplied in the same file.
+// Written out, `[output] response` reads like it declares what everything after
+// it means by `response`, and it does not: meta and the other outputs are
+// evaluated with the builtin in scope, so the author's own name loses to it
+// silently and the run records the parsed body instead of what they wrote.
+func TestAnOutputMayNotTakeANameKlyftSupplies(t *testing.T) {
+	request := func(name string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"requests/r.toml": "[send]\npath = \"/x\"\n\n[output]\n" +
+				name + ` = "{{ 42 }}"` + "\n",
+		}
+	}
+	for _, name := range RequestBuiltins {
+		wantError(t, loadAndValidate(t, request(name)), "is a name klyft supplies")
+	}
+	wantNoErrors(t, loadAndValidate(t, request("deployments")))
+
+	// Same reasoning as an input: neither is in a request's scope.
+	wantNoErrors(t, loadAndValidate(t, request(BuiltinRow)))
+	wantNoErrors(t, loadAndValidate(t, request(BuiltinIndex)))
+}
+
 // The load rule and the run-time rule have to answer the same question the same
 // way, or a config verifies clean and then behaves differently. Both branch on
 // whether the path is absolute and compare scheme and host case-insensitively,

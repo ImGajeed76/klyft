@@ -63,6 +63,7 @@ func (v *validator) checkRequest(r *Request) {
 	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse)
 	v.checkExprInScope(file, "error", r.Send.Error, scope, BuiltinResponse)
 	for _, name := range sortedMapKeys(r.Output) {
+		v.refuseSuppliedName(file, "output", name)
 		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
 	}
 
@@ -433,6 +434,27 @@ func (v *validator) noteCredentialsOffBase(r *Request, onBase bool) {
 	}
 }
 
+// refuseSuppliedName refuses a declaration that takes a name klyft already
+// supplies in the same file.
+//
+// Both an input and an output are names the author will read back later, and
+// the builtin wins wherever they meet: an input named `credential` broke the
+// credential's own wrapper, and an output named `response` loses to the parsed
+// body in every expression that follows it. The mistake is silent either way,
+// which is the argument for catching it here.
+func (v *validator) refuseSuppliedName(file, what, name string) {
+	if !slices.Contains(RequestBuiltins, name) {
+		return
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  fmt.Sprintf("%s %q is a name klyft supplies", what, name),
+		Detail:   "Reserved here: " + strings.Join(RequestBuiltins, ", ") + ".",
+		Hint:     "Call the " + what + " something else.",
+	})
+}
+
 // credential finds a configured credential by name, or nil.
 func (v *validator) credential(name string) *Credential {
 	for i := range v.cfg.Global.Credential {
@@ -481,15 +503,7 @@ func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope 
 	for _, name := range sortedMapKeys(in) {
 		decl := in[name]
 
-		if slices.Contains(RequestBuiltins, name) {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     file,
-				Summary:  fmt.Sprintf("input %q is a name klyft supplies", name),
-				Detail:   "Reserved here: " + strings.Join(RequestBuiltins, ", ") + ".",
-				Hint:     "Call the input something else.",
-			})
-		}
+		v.refuseSuppliedName(file, "input", name)
 		if decl.Env != "" && !decl.Value.IsZero() {
 			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
 		}

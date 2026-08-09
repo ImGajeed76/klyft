@@ -29,14 +29,6 @@ type Builder struct {
 	// credentials holds resolved credential values by name. Values reach here
 	// from the visitor's cookie or the environment, never from config.
 	credentials map[string]string
-
-	// secrets accumulates what each credential-reading expression rendered to
-	// during one build. Reset per build; handed to the executor on Built.
-	secrets []string
-
-	// notingOff suppresses that capture while a render with no real credential
-	// in it runs, so the scrub never learns a spelling that holds no secret.
-	notingOff bool
 }
 
 // NewBuilder makes a builder for one config and one visitor's credentials.
@@ -73,11 +65,6 @@ type Built struct {
 	// mean recognising whatever the config encoded the token into; this has
 	// nothing to recognise. Empty when even the blank render failed.
 	SafeURL string
-
-	// Secrets is what a credential's own wrapper became on the wire, for the
-	// scrub to match on if an upstream echoes it back. That value is the auth
-	// material by definition, unlike anything a wire block merely derived.
-	Secrets []string
 }
 
 // HTTPRequest turns the built request into one the standard library can send.
@@ -126,8 +113,6 @@ func (b *Builder) build(
 
 // buildWith renders the wire from inputs that are already resolved.
 func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error) {
-	b.secrets = nil
-
 	target, relative, err := b.buildURL(r, local)
 	if err != nil {
 		return nil, err
@@ -158,7 +143,6 @@ func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error)
 	if err = b.attachCredentials(built, r, relative, local); err != nil {
 		return nil, err
 	}
-	built.Secrets = b.secrets
 	return built, nil
 }
 
@@ -169,7 +153,6 @@ func (b *Builder) buildURL(r *config.Request, scope eval.Scope) (*url.URL, bool,
 	if err != nil {
 		return nil, false, fmt.Errorf("path: %w", err)
 	}
-	b.noteSecret(string(r.Send.Path), scope, rawPath, b.cache.EvalURL)
 	target, relative, err := b.resolveURL(rawPath)
 	if err != nil {
 		return nil, false, err
@@ -187,14 +170,8 @@ func (b *Builder) safeURL(r *config.Request, scope eval.Scope, target *url.URL) 
 		return target.String()
 	}
 
-	// This render has no secret in it by construction, so nothing it produces is
-	// one. Without this the scrub learns the blanked spelling and redacts it out
-	// of every later message.
-	b.notingOff = true
-	defer func() { b.notingOff = false }()
-
 	blank := maps.Clone(scope)
-	blank[config.BuiltinCredential] = decoyValues(b.credentials, "")
+	blank[config.BuiltinCredential] = blankValues(b.credentials)
 	safe, _, err := b.buildURL(r, blank)
 	if err != nil {
 		// Only reachable from a path that is nothing but a credential. The
@@ -250,78 +227,12 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 	return &joined, true, nil
 }
 
-// noteSecret records rendered text that carries a credential's own bytes.
-//
-// Rendered again with each credential replaced by a run of the same length.
-// What changes is what the secret's bytes contributed; what stays the same is
-// the config's own words, a branch on whether a credential is set, and a
-// measure of how long one is. Both halves matter: without the comparison klyft
-// redacts the literal "production" out of its own config, and without recording
-// what changed a token any expression encoded goes out unwatched.
-//
-// Two decoys, because one that happened to equal the real credential would
-// compare equal and read as carrying nothing.
-func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string, render renderFunc) {
-	if rendered == "" || len(b.credentials) == 0 || b.notingOff {
-		return
-	}
-
-	t, err := b.cache.Get(src)
-	if err != nil || !slices.Contains(t.Deps(), config.BuiltinCredential) {
-		return
-	}
-
-	var out [2]string
-	var failed [2]bool
-	for i, fill := range []string{"a", "b"} {
-		decoy := maps.Clone(scope)
-		decoy[config.BuiltinCredential] = decoyValues(b.credentials, fill)
-
-		text, err := render(src, decoy)
-		out[i], failed[i] = text, err != nil
-	}
-
-	// Two decoys that render and agree carry nothing of the secret: the answer
-	// did not move when its bytes did. Anything else is recorded.
-	//
-	// Both failing is the important half. A run of one letter has no structure,
-	// so split(tok, '.')[1] and fromJSON(tok).key succeed on the real value and
-	// fail on every decoy. Reading that silence as "carries nothing" walked a
-	// JWT payload onto the page.
-	if !failed[0] && !failed[1] && out[0] == out[1] {
-		return
-	}
-	b.secrets = append(b.secrets, rendered)
-}
-
-// renderFunc is how one expression was turned into the text that went out.
-//
-// The decoy has to be rendered by the same function as the real value. The path
-// goes through EvalURL, which percent-escapes each result, and comparing that
-// against an EvalString decoy made an unrelated space in another expression look
-// like the secret's doing.
-type renderFunc func(src string, scope eval.Scope) (string, error)
-
-// stringifyRender matches what a wire block does: evaluate, then stringify.
-// EvalString is not the same function, and a decoy rendered by the wrong one
-// compares two things that were never going to agree.
-func (b *Builder) stringifyRender(src string, scope eval.Scope) (string, error) {
-	out, err := b.cache.Eval(src, scope)
-	if err != nil {
-		return "", err
-	}
-	return eval.Stringify(out), nil
-}
-
-// decoyValues is the credential map with every value replaced by a run of the
-// same length, keys intact so an expression reaching for one still finds it.
-//
-// Same length, so an expression that only measures a credential renders
-// identically and is not mistaken for one that spells it out.
-func decoyValues(credentials map[string]string, fill string) map[string]any {
+// blankValues is the credential map with every value emptied, keys intact so an
+// expression reaching for one still finds it.
+func blankValues(credentials map[string]string) map[string]any {
 	out := make(map[string]string, len(credentials))
-	for name, v := range credentials {
-		out[name] = strings.Repeat(fill, len(v))
+	for name := range credentials {
+		out[name] = ""
 	}
 	return credentialScope(out)
 }

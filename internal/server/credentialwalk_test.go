@@ -249,10 +249,10 @@ func TestReadingAFinishedRunNeedsNoCredential(t *testing.T) {
 	}
 }
 
-// A credential's value may transform the secret rather than prefix it, which
-// is how HTTP Basic is written. What goes on the wire is then the transformed
-// bytes, and the scrub knew only the raw ones, so the token travelled verbatim
-// in a transport error into the run JSON and the browser's storage.
+// A credential's value may transform the secret rather than prefix it, which is
+// how HTTP Basic is written, and a query credential puts the result in the URL.
+// The URL a transport error names is rendered with every credential blank, so
+// there is nothing in it to recognise and nothing to match against.
 func TestATransformedCredentialIsScrubbedLikeTheRawOne(t *testing.T) {
 	up := newUpstream(t)
 

@@ -276,12 +276,3 @@ func (e *Executor) Redact(values ...string) {
 		e.secrets = addSecret(e.secrets, v)
 	}
 }
-
-// noteSecrets takes over what a build learned a credential became on the wire.
-// Every path that builds a request calls it, including the poll loop, which
-// builds its own and would otherwise send with a scrub that never saw them.
-func (e *Executor) noteSecrets(built *Built) {
-	for _, secret := range built.Secrets {
-		e.secrets = addSecret(e.secrets, secret)
-	}
-}

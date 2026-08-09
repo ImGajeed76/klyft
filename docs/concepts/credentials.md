@@ -51,12 +51,19 @@ value = "Bearer {{ credential.token }}" # (4)!
 3. One of `header`, `cookie`, or `query`, with the matching field name beside it.
 4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
-!!! info "A credential never comes back out"
-    Every message klyft records, in the run panel, the run JSON, a request's outputs and the log, has its credential values replaced with `[redacted]` first, including their percent-encoded forms and whatever the `value` wrapper made of them. An upstream that echoes a rejected token back is covered by the same pass.
+!!! info "klyft does not hand a credential back"
+    Every message klyft records, in the run panel, the run JSON, a request's outputs and the log, has the credential values klyft is holding replaced with `[redacted]` first, including their percent-encoded forms. An upstream that echoes a rejected token back is covered by the same pass.
 
     A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
 
-    Matching on the value is the second line, not the first. The one message that names an endpoint, the transport error, is built from a URL rendered with every credential blank, so there is nothing in it to match on. That matters because a `[send.query]` free to encode or hash a token can always outrun a search for its bytes.
+    The one message that names an endpoint, the transport error, does not rely on that at all. It is built from a URL rendered with every credential blank, so there is nothing in it to recognise.
+
+!!! warning "This is not a wall between you and your own config"
+    klyft scrubs the values it holds. It does not chase what your config did with one.
+
+    If a `[send.header]` encodes a token and the upstream hands the result back into an `[output]`, that value reaches the page, and klyft will not recognise it. The same goes for anything you split, hash or re-encode. klyft could compare against a decoy render to guess at this, and an earlier version did; it was wrong often enough to blank ordinary words out of correct pages, which is worse than the thing it was guarding.
+
+    The config author is the operator here. klyft's job is to not leak a token on its own, not to stop you from writing one onto a page on purpose.
 
 !!! danger "A credential goes on the wire and nowhere else"
     It may be read in the four places that build the request, `path`, `[send.header]`, `[send.query]` and `[send.body]`, and in a credential's own `value`. Nowhere else, and an `[input]` is refused along with the rest.

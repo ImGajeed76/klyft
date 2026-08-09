@@ -72,8 +72,7 @@ type fake struct {
 	slow        time.Duration
 	mux         *http.ServeMux
 
-	// metricReads turns the fixed request series a little on every read, so a
-	// view refreshing on a tick shows a chart that moves.
+	// metricReads drives the rotation in rotate, so a refreshing view moves.
 	metricReads int
 }
 
@@ -92,8 +91,8 @@ var projects = []map[string]any{
 	{"id": "corvus", "name": "Corvus"},
 }
 
-// What a plan grants. The limits are here rather than implied, because a
-// proportion needs both numbers and klyft will not invent the second one.
+// What a plan grants. Answered rather than implied, so the example's charts
+// have both halves of every proportion.
 const (
 	deploymentLimit = 10
 	memoryLimitMB   = 512
@@ -119,8 +118,8 @@ var requestSeries = map[string][]int{
 }
 
 // Memory against the plan's per-service limit, so a bar's rows share one scale.
-// Atlas's worker is over it, which is the case klyft has to draw honestly
-// rather than clamping the number along with the bar.
+// Atlas's worker is deliberately over it, so the example exercises a full bar
+// beside a number larger than its scale.
 var serviceUsage = map[string][]map[string]any{
 	"atlas": {
 		{"service": "web", "memory_mb": 348, "requests": 18402},
@@ -234,13 +233,8 @@ func (f *fake) listEnvironments(w http.ResponseWriter, project string) {
 	f.data(w, out)
 }
 
-// projectMetrics answers what the example's charts read.
-//
-// Every number a widget draws is a field here, including the ones it measures
-// against: klyft will not assume what a value is out of, so a plan that grants
-// 512 MB per service and ten deployment slots has to say so. An API that only
-// answered the used side would give klyft nothing to draw a proportion from,
-// which is the shape of upstream this deliberately does not pretend away.
+// projectMetrics answers what the example's charts read. Every number a widget
+// draws is a field here, including the limits it measures against.
 func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
 	if _, ok := environments[project]; !ok {
 		w.WriteHeader(http.StatusNotFound)
@@ -251,14 +245,8 @@ func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	// Rotated by how many times it has been asked, so a view on a refresh tick
-	// visibly moves without the shape being different every time. Deterministic:
-	// a test that asks once gets the series written below, in that order.
-	//
-	// Each reading carries how old it is, counted at answer time. The rotation
-	// is a window sliding, so the oldest reading is always the leftmost one
-	// whatever the values are. A client counting from the position instead is
-	// right once and wrong on every later read.
+	// Each reading says how old it is, so a client does not need to know how
+	// long the window is to label a point.
 	f.metricReads++
 	series := rotate(requestSeries[project], f.metricReads-1)
 	readings := make([]map[string]any, 0, len(series))
@@ -292,8 +280,11 @@ func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
 	})
 }
 
-// rotate turns a fixed series by n, so successive reads differ without the data
-// being invented fresh each time.
+// rotate turns a fixed series by n, which models a window sliding: the oldest
+// reading drops off and returns as the newest.
+//
+// Deterministic, so the first read is the series as written and a test can quote
+// it. Successive reads differ without the data being invented fresh each time.
 func rotate(series []int, n int) []int {
 	if len(series) == 0 {
 		return nil

@@ -36,10 +36,9 @@ const (
 
 // FillClassFor maps a tone onto the colour a track is filled with.
 //
-// Every tone config accepts is named, so one klyft does not draw fails a test
-// rather than rendering as the default. An unrecognised tone, including the
-// empty one, leaves the fill the primary colour: klyft has no opinion about
-// whether a number is good news.
+// An unrecognised tone leaves the fill the primary colour, because klyft has no
+// opinion about whether a number is good news. A tone config accepts and this
+// does not draw is a different thing, and TestEveryToneFillsATrack catches it.
 func FillClassFor(tone string) string {
 	switch tone {
 	case config.ToneGood:
@@ -80,9 +79,8 @@ type TrackView struct {
 func Track(value, scale float64, tone, label string) TrackView {
 	percent := percentOf(value, scale)
 
-	// Rounded after the subtraction, not before it: 100 - 90.04 is
-	// 9.959999999999994, so rounding only the percentage puts the float error
-	// straight back into the markup.
+	// Rounded again after the subtraction: 100 - 90.04 is 9.959999999999994,
+	// so rounding the percentage alone puts the float error back in the markup.
 	missing := round(100 - percent)
 	shift := "translateX(-" + trim(missing) + "%)"
 	if missing == 0 {
@@ -112,16 +110,15 @@ func percentOf(value, scale float64) float64 {
 
 // HoverLimit is the longest series that gets hover bands.
 //
-// Past it each band is well under a pixel wide, so pointing at one is not
-// something a person can do, and the markup would be two elements per point for
-// an interaction nobody can perform. The chart still draws; only the hover goes.
+// Past it the bands are too narrow to aim at, and the markup costs three
+// elements per point for an interaction nobody can perform. The chart still
+// draws every point; only the hover goes.
 const HoverLimit = 96
 
 // SparkDatum is one reading, and whatever the config calls it.
 type SparkDatum struct {
 	Value float64
-	// Label is what row_name rendered for this point. klyft cannot know that
-	// index 3 means three hours ago, so the config says or nothing does.
+	// Label is what row_name rendered for this point. See Widget.RowName.
 	Label string
 }
 

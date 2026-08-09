@@ -19,8 +19,6 @@ func TestATrackNeverLeavesItsOwnBox(t *testing.T) {
 		{"part way", 72, 100, "translateX(-28%)"},
 		// Never "-0%", which is legal CSS and still looks like a mistake.
 		{"exactly full", 100, 100, FullTrack},
-		// klyft cannot know whether this is a bug or deliberate overcommit, so
-		// the bar fills and the number beside it still says 110.
 		{"past the scale", 110, 100, FullTrack},
 		{"negative value", -20, 100, "translateX(-100%)"},
 		// Nothing is a fraction of nothing, and a negative scale is a config

@@ -10,13 +10,8 @@ type WidgetType string
 
 // The widget catalog. Deliberately small: each one binds to a value or a list
 // and renders it, so none of them assumes anything about the shape an arbitrary
-// API returns.
-//
-// The three that draw a quantity are declared down to the number. The config
-// says which expression is the value and which is the scale, so klyft renders a
-// proportion without knowing what is being measured or what a good one is. A
-// widget that picked its own scale would be klyft deciding what the number
-// means, which is why max is required rather than assumed to be 100.
+// API returns. The three that draw a quantity take their scale from the config
+// for the same reason; see Widget.Max.
 const (
 	WidgetStat      WidgetType = "stat"
 	WidgetTable     WidgetType = "table"
@@ -214,25 +209,21 @@ type Widget struct {
 	// range was worth looking at.
 	Min Expr `toml:"min"`
 
-	// Max is what a progress or bar measures its value against.
+	// Max is the top of the scale. Required on a progress and a bar, optional on
+	// a sparkline, which falls back to the range of its own data.
 	//
-	// Required on both, and evaluated once against the view rather than per row,
-	// so every bar in one widget shares a scale and comparing them means
-	// something. Scaling to the largest value present instead would be klyft
-	// deciding what the number is out of, and "78 out of the biggest one here"
-	// is a different claim from "78 out of 100".
-	//
-	// A value past it fills the track and still prints itself: klyft cannot know
-	// whether 110 of 100 is a bug or deliberate overcommit, so it shows both the
-	// full bar and the number.
+	// Never derived for the two that require it. "78 out of the biggest one
+	// here" is a different claim from "78 out of 100", and only the config knows
+	// which one it means. Evaluated once against the view, not per row, so every
+	// bar in one widget shares a scale and comparing them means something.
 	Max Expr `toml:"max"`
 
-	// RowName names the row a button acts on, for its accessible label, and is
-	// evaluated per row.
+	// RowName names one item of a source, evaluated per item: the row a table
+	// button acts on, the label beside a bar, the name in a sparkline tooltip.
 	//
 	// Declared, never guessed. klyft cannot tell which of your fields a person
-	// would call a row by, and picking one by name would be an opinion about
-	// your API. Unset means the button reads only its own label.
+	// would call a row by, and picking one would be an opinion about your API.
+	// Unset, a button reads only its own label and a tooltip shows the number.
 	RowName Expr `toml:"row_name"`
 
 	Column []Column `toml:"column"`

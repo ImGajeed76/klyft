@@ -719,8 +719,7 @@
     font-weight: 500;
   }
 
-  /* The line stretches to whatever width its span gives it, so the stroke is
-     told to keep its own width rather than being scaled with the shape. */
+  /* Fills the plot, which is what the overlay below is positioned against. */
   .k-spark {
     display: block;
     width: 100%;
@@ -809,6 +808,8 @@
   .k-chart-tooltip-below {
     --tip-y: 25%;
   }
+  /* non-scaling-stroke, because the SVG stretches to its span and would carry
+     the stroke width with it: a wide card would draw a thick line. */
   .k-spark-line {
     fill: none;
     stroke: var(--color-chart-1);

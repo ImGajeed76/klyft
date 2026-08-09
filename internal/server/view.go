@@ -281,11 +281,8 @@ func (s *Server) buildBars(
 }
 
 // series is a sparkline's points, skipping any item whose value is not a
-// number rather than dropping the whole line for one bad reading.
-//
-// row_name names the point for its tooltip. klyft cannot know that index 3
-// means three hours ago, so an unset one leaves the tooltip showing the value
-// and nothing else, which is all klyft can honestly say about it.
+// number rather than dropping the whole line for one bad reading. The count of
+// what it skipped is how the caller tells a bad series from an empty one.
 func (s *Server) series(
 	view *config.View, w *config.Widget, scope eval.Scope,
 ) (points []web.SparkDatum, skipped int) {

@@ -71,10 +71,9 @@ max = "{{ deployment_limit }}"
 tone = "{{ deployments_used >= deployment_limit ? 'bad' : deployments_used * 10 >= deployment_limit * 8 ? 'warn' : 'good' }}"
 empty = "No plan reported."
 
-# One scale for every row, so the rows are comparable to each other, which is
-# the only reason to draw them together. Atlas's worker is over its limit: the
-# bar fills and the number still reads 549, because klyft cannot tell deliberate
-# overcommit from a bug and will not quietly correct either one.
+# One scale for every row, which is the only reason to draw them together.
+# Atlas's worker is over its limit, so its bar fills and its number still reads
+# 549.
 [[widget]]
 type = "bar"
 span = 8

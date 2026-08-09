@@ -89,7 +89,16 @@ func (e *Executor) send(ctx context.Context, built *Built, timeout time.Duration
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, 0, fmt.Errorf("no response within %s", timeout)
 		}
-		return nil, 0, fmt.Errorf("%s %s: %w", built.Method, built.URL, err)
+		// url.Error prints the URL it was given, credentials and all, so the
+		// cause is unwrapped out of it and the endpoint named from SafeURL.
+		var wrapped *url.Error
+		if errors.As(err, &wrapped) {
+			err = wrapped.Err
+		}
+		if built.SafeURL == "" {
+			return nil, 0, fmt.Errorf("%s request: %w", built.Method, err)
+		}
+		return nil, 0, fmt.Errorf("%s %s: %w", built.Method, built.SafeURL, err)
 	}
 	//nolint:errcheck // the body has already been read; a close failure changes nothing
 	defer resp.Body.Close()

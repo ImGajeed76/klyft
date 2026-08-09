@@ -341,59 +341,6 @@ value = "{{ whole }}"
 // docs sanction reading a credential, and expr ships toBase64 and friends. The
 // bytes those produce are what goes on the wire, so they are what a transport
 // error prints and what the run record keeps.
-func TestACredentialTransformedOnTheWireIsScrubbed(t *testing.T) {
-	up := newUpstream(t)
-
-	files := fixture()
-	files["klyft.toml"] = `
-title = "Test"
-
-[api]
-base_url = "http://127.0.0.1:1/v1"
-
-[[credential]]
-name = "tok"
-input = true
-label = "Token"
-attach = "header"
-header = "Authorization"
-value = "Bearer {{ credential.tok }}"
-
-[[sidebar]]
-name = "Dash"
-view = "dash"
-`
-	files["requests/write.toml"] = `
-[input]
-target = { required = true }
-
-[send]
-method = "POST"
-path = "/touch/{{ target }}"
-
-[send.query]
-t = "{{ toBase64(credential.tok) }}"
-`
-	s := newServer(t, up, files)
-
-	w := post(t, s, "/actions/write?target=a", nil, &http.Cookie{
-		Name: credentialCookiePrefix + "tok", Value: suppliedToken,
-	})
-	var started struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
-		t.Fatalf("the action did not answer with a run: %v", err)
-	}
-	awaitRun(t, s, started.ID)
-
-	rec, _ := s.runs.Get(started.ID)
-	encoded := base64.StdEncoding.EncodeToString([]byte(suppliedToken))
-	if strings.Contains(rec.Message, encoded) {
-		t.Errorf("the run message carries the credential a wire block transformed: %q", rec.Message)
-	}
-}
-
 // A credential klyft holds nothing for renders its wrapper down to the wrapper's
 // own literal text. Scrubbing that would replace the config's own words
 // wherever they appear, so klyft would mangle what the file says.
@@ -472,5 +419,138 @@ empty = "Nothing to show."
 		if !strings.Contains(body, want) {
 			t.Errorf("a []string source drew no row for %q", want)
 		}
+	}
+}
+
+// klyft prints its own request when a call fails. Scrubbing that after the fact
+// needs the scrub to recognise whatever the config rendered, which it cannot in
+// general. The URL it prints is built with the credentials blanked instead, so
+// there is nothing in it to recognise.
+func TestTheURLKlyftPrintsNeverHeldACredential(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = `
+title = "Test"
+
+[api]
+base_url = "http://127.0.0.1:1/v1"
+
+[[credential]]
+name = "tok"
+input = true
+label = "Token"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.tok }}"
+
+[[sidebar]]
+name = "Dash"
+view = "dash"
+`
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+
+[send.query]
+t = "{{ toBase64(credential.tok) }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/actions/write?target=a", nil, &http.Cookie{
+		Name: credentialCookiePrefix + "tok", Value: suppliedToken,
+	})
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	rec, _ := s.runs.Get(started.ID)
+	if strings.Contains(rec.Message, base64.StdEncoding.EncodeToString([]byte(suppliedToken))) {
+		t.Errorf("the printed URL carries the credential: %q", rec.Message)
+	}
+	// And it still says which endpoint failed, or it is useless.
+	if !strings.Contains(rec.Message, "/touch/a") {
+		t.Errorf("the message no longer names the endpoint: %q", rec.Message)
+	}
+}
+
+// A value that merely branches on a credential is not the credential. Scrubbing
+// whatever such an expression rendered to makes an ordinary word a secret, and
+// klyft rewrites the config's own text wherever that word appears.
+func TestAValueThatOnlyDependsOnACredentialIsNotOne(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+
+[send.header]
+X-Mode = "{{ credential.tok != '' ? 'production' : 'sandbox' }}"
+
+[meta]
+title = "Deploy to production"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/actions/write?target=a", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	if rec, _ := s.runs.Get(started.ID); rec.Title != "Deploy to production" {
+		t.Errorf("klyft rewrote its own config's words: %q", rec.Title)
+	}
+}
+
+// Scrubbing must not reach back into the data an expression read. The response
+// is in scope for every output, so mutating it in place made one output's value
+// depend on which other outputs exist and how their names happen to sort.
+func TestScrubbingOneOutputDoesNotChangeAnother(t *testing.T) {
+	up := echoUpstream(t)
+
+	files := fixture()
+	files["requests/echo.toml"] = `
+[send]
+path = "/echo"
+
+[output]
+a_whole = "{{ response.data }}"
+z_len = "{{ len(response.data.auth) }}"
+`
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "echo"
+
+[[widget]]
+type = "stat"
+label = "Length"
+value = "{{ z_len }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	// "Bearer s3cret" is 13. Scrubbed in place it becomes 17, and which answer
+	// you get depends on whether a_whole exists and sorts first.
+	if !strings.Contains(body, ">13<") {
+		t.Error("an output measured a scrubbed value because another output read the same map")
 	}
 }

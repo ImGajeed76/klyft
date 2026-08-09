@@ -205,9 +205,7 @@ func (e *Executor) execute(
 
 	// What the credential actually became on the wire, learned from the one
 	// place that renders it. Before anything below can put it in a message.
-	for _, secret := range built.Secrets {
-		e.secrets = addSecret(e.secrets, secret)
-	}
+	e.noteSecrets(built)
 
 	// Described before the request is sent, so a run is labelled while it is
 	// still running rather than only once it is over. Anything reading the

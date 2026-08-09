@@ -54,6 +54,7 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 		if err != nil {
 			return fmt.Errorf("building poll request: %w", err)
 		}
+		e.noteSecrets(built)
 
 		res.Polls++
 		body, status, err := e.send(ctx, built, target.Send.Timeout.Or(e.defaultTimeout()))

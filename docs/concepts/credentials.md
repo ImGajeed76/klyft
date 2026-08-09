@@ -52,9 +52,11 @@ value = "Bearer {{ credential.token }}" # (4)!
 4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
 !!! info "A credential never comes back out"
-    Every message klyft records, in the run panel, the run JSON, a request's outputs and the log, has its credential values replaced with `[redacted]` first, including their percent-encoded forms, since a credential attached to the query is part of a URL and a URL is what a transport error prints. An upstream that echoes a rejected token back is covered by the same pass.
+    Every message klyft records, in the run panel, the run JSON, a request's outputs and the log, has its credential values replaced with `[redacted]` first, including their percent-encoded forms and whatever the `value` wrapper made of them. An upstream that echoes a rejected token back is covered by the same pass.
 
     A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
+
+    Matching on the value is the second line, not the first. The one message that names an endpoint, the transport error, is built from a URL rendered with every credential blank, so there is nothing in it to match on. That matters because a `[send.query]` free to encode or hash a token can always outrun a search for its bytes.
 
 !!! danger "A credential goes on the wire and nowhere else"
     It may be read in the four places that build the request, `path`, `[send.header]`, `[send.query]` and `[send.body]`, and in a credential's own `value`. Nowhere else, and an `[input]` is refused along with the rest.

@@ -148,42 +148,88 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 // produce, and split returns []string. A key is scrubbed too, since a body can
 // carry the token as one.
 func (e *Executor) redactValue(v any) any {
+	clean, _ := e.scrub(v)
+	return clean
+}
+
+// scrub copies rather than rewriting in place, and reports whether it changed
+// anything so an unaffected value is returned as it came.
+//
+// The response stays in scope for every later output, so scrubbing it in place
+// made one output's value depend on which others existed and how they sorted.
+// The copy keeps the original's own type: rebuilt as []any and map[string]any,
+// a groupBy result lost its integer keys and indexing it stopped working.
+func (e *Executor) scrub(v any) (any, bool) {
 	if len(e.secrets) == 0 || v == nil {
-		return v
+		return v, false
 	}
 	if text, ok := v.(string); ok {
-		return e.redact(text)
+		clean := e.redact(text)
+		return clean, clean != text
 	}
 
-	// In place, so the value keeps its own type. Rebuilding it as []any and
-	// map[string]any changed what an expression downstream could do with it:
-	// groupBy hands back integer keys, and stringifying them made indexing fail.
 	shape := reflect.ValueOf(v)
 	switch shape.Kind() {
-	case reflect.Slice:
-		for i := range shape.Len() {
-			set(shape.Index(i), e.redactValue(shape.Index(i).Interface()))
-		}
-
+	case reflect.Slice, reflect.Array:
+		return e.scrubList(shape, v)
 	case reflect.Map:
-		for _, key := range shape.MapKeys() {
-			scrubbed := e.redactValue(shape.MapIndex(key).Interface())
-			setKeyed(shape, key, scrubbed)
-
-			// A body can carry the token as a key, so the key moves too.
-			if name, ok := key.Interface().(string); ok {
-				if clean := e.redact(name); clean != name {
-					shape.SetMapIndex(key, reflect.Value{})
-					setKeyed(shape, reflect.ValueOf(clean).Convert(key.Type()), scrubbed)
-				}
-			}
-		}
-
+		return e.scrubMap(shape, v)
 	default:
 		// A scalar an expression produced, or something with no interior to
 		// walk. Only a string can hold a secret, and that is handled above.
+		return v, false
 	}
-	return v
+}
+
+func (e *Executor) scrubList(shape reflect.Value, v any) (any, bool) {
+	var out reflect.Value
+	for i := range shape.Len() {
+		clean, changed := e.scrub(shape.Index(i).Interface())
+		if !changed {
+			continue
+		}
+		if !out.IsValid() {
+			out = reflect.MakeSlice(reflect.SliceOf(shape.Type().Elem()), shape.Len(), shape.Len())
+			reflect.Copy(out, shape)
+		}
+		set(out.Index(i), clean)
+	}
+	if !out.IsValid() {
+		return v, false
+	}
+	return out.Interface(), true
+}
+
+func (e *Executor) scrubMap(shape reflect.Value, v any) (any, bool) {
+	var out reflect.Value
+	for _, key := range shape.MapKeys() {
+		clean, changed := e.scrub(shape.MapIndex(key).Interface())
+
+		// A body can carry the token as a key, so the key moves too.
+		newKey, renamed := key, false
+		if name, ok := key.Interface().(string); ok {
+			if fixed := e.redact(name); fixed != name {
+				newKey, renamed, changed = reflect.ValueOf(fixed).Convert(key.Type()), true, true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if !out.IsValid() {
+			out = reflect.MakeMapWithSize(shape.Type(), shape.Len())
+			for _, k := range shape.MapKeys() {
+				out.SetMapIndex(k, shape.MapIndex(k))
+			}
+		}
+		if renamed {
+			out.SetMapIndex(key, reflect.Value{})
+		}
+		setKeyed(out, newKey, clean)
+	}
+	if !out.IsValid() {
+		return v, false
+	}
+	return out.Interface(), true
 }
 
 // set assigns into a slice element when the type still fits.
@@ -213,4 +259,13 @@ func (e *Executor) skip(res *Result, start time.Time, msg string) *Result {
 	res.Message = msg
 	res.Elapsed = e.now().Sub(start)
 	return res
+}
+
+// noteSecrets takes over what a build learned a credential became on the wire.
+// Every path that builds a request calls it, including the poll loop, which
+// builds its own and would otherwise send with a scrub that never saw them.
+func (e *Executor) noteSecrets(built *Built) {
+	for _, secret := range built.Secrets {
+		e.secrets = addSecret(e.secrets, secret)
+	}
 }

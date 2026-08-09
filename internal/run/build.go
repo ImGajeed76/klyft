@@ -60,10 +60,15 @@ type Built struct {
 	// deliberately absent so this can be shown and logged safely.
 	Credentials []string
 
-	// Secrets is what a credential actually became on the wire, for the scrub
-	// to match on. A credential's own wrapper and the four wire blocks may each
-	// transform it, and the scrub compares by value, so the raw token alone
-	// does not cover a path that encoded it.
+	// SafeURL is the same URL rendered with every credential blank, for the one
+	// message that names the endpoint. Scrubbing the real URL afterwards would
+	// mean recognising whatever the config encoded the token into; this has
+	// nothing to recognise. Empty when even the blank render failed.
+	SafeURL string
+
+	// Secrets is what a credential's own wrapper became on the wire, for the
+	// scrub to match on if an upstream echoes it back. That value is the auth
+	// material by definition, unlike anything a wire block merely derived.
 	Secrets []string
 }
 
@@ -115,18 +120,8 @@ func (b *Builder) build(
 func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error) {
 	b.secrets = nil
 
-	rawPath, err := b.cache.EvalURL(string(r.Send.Path), local)
+	target, relative, err := b.buildURL(r, local)
 	if err != nil {
-		return nil, fmt.Errorf("path: %w", err)
-	}
-	b.noteSecret(string(r.Send.Path), local, rawPath)
-
-	target, relative, err := b.resolveURL(rawPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = b.applyQuery(target, r.Send.Query, local); err != nil {
 		return nil, err
 	}
 
@@ -146,6 +141,7 @@ func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error)
 	built := &Built{
 		Method:    r.MethodOrDefault(),
 		URL:       target.String(),
+		SafeURL:   b.safeURL(r, local, target),
 		Header:    header,
 		Body:      body,
 		TLSVerify: b.tlsVerify(r),
@@ -156,6 +152,41 @@ func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error)
 	}
 	built.Secrets = b.secrets
 	return built, nil
+}
+
+// buildURL renders the path and query into an absolute URL, reporting whether
+// it resolved against the configured base.
+func (b *Builder) buildURL(r *config.Request, scope eval.Scope) (*url.URL, bool, error) {
+	rawPath, err := b.cache.EvalURL(string(r.Send.Path), scope)
+	if err != nil {
+		return nil, false, fmt.Errorf("path: %w", err)
+	}
+	target, relative, err := b.resolveURL(rawPath)
+	if err != nil {
+		return nil, false, err
+	}
+	if err = b.applyQuery(target, r.Send.Query, scope); err != nil {
+		return nil, false, err
+	}
+	return target, relative, nil
+}
+
+// safeURL renders the same URL a second time with every credential blank, and
+// never attaches one, so the result holds no secret to leak.
+func (b *Builder) safeURL(r *config.Request, scope eval.Scope, target *url.URL) string {
+	if len(b.credentials) == 0 {
+		return target.String()
+	}
+	blank := maps.Clone(scope)
+	blank[config.BuiltinCredential] = blankValues(b.credentials)
+	safe, _, err := b.buildURL(r, blank)
+	if err != nil {
+		// Only reachable from a path that is nothing but a credential. The
+		// message then names no endpoint rather than falling back to the real
+		// URL, which is the thing being avoided.
+		return ""
+	}
+	return safe.String()
 }
 
 // resolveURL turns a rendered path into an absolute URL, reporting whether it

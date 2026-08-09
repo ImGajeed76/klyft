@@ -55,17 +55,8 @@ type Klyft struct {
 // ShowsReview reports whether the generated review section is rendered.
 func (k *Klyft) ShowsReview() bool { return boolOr(k.Review, true) }
 
-// MetaKeys returns the meta keys in the order the file wrote them, with title
-// omitted because it labels the run rather than appearing among the facts.
-func (k *Klyft) MetaKeys() []string {
-	out := make([]string, 0, len(k.MetaOrder))
-	for _, name := range k.MetaOrder {
-		if name != MetaTitle {
-			out = append(out, name)
-		}
-	}
-	return out
-}
+// MetaKeys returns the meta keys in the order the file wrote them.
+func (k *Klyft) MetaKeys() []string { return metaKeys(k.MetaOrder) }
 
 // HasResult reports whether this klyft has anything to show once it has run.
 func (k *Klyft) HasResult() bool { return len(k.MetaKeys()) > 0 }

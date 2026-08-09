@@ -177,13 +177,16 @@ func DecodeRequest(id, file, src string) (*Request, toml.MetaData, error) {
 	return r, md, nil
 }
 
-// MetaKeys returns the meta keys in the order the file wrote them, with title
-// omitted because it is rendered as the label rather than as a detail.
-func (r *Request) MetaKeys() []string {
-	out := make([]string, 0, len(r.MetaOrder))
-	for _, k := range r.MetaOrder {
-		if k != MetaTitle {
-			out = append(out, k)
+// MetaKeys returns the meta keys in the order the file wrote them.
+func (r *Request) MetaKeys() []string { return metaKeys(r.MetaOrder) }
+
+// metaKeys drops MetaTitle, which labels the run rather than appearing among
+// the facts. A request and a klyft both declare a meta block and both need it.
+func metaKeys(order []string) []string {
+	out := make([]string, 0, len(order))
+	for _, name := range order {
+		if name != MetaTitle {
+			out = append(out, name)
 		}
 	}
 	return out

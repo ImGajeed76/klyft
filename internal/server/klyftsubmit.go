@@ -163,18 +163,7 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 		view.RunDone = rec.Done()
 		view.RunOutcome = rec.Outcome
 		view.RunMessage = rec.Message
-		for _, st := range rec.Steps {
-			view.RunSteps = append(view.RunSteps, web.RunStepView{
-				Request: st.Request,
-				Outcome: st.Outcome,
-				Message: st.Message,
-				Polls:   st.Polls,
-				Elapsed: roundElapsed(st.Elapsed),
-				Badge:   web.BadgeClassForOutcome(st.Outcome),
-				Title:   st.Title,
-				Details: st.Details,
-			})
-		}
+		view.RunSteps = runStepViews(rec.Steps)
 	}
 
 	// Only once the work is over, and only when the klyft has something to
@@ -247,18 +236,7 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	for _, d := range rec.Details {
 		view.Result = append(view.Result, web.ReviewItem{Label: d.Name, Value: d.Value})
 	}
-	for _, st := range rec.Steps {
-		view.RunSteps = append(view.RunSteps, web.RunStepView{
-			Request: st.Request,
-			Outcome: st.Outcome,
-			Message: st.Message,
-			Polls:   st.Polls,
-			Elapsed: roundElapsed(st.Elapsed),
-			Badge:   web.BadgeClassForOutcome(st.Outcome),
-			Title:   st.Title,
-			Details: st.Details,
-		})
-	}
+	view.RunSteps = runStepViews(rec.Steps)
 
 	// The chrome names the klyft, the heading names this run of it. Both
 	// saying the same sentence would waste the top of the screen.
@@ -288,6 +266,26 @@ func (s *Server) klyftRun(k *config.Klyft, runID string) (*Run, bool) {
 		return nil, false
 	}
 	return rec, true
+}
+
+// runStepViews is the plan as the run screen and the result screen both draw
+// it. One shape, so a field added for one of them cannot be missing from the
+// other.
+func runStepViews(steps []RunStep) []web.RunStepView {
+	out := make([]web.RunStepView, 0, len(steps))
+	for _, st := range steps {
+		out = append(out, web.RunStepView{
+			Request: st.Request,
+			Outcome: st.Outcome,
+			Message: st.Message,
+			Polls:   st.Polls,
+			Elapsed: roundElapsed(st.Elapsed),
+			Badge:   web.BadgeClassForOutcome(st.Outcome),
+			Title:   st.Title,
+			Details: st.Details,
+		})
+	}
+	return out
 }
 
 func roundElapsed(d time.Duration) string {

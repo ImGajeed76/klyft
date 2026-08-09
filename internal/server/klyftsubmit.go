@@ -247,7 +247,8 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runGone(w http.ResponseWriter, r *http.Request) {
 	s.renderMessage(w, r, http.StatusNotFound, "This run is gone",
 		"klyft holds a finished run for a short while. This one is no longer held:\n"+
-			"it may have expired, or the server may have restarted since.",
+			"it may have expired, the server may have restarted since, or it may\n"+
+			"belong to another klyft.",
 		"The run panel keeps its own history in your browser.")
 }
 

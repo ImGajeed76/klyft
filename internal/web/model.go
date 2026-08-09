@@ -410,9 +410,8 @@ type CellView struct {
 
 // RunFailed reports whether the run ended as anything but a success.
 //
-// Here rather than as a string compared in five places across the template:
-// "ok" is the run package's word, and a template comparing it is a copy of that
-// vocabulary nothing keeps in step.
+// In Go, not in the template: "ok" is the run package's word, and a template
+// that spells it copies a vocabulary nothing keeps in step.
 func (v KlyftView) RunFailed() bool { return v.RunOutcome != string(run.OutcomeOK) }
 
 // RunTimedOut reports the one non-success klyft words differently, because it
@@ -421,10 +420,8 @@ func (v KlyftView) RunTimedOut() bool { return v.RunOutcome == string(run.Outcom
 
 // RepeatIsPrimary reports whether Run another is the main action on this screen.
 //
-// It is on a finished run with nowhere further to go. Not when a result is
-// offered, which takes the primary slot, and not on the result screen itself,
-// where the flow has ended and a one-click repeat of a write is a misfire
-// waiting to happen.
+// True when no result screen takes that slot, and never on the result screen
+// itself, where the flow has ended.
 func (v KlyftView) RepeatIsPrimary() bool { return !v.IsResult && v.ResultHref == "" }
 
 // Theme values for [Page.Theme].

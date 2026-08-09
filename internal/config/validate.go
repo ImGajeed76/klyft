@@ -156,7 +156,8 @@ func (v *validator) checkGlobal() {
 		v.checkPort(file, "port", g.Server.Port)
 	}
 	// No such flag for the debug port: it defaults from the main one only when
-	// it is positive, so a written zero or a negative already reads as absent.
+	// it is positive, so a written zero already reads as absent. A negative is
+	// a mistake, and is refused.
 	if g.Server.DebugPort != 0 {
 		v.checkPort(file, "debug_port", g.Server.DebugPort)
 	}
@@ -323,7 +324,9 @@ func (v *validator) checkPort(file, key string, port int) {
 		File:     file,
 		Summary:  fmt.Sprintf("%s %d is not a port klyft can listen on", key, port),
 		Detail:   "A port runs from 1 to " + strconv.Itoa(highest) + ".",
-		Hint:     "Omit the key to take the default, which is " + strconv.Itoa(DefaultPort) + " for port.",
+		// No number here: port defaults to 55938 and debug_port to one above
+		// whatever port resolved to, so naming one would be wrong for the other.
+		Hint: "Omit the key to take the default.",
 	})
 }
 

@@ -252,8 +252,8 @@
     return span;
   }
 
-  // A server run's class arrives with its outcome; only a failure this browser
-  // recorded itself picks one. An empty class is the neutral badge, which
+  // A server run's class arrives with its outcome; the browser picks one only
+  // for the runs it records itself. An empty class is the neutral badge, which
   // k-badge alone already carries.
   function badgeFor(item) {
     // A fixed-width slot rather than a fixed-width pill. Outcome words run from

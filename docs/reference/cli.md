@@ -92,7 +92,7 @@ klyft verify -config /etc/klyft
       5 files, 0 errors, 1 warning
     ```
 
-Because klyft can compute the exact scope at every block without running anything, `verify` catches wiring mistakes rather than only syntax: a name nothing declares, a step that leaves an input unwired, a widget span outside 1 to 12, a destructive action with no confirmation.
+Because klyft can compute the exact scope at every block without running anything, `verify` catches wiring mistakes rather than only syntax: a name nothing declares, a step that leaves an input unwired, a widget span outside 1 to 12, a field its widget type never reads.
 
 It also refuses a key it does not recognise, anywhere in any file, and suggests the nearest one it does, when there is one close enough:
 

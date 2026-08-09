@@ -247,7 +247,7 @@ An empty page is also the one most in need of a way forward, and klyft supplies 
 A column also takes every [action field](#buttons), which is how a table gets a per-row button.
 
 !!! note "`tone` is declared, never guessed"
-    klyft used to hold a list of words it treated as healthy, so `running` came out green and `live` came out grey. That list was one API's vocabulary compiled into the binary, which is exactly what klyft is not for. Your config knows what your statuses mean; klyft only knows how to draw four tones.
+    klyft holds no list of words it treats as healthy. Such a list is one API's vocabulary compiled into the binary, and it would draw `running` green while leaving `live` grey for no reason a reader could find. Your config knows what your statuses mean; klyft only knows how to draw four tones.
 
 !!! note "`mono` is declared, never guessed"
     klyft cannot tell an identifier from a word by looking at it, and a heuristic that sets one column monospace and the next proportional looks like a bug even when both are identifiers. Set it for ids, commit hashes and keys: things people compare character by character.
@@ -293,11 +293,13 @@ service = "{{ row.service }}"
 
 The names are shadcn's, so a design put together against their docs uses the same words here: `default`, `secondary`, `destructive`, `outline`, `ghost`, `link`.
 
-!!! danger "`destructive` is the only thing that tells klyft an action is irreversible"
-    klyft has no idea what a request does. A `DELETE` that clears a finished task is routine; a `POST` that tears down an environment is not. The style is how you say which this is, and setting it makes a `confirm` compulsory.
+!!! note "A style says how a button is drawn, and nothing else"
+    `destructive` draws the button red. It is not a claim about what the request does, and klyft does not read it as one. A `DELETE` that clears a finished task is routine and may be red; a `POST` that tears down an environment is not, and may not be.
+
+    If an action should ask before it fires, give it a `confirm`. That is the only thing that makes klyft ask, and the question is yours.
 
 !!! note "Icons are declared, never inferred"
-    klyft used to pick a rotate icon for any request button and a trash for a destructive one. That only makes sense if the upstream happens to be the one it was written against, so it went. No icon means no icon.
+    klyft draws the icon you name and no other. Picking one from what a button looks like, a rotate for a request or a trash for a red one, only makes sense against one particular API. No icon means no icon.
 
 ## A warning you may see
 

@@ -61,7 +61,7 @@ value = "Bearer {{ credential.token }}" # (4)!
 !!! warning "This is not a wall between you and your own config"
     klyft scrubs the values it holds. It does not chase what your config did with one.
 
-    If a `[send.header]` encodes a token and the upstream hands the result back into an `[output]`, that value reaches the page, and klyft will not recognise it. The same goes for anything you split, hash or re-encode. klyft could compare against a decoy render to guess at this, and an earlier version did; it was wrong often enough to blank ordinary words out of correct pages, which is worse than the thing it was guarding.
+    If a `[send.header]` encodes a token and the upstream hands the result back into an `[output]`, that value reaches the page, and klyft will not recognise it. The same goes for anything you split, hash or re-encode. Guessing at it means comparing your expression against a decoy render, which mistakes a branch on a credential for the credential itself and blanks ordinary words out of correct pages. That is worse than the thing it guards.
 
     The config author is the operator here. klyft's job is to not leak a token on its own, not to stop you from writing one onto a page on purpose.
 

@@ -96,6 +96,11 @@ projects = "{{ map(response.data, .project) }}"
 	}
 }
 
+// upstreamFieldMessage is the key these fixtures put their error under. klyft
+// no longer looks for it: a failed body is passed through whole, so the
+// assertions below check that the text appears, not that klyft found the key.
+const upstreamFieldMessage = "message"
+
 // TestHTTPErrorIsFailureNotError separates the two: a 500 means the request ran
 // and the answer was no, which is different from being unable to ask.
 func TestHTTPErrorIsFailureNotError(t *testing.T) {

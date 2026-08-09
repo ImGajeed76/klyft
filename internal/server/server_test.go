@@ -1556,56 +1556,6 @@ target = "{{ port }}"
 	}
 }
 
-// A confirm that renders empty, because it read a field this row does not have,
-// left a destructive button with nothing in front of it. klyft cannot invent the
-// config author's wording, but it must not drop the question.
-func TestADestructiveButtonNeverRendersWithoutAConfirm(t *testing.T) {
-	up := newUpstream(t)
-
-	files := fixture()
-	files["requests/destroy.toml"] = `
-[input]
-id = { required = true }
-
-[send]
-method = "DELETE"
-path = "/things/{{ id }}"
-`
-	files["views/dash.toml"] = `
-title = "Dash"
-
-[[request]]
-use = "read"
-
-[[widget]]
-type = "table"
-source = "{{ items }}"
-
-  [[widget.column]]
-  type = "button"
-  label = "Delete"
-  request = "destroy"
-  style = "destructive"
-  confirm = "{{ row.no_such_field }}"
-
-    [widget.column.input]
-    id = "{{ row.id }}"
-`
-	s := newServer(t, up, files)
-
-	w := get(t, s, "/views/dash", unlocked())
-	if w.Code != http.StatusOK {
-		t.Fatalf("view: got %d", w.Code)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "/actions/destroy") {
-		t.Fatal("the destructive button did not render at all")
-	}
-	if !strings.Contains(body, "data-confirm") {
-		t.Error("a destructive button rendered with no confirmation")
-	}
-}
-
 // The wiring check lets a step omit an input the form answers itself, with a
 // default, a fixed value or an env var. If nothing then applies them, the
 // exemption is a hole: the config passes verify and the name is empty in the

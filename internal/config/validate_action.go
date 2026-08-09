@@ -89,29 +89,8 @@ func (v *validator) checkActionShape(file, where, label string, a Action) bool {
 		return false
 	}
 	v.checkActionTargets(file, where, a)
-	v.checkDestructiveHasConfirm(file, where, a)
 	v.checkActionLook(file, where, label, a)
 	return true
-}
-
-// checkDestructiveHasConfirm refuses an irreversible action with nothing asked
-// before it.
-//
-// Caught at load rather than left to the author's judgment, because this is the
-// one mistake in a config that cannot be undone by fixing the config. A button
-// marked destructive is one klyft has been told will destroy something, and a
-// row of them a mouse-width apart is a misclick away from the wrong one.
-func (v *validator) checkDestructiveHasConfirm(file, where string, a Action) {
-	if !a.IsDestructive() || !a.Confirm.IsZero() {
-		return
-	}
-	v.diags.Add(Diagnostic{
-		Severity: SeverityError,
-		File:     file,
-		Summary:  where + " is destructive but asks nothing first",
-		Detail:   "A destructive action cannot be undone by editing the config afterwards.",
-		Hint:     `Add a confirm, such as confirm = "Delete {{ name }}?"`,
-	})
 }
 
 // checkActionLook validates how a button is drawn.

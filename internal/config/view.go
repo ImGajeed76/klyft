@@ -131,10 +131,6 @@ func (a Action) StyleOrDefault() string {
 	return a.Style
 }
 
-// IsDestructive reports whether this action is drawn as irreversible, which is
-// also what makes a confirmation compulsory.
-func (a Action) IsDestructive() bool { return a.Style == StyleDestructive }
-
 // IsSet reports whether this action names a destination.
 func (a Action) IsSet() bool { return a.Request != "" || a.Klyft != "" }
 

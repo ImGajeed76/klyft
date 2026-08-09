@@ -137,31 +137,15 @@ func responseValue(body []byte, status int) any {
 	return string(body)
 }
 
-// upstreamFieldMessage is the key an API most often puts its error in. Named
-// because the tests build fixtures around the same field.
-const upstreamFieldMessage = "message"
-
-// upstreamMessage extracts something worth showing from a failed response.
+// upstreamMessage is what a failed response says, passed through whole.
 //
-// Upstream errors name the exact permission or constraint that failed, which is
-// usually all a reader needs, so klyft passes them through rather than
-// paraphrasing.
+// klyft used to look for message, error, errors and detail, which is one family
+// of APIs compiled in. It reported "ok" for a body of
+// {"message":"ok","errors":[...]}, confidently and wrongly. Which part of a
+// failure is worth reading is something only the config knows, and `send.error`
+// is where it says so.
 func upstreamMessage(body []byte, status int) string {
-	text := ""
-	var decoded map[string]any
-	if err := json.Unmarshal(body, &decoded); err == nil {
-		for _, key := range []string{upstreamFieldMessage, "error", "errors", "detail"} {
-			if v, ok := decoded[key]; ok && v != nil {
-				text = eval.Stringify(v)
-				break
-			}
-		}
-	}
-	if text == "" {
-		text = string(body)
-	}
-
-	return statusMessage(status, text)
+	return statusMessage(status, string(body))
 }
 
 // statusMessage is how a failure reads in the run panel. One place, so the

@@ -482,19 +482,11 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string
 
 // confirmText renders the question a button asks before it fires.
 //
-// A destructive one never loses it. The config asked for a confirmation, and an
-// expression that came out empty, because it read a field this row does not
-// have, would otherwise leave an irreversible action one click away. The
-// fallback says only what `destructive` already declared, so klyft is not
-// guessing what the request does.
+// A question klyft was not given is not asked. `style` says how to draw a
+// button, not what pressing it does, and inventing a sentence from it puts
+// words on the screen that appear in no file.
 func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
-	if text := s.text(a.Confirm, scope); text != "" {
-		return text
-	}
-	if a.IsDestructive() {
-		return "This cannot be undone. Continue?"
-	}
-	return ""
+	return s.text(a.Confirm, scope)
 }
 
 // render evaluates an expression to display text, swallowing errors.

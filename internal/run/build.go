@@ -202,8 +202,6 @@ func (b *Builder) baseURL() *url.URL {
 	return parsed
 }
 
-// sameOrigin compares scheme, host and port.
-
 // applyQuery renders query parameters onto the URL.
 func (b *Builder) applyQuery(target *url.URL, params map[string]config.Value, scope eval.Scope) error {
 	if len(params) == 0 {

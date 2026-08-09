@@ -75,11 +75,6 @@ const (
 	BuiltinIndex = "index"
 )
 
-// Builtins lists every name klyft supplies somewhere.
-var Builtins = []string{
-	BuiltinCredential, BuiltinResponse, BuiltinPoll, BuiltinRow, BuiltinIndex,
-}
-
 // RequestBuiltins are the ones a request's own scope holds, so an input taking
 // one shadows the thing itself: `credential` overwrites the credential map and
 // breaks a credential's `value` wrapper, and `response` hides the body an

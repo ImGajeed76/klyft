@@ -198,7 +198,7 @@ type SparkView struct {
 // it covers, and a range is arithmetic on the data rather than a claim about
 // what the data means. A flat series draws down the middle instead of at the
 // bottom, since every point being equal is not every point being zero.
-func Sparkline(series []SparkDatum) *SparkView {
+func Sparkline(series []SparkDatum, pinnedLow, pinnedHigh *float64) *SparkView {
 	if len(series) == 0 {
 		return nil
 	}
@@ -206,6 +206,20 @@ func Sparkline(series []SparkDatum) *SparkView {
 	low, high := series[0].Value, series[0].Value
 	for _, d := range series {
 		low, high = min(low, d.Value), max(high, d.Value)
+	}
+
+	// A config that knows the frame says so, and klyft draws that frame rather
+	// than the one the data happens to occupy. A reading outside it is clamped
+	// to the edge, the same as a value past a track's max: the shape stays in
+	// the box, and the number printed beside it is still the real one.
+	if pinnedLow != nil {
+		low = *pinnedLow
+	}
+	if pinnedHigh != nil {
+		high = *pinnedHigh
+	}
+	if high < low {
+		low, high = high, low
 	}
 
 	out := &SparkView{
@@ -272,11 +286,14 @@ func sparkX(i, n int) float64 {
 }
 
 // sparkY puts the highest value at the top, since SVG measures down.
+//
+// Clamped, because a declared frame may be narrower than the data: a reading
+// outside it sits on the edge rather than outside the box.
 func sparkY(v, low, high float64) float64 {
 	if high == low {
 		return sparkHeight / 2
 	}
-	return round(sparkHeight - (v-low)/(high-low)*sparkHeight)
+	return round(min(max(sparkHeight-(v-low)/(high-low)*sparkHeight, 0), sparkHeight))
 }
 
 // trim formats a number without trailing zeroes, so the markup a test reads is

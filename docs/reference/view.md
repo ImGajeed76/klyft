@@ -202,7 +202,11 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
       row_name = "{{ 24 - index }}h ago"
       ```
 
-      No `max`, and it is refused here. A line's subject is its shape over the range it covers, so it scales to its own extent, and the high and low are printed under it as the axis it does not draw. This is the one derived number in the widget set, on the grounds that a range is arithmetic on the data rather than a claim about what the data means.
+      `min` and `max` are both optional here, and both mean the same thing they mean elsewhere: the ends of the scale. Left out, the line takes the range of its own data, and the high and low print underneath as the axis it does not draw.
+
+      Declare them when you know the frame. Two projects on their own ranges look equally busy, because each fills its own box; framed to the same `min` and `max`, they compare. A reading outside a declared frame sits on the edge, the same as a value past a track's `max`, and the number beside it is still the real one.
+
+      Deriving the range is a convenience klyft offers, not a decision it imposes. That distinction is the whole reason these are accepted rather than refused: 200 lines away, klyft refuses to take a bar's scale from "the largest value present" because that would be klyft deciding what a value is out of. A widget that chose its own range and then would not be told otherwise was the same mistake with the sign flipped.
 
       Pointing at the line shows the reading under the pointer, and `row_name` says what that reading *is*: a series is a list of numbers, and klyft cannot know that index 3 means three hours ago. Unset, the tooltip shows the number alone. The hover needs no JavaScript, and every point is reachable by keyboard.
 

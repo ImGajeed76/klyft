@@ -295,6 +295,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
 	v.checkExprInScope(file, where+" max", w.Max, scope)
+	v.checkExprInScope(file, where+" min", w.Min, scope)
 	// Compiled once: scope-checking and judging it separately would report a
 	// syntax error in the same expression twice.
 	tone := v.expr(file, where+" tone", w.Tone)
@@ -432,28 +433,12 @@ var namedRowWidgets = []WidgetType{WidgetTable, WidgetBar, WidgetSparkline}
 // checkMaxField checks the scale a proportion is drawn against, in the same
 // order as a tone: a max on something that never measures is the whole finding.
 func (v *validator) checkMaxField(file, where string, w *Widget) {
-	switch {
-	case !w.Type.MeasuresAgainstMax():
-		if !w.Max.IsZero() {
-			v.refuseUnusedFieldOneOf(file, where, "a max", measuringWidgets)
-		}
-	case !w.Max.IsZero():
-		// A max written as plain text is a string at run time, and a string is
-		// never a number here. The widget then draws nothing and says nothing,
-		// and `max = "100"` is the natural thing to type.
-		if t := v.exprOf(file, where+" max", Value{Expr: w.Max}); t != nil {
-			if text, literal := t.LiteralString(); literal {
-				v.diags.Add(Diagnostic{
-					Severity: SeverityError,
-					File:     file,
-					Summary:  fmt.Sprintf("%s max is the text %q, not a number", where, text),
-					Detail: "A scale has to evaluate to a number. Written as plain text it\n" +
-						"stays text, and the widget draws its empty state instead.",
-					Hint: fmt.Sprintf("Write it as an expression: max = \"{{ %s }}\".", text),
-				})
-			}
-		}
-	case w.Max.IsZero():
+	v.checkScaleBound(file, where, w.Type, "max", w.Max, scaledWidgets)
+	v.checkScaleBound(file, where, w.Type, "min", w.Min, framedWidgets)
+
+	// Required, not merely accepted. A proportion needs both numbers, and only
+	// the two that draw one are missing something without it.
+	if w.Max.IsZero() && w.Type.MeasuresAgainstMax() {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
@@ -466,6 +451,39 @@ func (v *validator) checkMaxField(file, where string, w *Widget) {
 	}
 	if w.Value.IsZero() && (w.Type.MeasuresAgainstMax() || w.Type == WidgetSparkline) {
 		v.diags.Errorf(file, 0, "%s is a %s but has no value to draw", where, w.Type)
+	}
+}
+
+// checkScaleBound refuses one end of a scale on a type that never reads it, and
+// refuses one written as text on a type that does.
+//
+// A bound written as plain text is a string at run time, and a string is never
+// a number here. The widget then draws nothing and says nothing, and
+// `max = "100"` is the natural thing to type.
+func (v *validator) checkScaleBound(
+	file, where string, kind WidgetType, field string, bound Expr, allowed []WidgetType,
+) {
+	if bound.IsZero() {
+		return
+	}
+	if !slices.Contains(allowed, kind) {
+		v.refuseUnusedFieldOneOf(file, where, "a "+field, allowed)
+		return
+	}
+
+	t := v.exprOf(file, where+" "+field, Value{Expr: bound})
+	if t == nil {
+		return
+	}
+	if text, literal := t.LiteralString(); literal {
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s %s is the text %q, not a number", where, field, text),
+			Detail: "A scale has to evaluate to a number. Written as plain text it\n" +
+				"stays text, and the widget draws its empty state instead.",
+			Hint: fmt.Sprintf("Write it as an expression: %s = \"{{ %s }}\".", field, text),
+		})
 	}
 }
 

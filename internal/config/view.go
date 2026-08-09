@@ -48,6 +48,14 @@ var (
 	// measuringWidgets draw a proportion, so they need a declared scale.
 	measuringWidgets = []WidgetType{WidgetProgress, WidgetBar}
 
+	// scaledWidgets accept a max. A sparkline does not need one, because a
+	// range is derivable from the data it already holds, but it accepts one:
+	// klyft deriving a value is different from klyft refusing to be corrected.
+	scaledWidgets = []WidgetType{WidgetProgress, WidgetBar, WidgetSparkline}
+
+	// framedWidgets accept a min. Only the one whose bottom is not zero.
+	framedWidgets = []WidgetType{WidgetSparkline}
+
 	// ColumnTypes are what a cell can draw. A column takes a widget type's name
 	// but not every widget: the rest have no cell-sized rendering and would
 	// silently fall back to text.
@@ -196,6 +204,15 @@ type Widget struct {
 
 	// Source is the list a table, bar or sparkline iterates.
 	Source Expr `toml:"source"`
+
+	// Min is the bottom of a sparkline's range. Only a sparkline reads it: a
+	// proportion is measured from zero, so the other two have no bottom to set.
+	//
+	// Unset, a sparkline takes the lowest value it drew. Set, the config says
+	// what the frame is, which is the point of allowing it at all: a line that
+	// scaled itself and refused to be told otherwise was klyft deciding what
+	// range was worth looking at.
+	Min Expr `toml:"min"`
 
 	// Max is what a progress or bar measures its value against.
 	//

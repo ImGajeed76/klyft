@@ -57,13 +57,13 @@ func TestWhatAScreenReaderHearsMatchesWhatIsDrawn(t *testing.T) {
 // label. What row_name adds is covered separately.
 func spark(values ...float64) *SparkView {
 	if values == nil {
-		return Sparkline(nil)
+		return Sparkline(nil, nil, nil)
 	}
 	points := make([]SparkDatum, len(values))
 	for i, v := range values {
 		points[i] = SparkDatum{Value: v}
 	}
-	return Sparkline(points)
+	return Sparkline(points, nil, nil)
 }
 
 func TestSparklineHandlesTheSeriesThatBreakIt(t *testing.T) {
@@ -138,7 +138,7 @@ func TestHoverBandsCoverThePlotAndStayInside(t *testing.T) {
 		{Value: 10, Label: "3h ago"},
 		{Value: 20, Label: "2h ago"},
 		{Value: 30, Label: "1h ago"},
-	})
+	}, nil, nil)
 
 	if len(got.Hover) != 3 {
 		t.Fatalf("got %d bands for 3 points", len(got.Hover))
@@ -178,6 +178,40 @@ func TestHoverBandsCoverThePlotAndStayInside(t *testing.T) {
 	if got.Hover[1].Label != "2h ago" || got.Hover[1].Value != "20" {
 		t.Errorf("tooltip reads %q / %q, want the config's own name and the value",
 			got.Hover[1].Label, got.Hover[1].Value)
+	}
+}
+
+// A declared frame is the config correcting klyft, so it has to win over the
+// data's own range, and it must not let the line leave the box when it does.
+func TestADeclaredRangeWinsOverTheData(t *testing.T) {
+	points := []SparkDatum{{Value: 10}, {Value: 20}}
+	pin := func(v float64) *float64 { return &v }
+
+	// Left alone, the two points fill the height.
+	if got := Sparkline(points, nil, nil); got.Line != "0,32 100,0" {
+		t.Errorf("unpinned Line = %q, want the data's own extent", got.Line)
+	}
+
+	// Framed 0..100, the same two points sit low in the box, which is the whole
+	// reason to declare a frame: a busy service and an idle one now compare.
+	got := Sparkline(points, pin(0), pin(100))
+	if got.Line != "0,28.8 100,25.6" {
+		t.Errorf("pinned Line = %q, want both points low in a 0..100 frame", got.Line)
+	}
+	if got.Low != "0" || got.High != "100" {
+		t.Errorf("axis reads %s..%s, want the declared frame", got.Low, got.High)
+	}
+
+	// A reading outside the frame sits on the edge. The shape stays in the box,
+	// the same as a value past a track's max.
+	outside := Sparkline([]SparkDatum{{Value: -50}, {Value: 500}}, pin(0), pin(100))
+	if outside.Line != "0,32 100,0" {
+		t.Errorf("out-of-frame Line = %q, want both clamped to the edges", outside.Line)
+	}
+
+	// One end alone is enough. The other stays with the data.
+	if got := Sparkline(points, pin(0), nil); got.Low != "0" || got.High != "20" {
+		t.Errorf("half-pinned axis reads %s..%s, want 0..20", got.Low, got.High)
 	}
 }
 

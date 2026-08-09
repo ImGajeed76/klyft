@@ -1830,7 +1830,7 @@ type = "stat"
 label = "S"
 value = "{{ 1 }}"
 max = "{{ 100 }}"
-`)), "sets a max, which only a bar or progress reads")
+`)), "sets a max, which only a bar, progress or sparkline reads")
 
 	wantError(t, loadAndValidate(t, view(`
 [[widget]]

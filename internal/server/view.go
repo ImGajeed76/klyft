@@ -194,7 +194,9 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	case config.WidgetBar:
 		out.Bars = s.buildBars(view, w, scope)
 	case config.WidgetSparkline:
-		out.Spark = web.Sparkline(s.series(view, w, scope))
+		out.Spark = web.Sparkline(s.series(view, w, scope),
+			s.bound(view, "sparkline min", w.Min, scope),
+			s.bound(view, "sparkline max", w.Max, scope))
 	default:
 		// stat, text, badge and button are drawn from the fields already set
 		// above and need nothing built for them.
@@ -279,6 +281,22 @@ func (s *Server) items(view *config.View, w *config.Widget, scope eval.Scope) []
 	}
 	items, _ := eval.List(source)
 	return items
+}
+
+// bound evaluates one end of a declared scale, or answers nil when the config
+// declared none. A bound that will not evaluate is also nil: the line then
+// scales to its own data, which is what an undeclared bound does.
+func (s *Server) bound(
+	view *config.View, where string, e config.Expr, scope eval.Scope,
+) *float64 {
+	if e.IsZero() {
+		return nil
+	}
+	value, ok := s.number(view, where, e, scope)
+	if !ok {
+		return nil
+	}
+	return &value
 }
 
 // number evaluates one expression as a number, warning rather than failing the

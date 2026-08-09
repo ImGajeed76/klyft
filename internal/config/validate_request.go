@@ -41,7 +41,6 @@ func (v *validator) checkRequest(r *Request) {
 	// the request goes: klyft withholding the Authorization header from a
 	// foreign host means nothing if the config puts the token in the path.
 	onBase := v.pathStaysOnBase(r)
-	v.noteCredentialsOffBase(r, onBase)
 	v.checkWireExpr(file, "path", r.Send.Path, scope, onBase)
 	for _, block := range []struct {
 		what string
@@ -374,74 +373,13 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
 }
 
-// noteCredentialsOffBase says where a named credential is going.
-//
-// A `[send] credential` list is the one override of the rule that withholds
-// credentials from another host, so every use of it off the base is worth a
-// line. When the named credential's `value` reads a second one it takes that
-// along too, and the request never named it.
-//
-// Said rather than refused, and rather than quietly narrowing what the wrapper
-// can see: the config asked for this, and a klyft that sends something other
-// than what the file reads is worse than one that warns.
-func (v *validator) noteCredentialsOffBase(r *Request, onBase bool) {
-	// With no base URL every request is off it, so the warning would be on every
-	// request that uses a credential at all, and there is nothing to act on.
-	if onBase || len(r.Send.Credential) == 0 || v.cfg.Global.API.BaseURL == "" {
-		return
-	}
-	for _, name := range r.Send.Credential {
-		c := v.credential(name)
-		if c == nil {
-			continue
-		}
-		t := v.expr(r.File, fmt.Sprintf("credential %q value", name), c.Value)
-		if t == nil {
-			continue
-		}
-		fields, unresolved := t.Fields(BuiltinCredential)
-		carried := slices.DeleteFunc(fields, func(f string) bool { return f == name })
-
-		if len(carried) == 0 && !unresolved {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityWarning,
-				File:     r.File,
-				Summary: fmt.Sprintf(
-					"naming credential %q sends it to a host that is not the base URL", name),
-				Detail: "Withholding credentials from another host is the default, and a\n" +
-					"credential list is how a request opts out of it. One line, and\n" +
-					"nothing downstream says where the token went.",
-				Hint: "Intended for an API that wants the same token. If not, drop the " +
-					"credential list.",
-			})
-			continue
-		}
-
-		also := "a credential it does not name"
-		if len(carried) > 0 {
-			also = fmt.Sprintf("credential %q, which it does not name", carried[0])
-		}
-		v.diags.Add(Diagnostic{
-			Severity: SeverityWarning,
-			File:     r.File,
-			Summary: fmt.Sprintf(
-				"this request does not stay on the base URL, and naming credential %q sends %s",
-				name, also),
-			Detail: "A credential's value is rendered with every credential in scope, so\n" +
-				"one named credential carries whatever its wrapper reads.",
-			Hint: "Name both if that is the intent, or have " + name + "'s value read only itself.",
-		})
-	}
-}
-
 // refuseSuppliedName refuses a declaration that takes a name klyft already
 // supplies in the same file.
 //
 // Both an input and an output are names the author will read back later, and
 // the builtin wins wherever they meet: an input named `credential` broke the
 // credential's own wrapper, and an output named `response` loses to the parsed
-// body in every expression that follows it. The mistake is silent either way,
-// which is the argument for catching it here.
+// body in every expression that follows it. The mistake is silent either way.
 func (v *validator) refuseSuppliedName(file, what, name string) {
 	if !slices.Contains(RequestBuiltins, name) {
 		return
@@ -453,16 +391,6 @@ func (v *validator) refuseSuppliedName(file, what, name string) {
 		Detail:   "Reserved here: " + strings.Join(RequestBuiltins, ", ") + ".",
 		Hint:     "Call the " + what + " something else.",
 	})
-}
-
-// credential finds a configured credential by name, or nil.
-func (v *validator) credential(name string) *Credential {
-	for i := range v.cfg.Global.Credential {
-		if v.cfg.Global.Credential[i].Name == name {
-			return &v.cfg.Global.Credential[i]
-		}
-	}
-	return nil
 }
 
 // noteCredentialVariable says when an input reads the environment variable a

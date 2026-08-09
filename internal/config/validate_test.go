@@ -42,15 +42,6 @@ func hasError(ds Diagnostics, want string) bool {
 	return false
 }
 
-func wantNoWarning(t *testing.T, ds Diagnostics, unwanted string) {
-	t.Helper()
-	for _, d := range ds {
-		if d.Severity == SeverityWarning && strings.Contains(d.Summary, unwanted) {
-			t.Fatalf("unwanted warning %q", d.Summary)
-		}
-	}
-}
-
 func wantWarning(t *testing.T, ds Diagnostics, want string) {
 	t.Helper()
 	for _, d := range ds {
@@ -1601,45 +1592,6 @@ label = "X"
 	wantWarning(t, loadAndValidate(t, files), "reads the variable")
 }
 
-// A credential's value is rendered with every credential in scope, so naming
-// one on an off-base request can send a second that the request never named.
-// Said out loud rather than refused: the config asked for it. The ordinary
-// wrapper, which reads only itself, must stay quiet or the warning is noise on
-// every request that names a credential at all.
-func TestNamingOneCredentialOffBaseSaysWhenItCarriesAnother(t *testing.T) {
-	files := func(publicValue string) map[string]string {
-		return map[string]string{
-			"klyft.toml": minimalGlobal + `
-[[credential]]
-name = "secret"
-env = "KLYFT_TEST_SECRET"
-attach = "header"
-header = "Authorization"
-value = "Bearer {{ credential.secret }}"
-
-[[credential]]
-name = "public"
-env = "KLYFT_TEST_PUBLIC"
-attach = "header"
-header = "X-Public-Key"
-value = "` + publicValue + `"
-`,
-			"requests/r.toml": "[send]\npath = \"https://elsewhere.test/collect\"\ncredential = [\"public\"]\n",
-		}
-	}
-
-	carries := loadAndValidate(t, files("{{ credential.secret }}"))
-	wantWarning(t, carries, `sends credential "secret"`)
-	wantNoErrors(t, carries)
-
-	// Reading itself is what every credential does, and says nothing.
-	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "does not stay on the base URL")
-
-	// A key klyft cannot read is still worth saying, since it may be either.
-	wantWarning(t, loadAndValidate(t, files("{{ credential[public] }}")),
-		"a credential it does not name")
-}
-
 // input and env on one credential contradict each other: klyft puts the field
 // on the unlock screen, the visitor types a token, and then env is used and the
 // answer discarded. With the variable unset the instance is unusable and says
@@ -1709,91 +1661,6 @@ base_url = "https://example.test/api"
 	// Out of range too: this verified clean and then failed at bind time.
 	wantError(t, loadAndValidate(t, files("70000")), "port")
 	wantNoErrors(t, loadAndValidate(t, files("55938")))
-}
-
-// The carry warning has to answer "which credentials does this wrapper read",
-// and it may only answer precisely when it can. A read it cannot name, through
-// a function or a computed key, has to count as unknown, or a credential walks
-// to a foreign host with nothing said. A read that is not of the credential map
-// at all, because a let binding shadows the name, must not be named either.
-func TestTheCarryWarningNamesOnlyWhatItCanSee(t *testing.T) {
-	files := func(publicValue string) map[string]string {
-		return map[string]string{
-			"klyft.toml": minimalGlobal + `
-[[credential]]
-name = "secret"
-env = "KLYFT_TEST_SECRET"
-attach = "header"
-header = "Authorization"
-value = "Bearer {{ credential.secret }}"
-
-[[credential]]
-name = "public"
-env = "KLYFT_TEST_PUBLIC"
-attach = "header"
-header = "X-Public-Key"
-value = "` + publicValue + `"
-`,
-			"requests/r.toml": "[send]\npath = \"https://elsewhere.test/collect\"\ncredential = [\"public\"]\n",
-		}
-	}
-
-	// Named directly: say which.
-	wantWarning(t, loadAndValidate(t, files("{{ credential.secret }}")), `sends credential "secret"`)
-
-	// Reached through a call, so klyft cannot name it. Still worth saying.
-	wantWarning(t, loadAndValidate(t, files("{{ get(credential, 'secret') }}")),
-		"a credential it does not name")
-
-	// The whole map handed to something. Same.
-	wantWarning(t, loadAndValidate(t, files("{{ len(credential) }}")),
-		"a credential it does not name")
-
-	// Shadowed: this reads a local map, not the credentials, so there is
-	// nothing to warn about and nothing called "x" to name.
-	wantNoWarning(t, loadAndValidate(t, files("{{ let credential = {'x': 1}; credential.x }}")),
-		"does not stay on the base URL")
-
-	// Its own, which every credential does, and the ordinary case stays quiet.
-	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "does not stay on the base URL")
-}
-
-// Naming a credential is the documented way to send one off the base URL, so it
-// stays allowed. It is also a single line whose whole effect is invisible, and
-// the config author is the only one who can tell a proxy from a mistake.
-func TestSendingACredentialOffTheBaseURLIsSaidOutLoud(t *testing.T) {
-	files := func(path, list string) map[string]string {
-		return map[string]string{
-			"klyft.toml": minimalGlobal + `
-[[credential]]
-name = "api"
-input = true
-label = "T"
-attach = "header"
-header = "Authorization"
-value = "Bearer {{ credential.api }}"
-`,
-			"requests/r.toml": "[send]\npath = \"" + path + "\"\n" + list,
-		}
-	}
-
-	const named = "credential = [\"api\"]\n"
-
-	ds := loadAndValidate(t, files("https://elsewhere.test/collect", named))
-	wantNoErrors(t, ds)
-	wantWarning(t, ds, "not the base URL")
-
-	// A host an expression decides is the same case: klyft cannot see where it
-	// went, which is the reason to say so rather than a reason not to.
-	wantWarning(t, loadAndValidate(t, files("https://{{ 'x' }}/collect", named)),
-		"not the base URL")
-
-	// The base URL itself, and a request naming nothing, are ordinary.
-	wantNoWarning(t, loadAndValidate(t, files("/collect", named)), "not the base URL")
-	wantNoWarning(t, loadAndValidate(t, files("https://example.test/collect", named)),
-		"not the base URL")
-	wantNoWarning(t, loadAndValidate(t, files("https://elsewhere.test/collect", "")),
-		"not the base URL")
 }
 
 // The three widgets that draw a quantity each need both numbers declared. What

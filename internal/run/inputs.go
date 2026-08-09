@@ -19,11 +19,7 @@ func (b *Builder) resolveInputs(
 	// Credentials are addressable as credential.<name> wherever a request may
 	// attach one.
 	if len(b.credentials) > 0 {
-		creds := make(map[string]any, len(b.credentials))
-		for k, v := range b.credentials {
-			creds[k] = v
-		}
-		local[config.BuiltinCredential] = creds
+		local[config.BuiltinCredential] = credentialScope(b.credentials)
 	}
 
 	// Sorted, so a default reading a sibling sees the same order klyft checked at
@@ -143,5 +139,13 @@ func (b *Builder) valueOf(v config.Value, scope eval.Scope) (any, error) {
 	if !v.IsExpr() {
 		return v.Literal, nil
 	}
-	return b.cache.Eval(string(v.Expr), scope)
+	out, err := b.cache.Eval(string(v.Expr), scope)
+	if err == nil {
+		// Every wire block goes through here, which with the path is the whole of
+		// what the docs sanction reading a credential in. What one of them made of
+		// a credential is what goes on the wire, so it is what an upstream can
+		// hand back and what the scrub has to know.
+		b.noteSecret(string(v.Expr), scope, eval.Stringify(out))
+	}
+	return out, err
 }

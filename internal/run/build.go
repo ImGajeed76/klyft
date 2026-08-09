@@ -33,6 +33,10 @@ type Builder struct {
 	// secrets accumulates what each credential-reading expression rendered to
 	// during one build. Reset per build; handed to the executor on Built.
 	secrets []string
+
+	// notingOff suppresses that capture while a render with no real credential
+	// in it runs, so the scrub never learns a spelling that holds no secret.
+	notingOff bool
 }
 
 // NewBuilder makes a builder for one config and one visitor's credentials.
@@ -161,6 +165,7 @@ func (b *Builder) buildURL(r *config.Request, scope eval.Scope) (*url.URL, bool,
 	if err != nil {
 		return nil, false, fmt.Errorf("path: %w", err)
 	}
+	b.noteSecret(string(r.Send.Path), scope, rawPath)
 	target, relative, err := b.resolveURL(rawPath)
 	if err != nil {
 		return nil, false, err
@@ -177,8 +182,15 @@ func (b *Builder) safeURL(r *config.Request, scope eval.Scope, target *url.URL) 
 	if len(b.credentials) == 0 {
 		return target.String()
 	}
+
+	// This render has no secret in it by construction, so nothing it produces is
+	// one. Without this the scrub learns the blanked spelling and redacts it out
+	// of every later message.
+	b.notingOff = true
+	defer func() { b.notingOff = false }()
+
 	blank := maps.Clone(scope)
-	blank[config.BuiltinCredential] = blankValues(b.credentials)
+	blank[config.BuiltinCredential] = decoyValues(b.credentials, "")
 	safe, _, err := b.buildURL(r, blank)
 	if err != nil {
 		// Only reachable from a path that is nothing but a credential. The
@@ -234,14 +246,19 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 	return &joined, true, nil
 }
 
-// noteSecret records rendered text when a credential is what made it that.
+// noteSecret records rendered text that carries a credential's own bytes.
 //
-// Rendered a second time with every credential blank: what changes is what the
-// secret contributed, what does not is the config's own words. Without the
-// comparison a credential holding "" turns the literal "Bearer " into a
-// redaction target, and klyft rewrites its own text wherever it appears.
+// Rendered again with each credential replaced by a run of the same length.
+// What changes is what the secret's bytes contributed; what stays the same is
+// the config's own words, a branch on whether a credential is set, and a
+// measure of how long one is. Both halves matter: without the comparison klyft
+// redacts the literal "production" out of its own config, and without recording
+// what changed a token any expression encoded goes out unwatched.
+//
+// Two decoys, because one that happened to equal the real credential would
+// compare equal and read as carrying nothing.
 func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string) {
-	if rendered == "" || len(b.credentials) == 0 {
+	if rendered == "" || len(b.credentials) == 0 || b.notingOff {
 		return
 	}
 
@@ -250,20 +267,40 @@ func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string) {
 		return
 	}
 
-	blank := maps.Clone(scope)
-	blank[config.BuiltinCredential] = blankValues(b.credentials)
-	if without, err := b.cache.EvalString(src, blank); err == nil && without == rendered {
-		return
+	for _, fill := range []string{"a", "b"} {
+		decoy := maps.Clone(scope)
+		decoy[config.BuiltinCredential] = decoyValues(b.credentials, fill)
+		if out, err := b.cache.EvalString(src, decoy); err == nil && out != rendered {
+			b.secrets = append(b.secrets, rendered)
+			return
+		}
 	}
-	b.secrets = append(b.secrets, rendered)
 }
 
-// blankValues is the credential map with every value emptied, keys intact so an
-// expression reaching for one still finds it.
-func blankValues(credentials map[string]string) map[string]string {
+// decoyValues is the credential map with every value replaced by a run of the
+// same length, keys intact so an expression reaching for one still finds it.
+//
+// Same length, so an expression that only measures a credential renders
+// identically and is not mistaken for one that spells it out.
+func decoyValues(credentials map[string]string, fill string) map[string]any {
 	out := make(map[string]string, len(credentials))
-	for name := range credentials {
-		out[name] = ""
+	for name, v := range credentials {
+		out[name] = strings.Repeat(fill, len(v))
+	}
+	return credentialScope(out)
+}
+
+// credentialScope is how a credential map looks to an expression.
+//
+// One place, because a decoy render has to be indistinguishable in shape from
+// the real one. A name nothing declares reads as nil on map[string]any and as
+// "" on map[string]string, so building the two differently makes an expression
+// that branches on a missing credential render differently for reasons that
+// have nothing to do with the secret.
+func credentialScope(credentials map[string]string) map[string]any {
+	out := make(map[string]any, len(credentials))
+	for name, v := range credentials {
+		out[name] = v
 	}
 	return out
 }

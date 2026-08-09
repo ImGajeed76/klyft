@@ -2194,3 +2194,44 @@ func TestAFormInputTakesItsDefaultBeforeComplainingAboutTheEnvironment(t *testin
 		t.Errorf("warned about a declaration load accepts:\n%s", logged.String())
 	}
 }
+
+// A destructive action without a confirm is a load error, klyft-opening buttons
+// included. The anchor branch never wrote the attribute, so klyft demanded a
+// confirmation and then never asked it: the author reads their config as
+// guarded and one click tears the thing down.
+func TestAKlyftButtonAsksItsConfirmLikeAnyOther(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "button"
+label = "Tear down"
+style = "destructive"
+klyft = "flow"
+confirm = "This wipes everything. Continue?"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+row_name = "{{ id }}"
+
+  [[widget.column]]
+  type = "button"
+  label = "Wipe"
+  style = "destructive"
+  klyft = "flow"
+  confirm = "Wipe {{ id }}?"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	if n := strings.Count(body, "data-confirm"); n < 2 {
+		t.Errorf("%d of the 2 destructive klyft buttons carry their confirm", n)
+	}
+}

@@ -146,6 +146,7 @@
 {{define "row-button"}}
 {{if and .Href (not .Disabled)}}
   <a href="{{.Href}}" class="k-btn k-btn-sm {{.ButtonClass}}"
+     {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}
      aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
     {{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
     <span>{{.Text}}</span>
@@ -195,7 +196,8 @@
        that assigns to window.location. A disabled one stays a button, because
        an anchor cannot be disabled and would simply still work. */}}
   {{if and .Href (not .Disabled)}}
-    <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full">
+    <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full"
+       {{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}>
       {{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
       <span class="k-truncate">{{.Label}}</span>
     </a>

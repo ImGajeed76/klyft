@@ -1,8 +1,9 @@
-# Atlas's usage, and the example's charts.
+# Atlas's usage. Every widget klyft draws appears once on this page, which makes
+# it the example's gallery as well as a real dashboard.
 #
-# Read top to bottom the page answers three questions in the order someone
-# actually asks them: what is happening (the trend), how much room is left (the
-# plan), and where it is going (per service).
+# Read top to bottom it answers the questions in the order someone asks them:
+# is anything wrong (the badge), what is happening (the trend), how much room is
+# left (the plan), where it is going (per service), and what to do about it.
 
 title = "Usage"
 refresh = "10s"
@@ -12,6 +13,31 @@ use = "project-metrics"
 
   [request.input]
   project = "atlas"
+
+# The one thing worth knowing before anything else, so it goes first. Which of
+# an API's numbers counts as trouble is the config's call: klyft has no idea
+# that being over a memory limit is bad news.
+[[widget]]
+type = "badge"
+span = 4
+label = "Plan"
+value = "{{ over_limit > 0 ? over_limit == 1 ? '1 service over limit' : string(over_limit) + ' services over limit' : 'Within plan' }}"
+tone = "{{ over_limit > 0 ? 'bad' : 'good' }}"
+
+[[widget]]
+type = "stat"
+span = 4
+label = "Requests, 24h"
+value = "{{ total_requests }}"
+empty = "0"
+
+# Straight from the API rather than written here, so the page cannot disagree
+# with the window the numbers actually cover.
+[[widget]]
+type = "text"
+span = 4
+label = "Window"
+value = "{{ window }}"
 
 # A line wants width, so it takes the row. Twenty-four points across a span of 4
 # would be a scribble.
@@ -58,3 +84,42 @@ value = "{{ memory_mb }}"
 max = "{{ memory_limit }}"
 tone = "{{ memory_mb > memory_limit ? 'bad' : memory_mb * 10 >= memory_limit * 8 ? 'warn' : 'good' }}"
 empty = "Nothing deployed, so nothing is using memory."
+
+# The same services the bars draw, as numbers you can read off rather than
+# compare. A chart answers "which is biggest"; a table answers "what exactly".
+# Worth both here because they are answering different questions.
+[[widget]]
+type = "table"
+span = 8
+label = "Services"
+source = "{{ services }}"
+row_name = "{{ service }}"
+empty = "Nothing deployed to Atlas."
+
+  [[widget.column]]
+  label = "Service"
+  value = "{{ service }}"
+
+  [[widget.column]]
+  label = "Requests"
+  value = "{{ requests }}"
+
+  [[widget.column]]
+  label = "Memory"
+  value = "{{ memory_mb }} MB"
+
+  [[widget.column]]
+  label = "Within plan"
+  type = "badge"
+  value = "{{ memory_mb > memory_limit ? 'over' : 'ok' }}"
+  tone = "{{ memory_mb > memory_limit ? 'bad' : 'good' }}"
+
+# Secondary, not primary: nothing on this page is urgent, and the loudest thing
+# on a dashboard should not be the button that changes something.
+[[widget]]
+type = "button"
+span = 4
+label = "Deploy a service"
+icon = "rocket"
+style = "secondary"
+klyft = "deploy"

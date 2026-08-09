@@ -20,3 +20,8 @@ window = "{{ response.data.window }}"
 deployments_used = "{{ response.data.plan.deployments }}"
 deployment_limit = "{{ response.data.plan.deployment_limit }}"
 memory_limit = "{{ response.data.plan.memory_limit_mb }}"
+
+# Derived here rather than in four widgets. An expression written once in the
+# request is one thing to correct when the API changes shape.
+total_requests = "{{ sum(map(response.data.services, .requests)) }}"
+over_limit = "{{ len(filter(response.data.services, .memory_mb > response.data.plan.memory_limit_mb)) }}"

@@ -246,6 +246,8 @@
   </div>
   {{if .Track}}
     {{template "track" .Track}}
+  {{else if .Problem}}
+    {{template "widget-problem" .}}
   {{else if .Empty}}
     <div class="k-help">{{.Empty}}</div>
   {{else}}
@@ -264,7 +266,9 @@
          proportions of something the page never names. */}}
     {{if .Bars}}<span class="k-help shrink-0">of {{(index .Bars 0).Track.Scale}}</span>{{end}}
   </div>
-  {{if .Bars}}
+  {{if .Problem}}
+    {{template "widget-problem" .}}
+  {{else if .Bars}}
     {{/* A list rather than a grid: at span 3 the labels and numbers still have
          somewhere to go, and the rows keep their reading order. */}}
     <ul class="flex flex-col gap-2">
@@ -330,6 +334,8 @@
       {{if .Spark.Crowded}}<span>{{.Spark.Points}} points, too many to point at</span>{{end}}
       <span>{{.Spark.High}}</span>
     </div>
+  {{else if .Problem}}
+    {{template "widget-problem" .}}
   {{else}}
     <div class="k-help">{{.Empty}}</div>
   {{end}}
@@ -344,6 +350,18 @@
      {{if .Label}}aria-label="{{.Label}}"{{end}}>
   <div class="k-track-fill {{.Class}}" style="{{.Fill}}"></div>
 </div>
+{{end}}
+
+
+{{/* Why a quantity drew nothing, when the reason is klyft and not the data.
+     Deliberately not the author's `empty` sentence: that one says the source
+     had nothing in it, and reusing it here puts a claim on the page that never
+     happened. This says what klyft could not read, and nothing about the API. */}}
+{{define "widget-problem"}}
+<p class="k-help flex items-start gap-2">
+  <span class="mt-0.5 flex-none text-destructive">{{icon "circle-alert" 14}}</span>
+  <span>{{.Problem}}</span>
+</p>
 {{end}}
 
 

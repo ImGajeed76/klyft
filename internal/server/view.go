@@ -192,11 +192,15 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	case config.WidgetProgress:
 		s.buildProgress(view, w, scope, &out)
 	case config.WidgetBar:
-		out.Bars = s.buildBars(view, w, scope)
+		s.buildBars(view, w, scope, &out)
 	case config.WidgetSparkline:
-		out.Spark = web.Sparkline(s.series(view, w, scope),
+		points, skipped := s.series(view, w, scope)
+		out.Spark = web.Sparkline(points,
 			s.bound(view, "sparkline min", w.Min, scope),
 			s.bound(view, "sparkline max", w.Max, scope))
+		if out.Spark == nil && skipped > 0 {
+			out.Problem = problemNoValues
+		}
 	default:
 		// stat, text, badge and button are drawn from the fields already set
 		// above and need nothing built for them.
@@ -206,18 +210,25 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 
 // buildProgress measures one value against the scale the config declared.
 //
-// A value or a max that is not a number leaves the widget with no fill and no
-// value, which is the empty state: klyft would rather draw nothing than draw a
-// bar whose length it made up.
+// A number klyft cannot read leaves no fill and no value, and says which one it
+// was. It does not fall back to the author's `empty` sentence: that sentence
+// describes a source with nothing in it, which is a different thing.
 func (s *Server) buildProgress(
 	view *config.View, w *config.Widget, scope eval.Scope, out *web.WidgetView,
 ) {
 	value, okValue := s.number(view, "progress value", w.Value, scope)
 	scale, okMax := s.number(view, "progress max", w.Max, scope)
-	if !okValue || !okMax || scale <= 0 {
+	switch {
+	case !okValue:
+		out.Problem, out.Value = problemValue, ""
+		return
+	case !okMax:
+		out.Problem, out.Value = problemMax, ""
+		return
+	case scale <= 0:
 		// A scale of zero or less has no proportion to give. Drawing 0% would
 		// state an answer to a question that has none.
-		out.Value = ""
+		out.Problem, out.Value = problemMaxZero, ""
 		return
 	}
 	track := web.Track(value, scale, s.render(string(w.Tone), scope), w.Label)
@@ -228,28 +239,45 @@ func (s *Server) buildProgress(
 //
 // The scale is evaluated once against the view rather than per row, so the rows
 // are comparable to each other, which is the only reason to draw them together.
-func (s *Server) buildBars(view *config.View, w *config.Widget, scope eval.Scope) []web.BarView {
+func (s *Server) buildBars(
+	view *config.View, w *config.Widget, scope eval.Scope, out *web.WidgetView,
+) {
 	scale, ok := s.number(view, "bar max", w.Max, scope)
-	if !ok || scale <= 0 {
-		return nil
+	switch {
+	case !ok:
+		out.Problem = problemMax
+		return
+	case scale <= 0:
+		out.Problem = problemMaxZero
+		return
 	}
 
 	items := s.items(view, w, scope)
-	out := make([]web.BarView, 0, len(items))
+	bars := make([]web.BarView, 0, len(items))
+	skipped := 0
 	for i, item := range items {
 		rowScope := rowScopeOf(scope, item, i)
 		value, isNumber := s.number(view, "bar value", w.Value, rowScope)
 		if !isNumber {
+			skipped++
 			continue
 		}
 		label := s.render(string(w.RowName), rowScope)
-		out = append(out, web.BarView{
+		bars = append(bars, web.BarView{
 			Label: label,
 			Value: s.render(string(w.Value), rowScope),
 			Track: web.Track(value, scale, s.render(string(w.Tone), rowScope), label),
 		})
 	}
-	return out
+
+	// A source with items in it, none of which measured, is not an empty
+	// source. Saying "nothing is deployed" above a table listing four services
+	// is klyft describing a state that did not happen.
+	if len(bars) == 0 && skipped > 0 {
+		out.Problem = problemNoValues
+		return
+	}
+	out.Bars = bars
 }
 
 // series is a sparkline's points, skipping any item whose value is not a
@@ -258,18 +286,21 @@ func (s *Server) buildBars(view *config.View, w *config.Widget, scope eval.Scope
 // row_name names the point for its tooltip. klyft cannot know that index 3
 // means three hours ago, so an unset one leaves the tooltip showing the value
 // and nothing else, which is all klyft can honestly say about it.
-func (s *Server) series(view *config.View, w *config.Widget, scope eval.Scope) []web.SparkDatum {
+func (s *Server) series(
+	view *config.View, w *config.Widget, scope eval.Scope,
+) (points []web.SparkDatum, skipped int) {
 	items := s.items(view, w, scope)
-	out := make([]web.SparkDatum, 0, len(items))
+	points = make([]web.SparkDatum, 0, len(items))
 	for i, item := range items {
 		rowScope := rowScopeOf(scope, item, i)
 		v, ok := s.number(view, "sparkline value", w.Value, rowScope)
 		if !ok {
+			skipped++
 			continue
 		}
-		out = append(out, web.SparkDatum{Value: v, Label: s.render(string(w.RowName), rowScope)})
+		points = append(points, web.SparkDatum{Value: v, Label: s.render(string(w.RowName), rowScope)})
 	}
-	return out
+	return points, skipped
 }
 
 // items evaluates a widget's source into the list it iterates.
@@ -282,6 +313,15 @@ func (s *Server) items(view *config.View, w *config.Widget, scope eval.Scope) []
 	items, _ := eval.List(source)
 	return items
 }
+
+// What a quantity widget says when klyft, rather than the data, is the reason
+// it drew nothing. Written once so the three widgets cannot word it three ways.
+const (
+	problemValue    = "value is not a number"
+	problemMax      = "max is not a number"
+	problemMaxZero  = "max is not above zero"
+	problemNoValues = "no value is a number"
+)
 
 // bound evaluates one end of a declared scale, or answers nil when the config
 // declared none. A bound that will not evaluate is also nil: the line then

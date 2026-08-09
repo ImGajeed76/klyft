@@ -361,6 +361,15 @@ type WidgetView struct {
 	// value to a meaning lives in one testable place.
 	BadgeClass string
 
+	// Problem says why a quantity widget drew nothing, when the reason is klyft
+	// rather than the data.
+	//
+	// Separate from Empty, which is the config author's sentence for a source
+	// with nothing in it. Borrowing that sentence for a value klyft could not
+	// read makes the page state a condition that did not happen: "nothing is
+	// using memory" above a table listing four services.
+	Problem string
+
 	// Track is a progress widget's measurement, or nil when it had no numbers to
 	// measure and draws its empty state instead.
 	Track *TrackView

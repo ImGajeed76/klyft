@@ -217,7 +217,7 @@ projects = "{{ map(response.data, .id) }}"
 count = "{{ len(response.data) }}"
 ```
 
-The name `response` holds the parsed body. It is available here, in `[meta]`, in `success`, and throughout the poll block, both its `[input]` wiring and its conditions.
+The name `response` holds the parsed body. It is available here, in `[meta]`, in `success` and `error`, and throughout the poll block, both its `[input]` wiring and its conditions.
 
 !!! note "An output that will not evaluate fails the request"
     It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.

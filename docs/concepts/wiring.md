@@ -140,7 +140,7 @@ A few names come from klyft rather than from your config. Each is available only
 
 | Name | Available in | What it holds |
 | ------------ | ------------------------------------------------------------ | ------------- |
-| `response`   | A request's `[output]`, `[meta]`, `success`, and its whole poll block | The parsed body of the call that just ran. |
+| `response`   | A request's `[output]`, `[meta]`, `success`, `error`, and its whole poll block | The parsed body of the call that just ran. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
 | `row`        | A column's `value` and `disabled`, a column button's `confirm` and `input`, and a table's `row_name` | The current row. |
 | `index`      | The same places as `row`                                     | The current row's position. |

@@ -113,14 +113,15 @@ A `request` file is not a sequence, so it does not follow this pattern. It is on
 
 ## Submit is deliberately outside the order
 
-A klyft is steps, then submit, then what it leaves behind. The `[[submit]]` entries are not part of the block order: they always run after every step, in their own order. Neither is `[meta]`, which renders last of all, because it describes what the submits produced.
+A klyft is steps, then submit, then what it leaves behind. The `[[submit]]` entries are not part of the block order: they always run after every step, in their own order. Neither is `[meta]`, which straddles them: its `title` renders as soon as the steps are walked, so the run panel has a label while the work is going, and every other key renders once the submits are done and their outputs exist.
 
 ```mermaid
 graph LR
     S1["step: pick target"] --> S2["step: choose size"]
     S2 --> R["review"]
-    R --> SUB["submit: the only writes"]
-    SUB --> M["meta: the result"]
+    R --> T["meta title: names the run"]
+    T --> SUB["submit: the only writes"]
+    SUB --> M["the rest of meta: the result"]
 ```
 
 That separation is the safety model. Submit is the only place in a klyft where a write happens, so there is exactly one path that changes anything and one place that records what it did.

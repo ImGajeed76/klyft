@@ -33,14 +33,16 @@ docolin:
 
 !!! output "klyft help"
     ```text
-    klyft, klyft serve    run the server
-    klyft verify          check the config and report problems
-    klyft apply           check, then reload the running server
-    klyft install         install the systemd service
-    klyft debug           run on its own port, refusing writes
-    klyft version         print the version
+      klyft renders a web UI from TOML configuration files.
 
-    -config <dir>         config directory (default /etc/klyft)
+        klyft, klyft serve    run the server
+        klyft verify          check the config and report problems
+        klyft apply           check, then reload the running server
+        klyft install         install the systemd service
+        klyft debug           run on its own port, refusing writes
+        klyft version         print the version
+
+        -config <dir>         config directory (default /etc/klyft)
     ```
 
 Every command except `version` takes `-config <dir>`, defaulting to `/etc/klyft`. `klyft help` prints the same summary as above.

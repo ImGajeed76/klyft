@@ -400,7 +400,10 @@
     a.className =
       "pointer-events-auto inline-flex h-7 w-7 items-center justify-center rounded " +
       "text-muted-foreground hover:bg-muted hover:text-foreground";
-    a.setAttribute("aria-label", "See results");
+    // Named after the run, the way the row button beside it is. Every link
+    // saying only "See results" gives a screen reader a list of identical
+    // controls with nothing to tell them apart.
+    a.setAttribute("aria-label", "See results for " + runLabel(r));
     a.appendChild(ic);
     return a;
   }

@@ -263,8 +263,10 @@
     var slot = document.createElement("span");
     slot.className = "w-20 flex-none";
 
+    // No class of its own when the server sent none, for a run recorded before
+    // the field existed: the base badge is already the neutral one.
     var el = document.createElement("span");
-    el.className = "k-badge " + (item.badge || "k-badge-idle");
+    el.className = item.badge ? "k-badge " + item.badge : "k-badge";
     el.textContent = item.outcome || "running";
 
     slot.appendChild(el);
@@ -298,49 +300,44 @@
 
   // runRow draws one row. A klyft expands to the requests it ran; a request
   // opens its own details, which is the only thing that has any.
+  //
+  // The row's click target is a button stretched behind the cells rather than
+  // wrapped around them. A klyft's result link has to sit among the cells, and
+  // HTML has no way to put one control inside another.
   function runRow(r) {
     var li = document.createElement("li");
     var klyft = isKlyft(r);
     var steps = r.steps || [];
     var open = !!expanded[r.id];
     var opens = klyft || hasRunDetails(r);
+    var nameID = "run-name-" + r.id;
 
-    var head = document.createElement(opens ? "button" : "div");
-    head.className = "flex w-full items-center gap-3 px-4 py-2 text-left text-sm md:px-6";
-    head.dataset.runHead = r.id;
+    // The button fills this, not the whole li: the requests a klyft expands to
+    // sit below, and a click target stretched over them would eat their clicks.
+    var band = document.createElement("div");
+    band.className = "relative" + (opens ? " hover:bg-muted" : "");
+    if (opens) band.appendChild(runHead(r, klyft, open, nameID));
 
-    if (opens) {
-      head.type = "button";
-      head.className += " hover:bg-muted";
-      if (klyft) {
-        head.setAttribute("aria-expanded", open ? "true" : "false");
-        head.setAttribute("aria-controls", stepListID(r.id));
-        head.addEventListener("click", function () {
-          expanded[r.id] = !expanded[r.id];
-          // Re-rendering replaces this button, so focus has to be put back.
-          renderRuns();
-          refocusRun(r.id);
-        });
-      } else {
-        head.setAttribute("aria-haspopup", "dialog");
-        head.addEventListener("click", function () {
-          showRunDetails(r);
-        });
-      }
-    }
+    // Over the button, and inert, so a click anywhere but the result link
+    // reaches the row.
+    var row = document.createElement("div");
+    row.className =
+      "pointer-events-none relative flex items-center gap-3 px-4 py-2 text-sm md:px-6";
 
-    head.appendChild(badgeFor(r));
+    row.appendChild(badgeFor(r));
 
     // What kind of row this is, before anything is read: nothing else on the
     // row says which.
-    head.appendChild(slot("w-4", klyft ? icon("klyft") : null));
+    row.appendChild(slot("w-4", klyft ? icon("klyft") : null));
 
     var name = document.createElement("span");
+    name.id = nameID;
     name.className = "min-w-0 flex-1 truncate " + (r.title ? "" : "k-ident");
     name.textContent = runLabel(r);
-    head.appendChild(name);
+    row.appendChild(name);
 
-    head.appendChild(timeCell(r));
+    row.appendChild(slot("w-7", r.result ? resultLink(r) : null));
+    row.appendChild(timeCell(r));
 
     var chev = null;
     if (opens) {
@@ -348,8 +345,9 @@
       // Down while the requests are showing, right while they are not.
       if (chev && klyft && open) chev.style.transform = "rotate(90deg)";
     }
-    head.appendChild(slot("w-3.5", chev));
-    li.appendChild(head);
+    row.appendChild(slot("w-3.5", chev));
+    band.appendChild(row);
+    li.appendChild(band);
 
     // A failure is the reason someone looked, so it stays on the row rather
     // than only behind a click.
@@ -362,6 +360,52 @@
 
     if (open && klyft) li.appendChild(stepList(steps, stepListID(r.id)));
     return li;
+  }
+
+  // runHead is the row's click target, filling it from behind. It shows no text
+  // of its own, so it borrows the row's name for one.
+  function runHead(r, klyft, open, nameID) {
+    var head = document.createElement("button");
+    head.type = "button";
+    head.className = "absolute inset-0 w-full";
+    head.dataset.runHead = r.id;
+    head.setAttribute("aria-labelledby", nameID);
+
+    if (klyft) {
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      head.setAttribute("aria-controls", stepListID(r.id));
+      head.addEventListener("click", function () {
+        expanded[r.id] = !expanded[r.id];
+        // Re-rendering replaces this button, so focus has to be put back.
+        renderRuns();
+        refocusRun(r.id);
+      });
+    } else {
+      head.setAttribute("aria-haspopup", "dialog");
+      head.addEventListener("click", function () {
+        showRunDetails(r);
+      });
+    }
+    return head;
+  }
+
+  // resultLink leaves the panel for what the klyft's meta recorded. The only
+  // thing on a row that is not the row.
+  function resultLink(r) {
+    var ic = icon("result");
+    if (!ic) return null;
+
+    // A sized box rather than padding: an inline anchor takes its height from
+    // the line and would reach into the rows above and below, where its click
+    // target has no business being.
+    var a = document.createElement("a");
+    a.href = r.result;
+    a.className =
+      "pointer-events-auto inline-flex h-7 w-7 items-center justify-center rounded " +
+      "text-muted-foreground hover:bg-muted hover:text-foreground";
+    a.setAttribute("aria-label", "See results");
+    a.appendChild(ic);
+    return a;
   }
 
   // stepListID is built at both ends of the aria-controls reference, so it lives

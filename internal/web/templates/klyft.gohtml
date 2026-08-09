@@ -380,12 +380,12 @@
     <span class="k-badge {{.RunBadge}} mt-1 flex-none">{{.RunOutcome}}</span>
   </div>
 
-  {{if ne .RunOutcome "ok"}}
+  {{if and (ne .RunOutcome "ok") .RunMessage}}
     {{/* The badge says it went wrong, this says what went wrong. What ran is
          collapsed, so without this the reason is behind a click. */}}
     <p class="mb-4 flex items-start gap-2 text-sm text-destructive">
       <span class="mt-0.5 flex-none">{{icon "circle-alert" 16}}</span>
-      <span>{{if .RunMessage}}{{.RunMessage}}{{else}}This run did not finish.{{end}}</span>
+      <span>{{.RunMessage}}</span>
     </p>
   {{end}}
 

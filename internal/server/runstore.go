@@ -165,10 +165,16 @@ type Run struct {
 	Status   int
 	Polls    int
 
-	// Title and Details come from the unit's own [meta]. Title is empty when the
-	// config said nothing, and the panel falls back to the id.
+	// Title and Details come from the unit's own [meta]. A request run has no
+	// title until its meta renders, and the panel falls back to the request id;
+	// a klyft run starts with the klyft's own name.
 	Title   string
 	Details []run.Detail
+
+	// Named records that a klyft's meta.title rendered and replaced the name it
+	// started with. Kept rather than compared back against that name, which a
+	// config is free to declare a meta title equal to.
+	Named bool
 
 	// Steps is the whole plan, each entry filled in as its request runs.
 	//
@@ -222,6 +228,7 @@ func (s *RunStore) Rename(id, title string) {
 
 	if r, ok := s.runs[id]; ok {
 		r.Title = title
+		r.Named = true
 	}
 }
 

@@ -160,3 +160,82 @@ value = "{{ seen }}"
 		t.Error("the page carries the credential the upstream echoed back")
 	}
 }
+
+// The run screen reads any outcome that is not ok as a failure. A run klyft has
+// no record of therefore came out as Failed, with the spinner still saying
+// Starting and a note about what had been left behind: three claims about a run
+// that klyft cannot say anything about, two of them contradicting each other.
+func TestARunKlyftHasNoRecordOfIsNotDrawnAsAFailure(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	for _, path := range []string{
+		"/klyfts/flow/run/nosuchrunid",
+		"/klyfts/flow/result/nosuchrunid",
+	} {
+		w := get(t, s, path, unlocked())
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", path, w.Code)
+		}
+		body := w.Body.String()
+		for _, claim := range []string{"Failed", "Starting", "left in place"} {
+			if strings.Contains(body, claim) {
+				t.Errorf("%s claims %q about a run it knows nothing about", path, claim)
+			}
+		}
+	}
+}
+
+// The docs say a klyft that declares no keys besides title has no result
+// screen, and both the run page and the panel JSON honour that. The route did
+// not, so the one way in that does not go through them answered 200 and said
+// the run recorded nothing, which is not what happened: nothing was asked for.
+func TestAKlyftWithNoResultHasNoResultScreen(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := get(t, s, "/klyfts/flow/result/"+submitFlow(t, s, "web-01"), unlocked())
+	if w.Code != http.StatusNotFound {
+		t.Errorf("a klyft with no meta served a result screen: got %d", w.Code)
+	}
+}
+
+// A klyft may declare a meta title that happens to equal its own name. Whether
+// the run was ever renamed is recorded, so the heading does not have to guess
+// by comparing the two strings and conclude wrongly.
+func TestAMetaTitleEqualToTheKlyftsNameStillHeadsTheScreen(t *testing.T) {
+	up := newUpstream(t)
+
+	files := metaFixture()
+	files["klyfts/flow.toml"] = strings.ReplaceAll(files["klyfts/flow.toml"],
+		`title = "Touched {{ target }}"`, `title = "Flow"`)
+	s := newServer(t, up, files)
+
+	// The heading itself: the fixture also declares a meta key called Result, so
+	// the bare word appears as a row label either way.
+	body := get(t, s, "/klyfts/flow/result/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
+	if strings.Contains(body, `<h2 class="k-title">Result</h2>`) {
+		t.Error("the config declared a title and the screen replaced it with klyft's own word")
+	}
+}
+
+// Unlock exists so klyft can call the upstream. A run screen calls nothing: it
+// reads state this browser already started, addressed by an unguessable id. The
+// two sibling routes never asked, so asking here only lost the destination for
+// someone who had used Forget.
+func TestReadingAFinishedRunNeedsNoCredential(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	id := submitFlow(t, s, "web-01")
+
+	for _, path := range []string{
+		"/runs/" + id,
+		"/klyfts/flow/run/" + id,
+		"/klyfts/flow/result/" + id,
+	} {
+		if w := get(t, s, path); w.Code != http.StatusOK {
+			t.Errorf("%s without a credential: got %d, want 200", path, w.Code)
+		}
+	}
+}

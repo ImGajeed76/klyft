@@ -154,21 +154,21 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 
 	rec, ok := s.klyftRun(k, runID)
 	if !ok {
-		// Collected already, or the server restarted. Say so rather than
-		// showing an empty progress list forever.
-		view.RunDone = true
-		view.RunOutcome = "gone"
-		view.RunMessage = "This run is no longer being tracked."
-	} else {
-		view.RunDone = rec.Done()
-		view.RunOutcome = rec.Outcome
-		view.RunMessage = rec.Message
-		view.RunSteps = runStepViews(rec.Steps)
+		// Swept, restarted, or another klyft's. Said plainly rather than drawn:
+		// the screen reads any outcome that is not ok as a failure, so a run
+		// klyft has no record of came out as Failed, spinner still going, over
+		// a note about what had been left behind.
+		s.runGone(w, r)
+		return
 	}
+	view.RunDone = rec.Done()
+	view.RunOutcome = rec.Outcome
+	view.RunMessage = rec.Message
+	view.RunSteps = runStepViews(rec.Steps)
 
 	// Only once the work is over, and only when the klyft has something to
 	// say. A button reaching a half-written result would be worse than none.
-	if view.RunDone && ok && k.HasResult() {
+	if view.RunDone && k.HasResult() {
 		view.ResultHref = klyftResultHref(k, runID)
 	}
 
@@ -190,17 +190,21 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !s.hasCredentials(r) {
-		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+	// No unlock here. Unlock exists so klyft can call the upstream; this screen
+	// calls nothing and reads a run addressed by an unguessable id, which is the
+	// capability. Both sibling routes already answer without one, and asking
+	// only lost the destination for someone who had used Forget.
+	if !k.HasResult() {
+		s.renderMessage(w, r, http.StatusNotFound, "This klyft records no result",
+			"Its config declares no [meta] keys besides a title, so there is nothing to show.",
+			"The run screen has what happened.")
 		return
 	}
 
 	runID := r.PathValue("run")
 	rec, found := s.klyftRun(k, runID)
 	if !found {
-		s.renderMessage(w, r, http.StatusNotFound, "This run is gone",
-			"klyft keeps a finished run for a short while, and this one has expired.",
-			"The run panel keeps its own history in your browser.")
+		s.runGone(w, r)
 		return
 	}
 
@@ -214,13 +218,12 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The top bar already names the klyft. A run that never got a name of its
-	// own still carries the klyft's, so heading the screen with it would spend
-	// the top of the page saying one thing twice; klyft's own word for the
+	// The top bar already names the klyft, so a run that was never renamed would
+	// spend the top of the page saying one thing twice. klyft's own word for the
 	// screen goes there instead.
-	heading := rec.Title
-	if heading == klyftTitle(k) {
-		heading = "Result"
+	heading := "Result"
+	if rec.Named {
+		heading = rec.Title
 	}
 
 	view := &web.KlyftView{
@@ -246,6 +249,14 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
 		s.log.Error("rendering result", "klyft", k.ID, "error", err)
 	}
+}
+
+// runGone is the answer when a run id names nothing this klyft has: swept after
+// its TTL, lost to a restart, or belonging to something else.
+func (s *Server) runGone(w http.ResponseWriter, r *http.Request) {
+	s.renderMessage(w, r, http.StatusNotFound, "This run is gone",
+		"klyft keeps a finished run for a short while, and this one has expired.",
+		"The run panel keeps its own history in your browser.")
 }
 
 // klyftResultHref is where a finished run's result screen lives. Built here

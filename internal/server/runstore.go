@@ -212,6 +212,16 @@ func (s *RunStore) Describe(id, title string, details []run.Detail) {
 	}
 }
 
+// Rename labels a run once its config's own title has been rendered.
+func (s *RunStore) Rename(id, title string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if r, ok := s.runs[id]; ok {
+		r.Title = title
+	}
+}
+
 // DropPending removes steps that will never run, after the chain stopped early.
 //
 // Leaving them showing "pending" for ever would say the flow is still coming
@@ -241,13 +251,18 @@ func (s *RunStore) Finish(id string, res *run.Result) {
 	}
 }
 
-// FinishKlyft records how a klyft's submit ended. No description: a meta block
-// belongs to the request that declared it, and a klyft ran several.
-func (s *RunStore) FinishKlyft(id string, res *run.Result) {
+// FinishKlyft records how a klyft's submit ended, with whatever its own [meta]
+// block said about the result.
+//
+// A klyft describes itself rather than borrowing from the requests it ran: it
+// declares the block, so nothing has to be merged or guessed.
+func (s *RunStore) FinishKlyft(id string, res *run.Result, details []run.Detail) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.finishLocked(id, res)
+	if r := s.finishLocked(id, res); r != nil {
+		r.Details = details
+	}
 }
 
 // Get returns a run by id.

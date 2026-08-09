@@ -14,6 +14,13 @@ import (
 // What a run reports: the values it declared, the meta describing it, and the
 // scrub that keeps a credential out of all of it.
 
+// Redact scrubs credential values out of text a caller keeps.
+//
+// Exported for a klyft's own meta, which the server renders rather than this
+// package: without it that surface would be the one place a credential an
+// upstream echoed back could reach the run JSON unscrubbed.
+func (e *Executor) Redact(text string) string { return e.redact(text) }
+
 // redact replaces every credential value with a marker.
 func (e *Executor) redact(text string) string {
 	for _, secret := range e.secrets {

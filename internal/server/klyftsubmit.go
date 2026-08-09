@@ -207,6 +207,13 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	scope := s.walkKlyft(ctx, k, values, len(k.Step), creds).scope
 	exec := s.executorFor(creds)
 
+	// Named now rather than at the end: the panel is watching, and a run
+	// labelled with its klyft's id until it finishes tells nobody which one it
+	// was. The steps have been walked, so this reads what they collected.
+	if title := s.klyftRunTitle(k, scope); title != "" {
+		s.runs.Rename(runID, title)
+	}
+
 	last := &run.Result{Outcome: run.OutcomeOK}
 	for i := range k.Submit {
 		call := &k.Submit[i]
@@ -258,5 +265,52 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	}
 
 	s.runs.DropPending(runID)
-	s.runs.FinishKlyft(runID, last)
+	s.runs.FinishKlyft(runID, last, s.klyftResult(k, exec, scope))
+}
+
+// klyftRunTitle labels the run in the panel, from meta's title when the config
+// wrote one.
+//
+// Rendered against what the steps collected rather than what the submits
+// produced, so it is on screen while the work is still going. Load refuses a
+// title reading a submit output for that reason.
+func (s *Server) klyftRunTitle(k *config.Klyft, scope eval.Scope) string {
+	expr, ok := k.Meta[config.MetaTitle]
+	if !ok || expr.IsZero() {
+		return ""
+	}
+	text, err := s.exprCache().EvalString(string(expr), scope)
+	if err != nil {
+		s.log.Warn("klyft meta title", "klyft", k.ID, "error", err)
+		return ""
+	}
+	return text
+}
+
+// klyftResult renders a klyft's own [meta] into the facts its result screen
+// shows, against the scope the submits left behind.
+//
+// A pair that will not evaluate, or that comes out empty, is dropped, the same
+// as a request's. That is what lets a config write a fact it only sometimes
+// has: a submit that was skipped leaves its outputs unset, so the pairs reading
+// them disappear rather than claiming something that did not happen.
+func (s *Server) klyftResult(k *config.Klyft, exec *run.Executor, scope eval.Scope) []run.Detail {
+	keys := k.MetaKeys()
+	if len(keys) == 0 {
+		return nil
+	}
+
+	out := make([]run.Detail, 0, len(keys))
+	for _, name := range keys {
+		text, err := s.exprCache().EvalString(string(k.Meta[name]), scope)
+		if err != nil {
+			s.log.Warn("klyft meta", "klyft", k.ID, "key", name, "error", err)
+			continue
+		}
+		if text == "" {
+			continue
+		}
+		out = append(out, run.Detail{Name: name, Value: exec.Redact(text)})
+	}
+	return out
 }

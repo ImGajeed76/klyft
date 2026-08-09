@@ -34,3 +34,13 @@ disabled = "{{ !migrate }}"
   [submit.input]
   project = "{{ project }}"
   environment = "{{ environment }}"
+
+# What the reader leaves with. Rendered once the submits are done, so it reads
+# what they produced; the title renders earlier, from what the steps collected,
+# so the runs panel has a label while the deploy is still going.
+[meta]
+title = "Deploy {{ service }} to {{ environment }}"
+Service = "{{ service }}"
+Environment = "{{ environment }}"
+Version = "{{ version }}"
+Task = "{{ task }}"

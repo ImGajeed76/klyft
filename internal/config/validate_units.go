@@ -168,11 +168,13 @@ func (v *validator) checkView(view *View) {
 	}
 }
 
-// checkViewRequest validates a request that runs automatically on view load.
+// checkViewRequest validates a request block on a view.
 //
 // Nothing is forbidden here: the config author is trusted, and a GET can leak
-// as thoroughly as a DELETE destroys. But a mutating request wired to fire on
-// page load is legal and almost always a mistake, so it warns.
+// as thoroughly as a DELETE destroys. But a view is drawn on every page load,
+// so it runs only reads, and a block naming a write is a line that will never
+// do anything. Said rather than refused, because the answer is to move it, and
+// a config that still loads is easier to move things around in.
 func (v *validator) checkViewRequest(view *View, ref *UseRef, scope *Scope) {
 	v.checkUseRef(view.File, "request", ref, scope)
 
@@ -183,10 +185,11 @@ func (v *validator) checkViewRequest(view *View, ref *UseRef, scope *Scope) {
 	v.diags.Add(Diagnostic{
 		Severity: SeverityWarning,
 		File:     view.File,
-		Summary: fmt.Sprintf("request %q is a %s and runs automatically when this view loads",
+		Summary: fmt.Sprintf("request %q is a %s, so this block never runs",
 			ref.Use, target.MethodOrDefault()),
-		Detail: "Opening the page, refreshing it, or a browser restoring the tab\nwould all fire it.",
-		Hint:   "If that is deliberate, ignore this. Otherwise move it behind a button.",
+		Detail: "A view is drawn on every page load, so it runs only reads. This block\n" +
+			"is skipped, and anything it declares stays unset.",
+		Hint: "Move it behind a button, or into a klyft's submit.",
 	})
 }
 

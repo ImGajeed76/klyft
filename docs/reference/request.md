@@ -169,7 +169,7 @@ Omit it and the default rule applies: credentials attach only to requests resolv
 
     Naming one can send two. A credential's `value` is rendered with every credential in scope, so a named credential carries whatever its wrapper reads. `klyft verify` warns when that happens on a request leaving the base URL, and then sends what the file says: klyft does not quietly render something other than what you wrote.
 
-    A credential klyft holds no value for is not attached at all, so an `env` variable that is unset means the header is absent rather than built out of whatever else the wrapper could reach.
+    A credential klyft holds no value for still attaches whatever its `value` renders to. An unset `env` variable does not stop the header being sent, it only empties the part of it that came from that variable, so a wrapper reading something else still sends that something else. Only a value that renders to nothing at all is dropped.
 
 ## `[send.poll]`
 

@@ -38,13 +38,6 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 			continue
 		}
 
-		// Nothing of its own to send. Without this a credential klyft holds no
-		// value for still attaches, because its wrapper renders to the scheme
-		// word alone, or to whatever else it can reach.
-		if b.credentials[c.Name] == "" {
-			continue
-		}
-
 		value, err := b.credentialValue(c, scope)
 		if err != nil {
 			return err

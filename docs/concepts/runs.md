@@ -43,7 +43,7 @@ A run is either one request or a whole klyft, and the panel treats them differen
 === "A klyft"
     Started by submitting. Opening it lists the requests the klyft ran, is running, and has still to run, each with its own outcome and timing. Opening one of *those* shows that request's metadata.
 
-A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog. A klyft that declared its own [`[meta]`](../reference/klyft.md#meta) also carries an icon left of its runtime, which leaves the panel for that run's result screen.
+A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog. A klyft with a [result screen](../reference/klyft.md#the-result-screen) also carries an icon left of its runtime, which leaves the panel for it. A `[meta]` holding nothing but a `title` has no result screen, so it has no icon either.
 
 ## Five outcomes, not two
 

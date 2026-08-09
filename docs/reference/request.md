@@ -95,6 +95,11 @@ An input may not take a name a request's own scope already holds. `credential`, 
 !!! warning "Precedence when more than one applies"
     A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
 
+!!! note "A button's wiring that renders to nothing is not wired at all"
+    One exception, and it is worth knowing because the same line means two things depending on where it is written. A **button** drops any wiring that renders empty, so the input falls through to its `default`. A **klyft's `[[submit]]`** sends the empty string, because a field the reader left blank is their answer.
+
+    The reason is the table: a row that lacks the field a column wires is the ordinary way a button's wiring comes out empty, and sending `""` there would submit a value nobody chose. So `chosen = "{{ note }}"` with `note` empty sends `default` from a button and `""` from a submit.
+
 ## `[send]`
 
 The only part of a request that touches the network.

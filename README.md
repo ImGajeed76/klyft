@@ -81,7 +81,7 @@ Four kinds of file, each declaring what it needs and what it hands back:
 | --- | --- |
 | `request` | One HTTP call. The only place klyft learns anything about an API. |
 | `form` | Collects input. Controls and requests interleaved. |
-| `klyft` | A task that changes something: steps, then a submit. |
+| `klyft` | A task that changes something: steps, a submit, then the result it leaves. |
 | `view` | Displays things. Never changes anything on its own. |
 
 Three rules make the rest fall out:

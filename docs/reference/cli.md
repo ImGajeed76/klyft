@@ -98,7 +98,7 @@ It also refuses a key it does not recognise, anywhere in any file, and suggests 
 
     A key klyft ignored would be a line in the file that does nothing, which is the failure this whole design exists to prevent.
 
-The exceptions are the expressions evaluated per row, a column's `value`, `disabled`, `confirm` and `input` wiring, and a table's own `row_name`, where the names come from a row klyft has not fetched. Those it checks for syntax and no more. A column's `visible` is checked in full, since it is answered before any row exists, and so is a button column's own wiring. See [Wiring and scope](../concepts/wiring.md).
+The exceptions are the expressions evaluated per row: a column's `value`, `disabled`, `confirm` and `input` wiring, any `row_name`, and the `value` and `tone` of a `bar` or `sparkline`, where the names come from a row klyft has not fetched. Those it checks for syntax and no more. A column's `visible` is checked in full, since it is answered before any row exists, and so is a button column's own wiring. See [Wiring and scope](../concepts/wiring.md).
 
 !!! tip "Put it in CI"
     `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.

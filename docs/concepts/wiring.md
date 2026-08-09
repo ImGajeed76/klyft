@@ -142,8 +142,8 @@ A few names come from klyft rather than from your config. Each is available only
 | ------------ | ------------------------------------------------------------ | ------------- |
 | `response`   | A request's `[output]`, `[meta]`, `success`, `error`, and its whole poll block | The parsed body of the call that just ran. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
-| `row`        | A column's `value` and `disabled`, a column button's `confirm` and `input`, and a table's `row_name` | The current row. |
-| `index`      | The same places as `row`                                     | The current row's position. |
+| `row`        | A column's `value` and `disabled`, a column button's `confirm` and `input`, a `row_name`, and the `value` and `tone` of a widget that iterates | The current item of a source. |
+| `index`      | The same places as `row`                                     | The current item's position. |
 | `credential` | A request's `path`, `[send.header]`, `[send.query]` and `[send.body]`, and a credential's own `value` | The configured credentials, by name. |
 
 A column's `visible` is the one column expression `row` is not in. It is answered once for the whole table, before any row exists, because a header with cells under only some rows would not line up. klyft refuses a `row` there at load.

@@ -1,6 +1,6 @@
 ---
 title: View files
-description: "Dashboards that display what an API returns: five widgets, a twelve-column span layout that wraps in document order, and buttons that fire a request or open a klyft."
+description: "Dashboards that display what an API returns: eight widgets including charts, a twelve-column span layout that wraps in document order, and buttons that fire a request or open a klyft."
 authors:
   - handle: imgajeed
   - name: Claude
@@ -20,7 +20,7 @@ docolin:
 
   status: stable
 
-  aliases: [view, views, widget, widgets, dashboard, table, stat, badge, span, refresh]
+  aliases: [view, views, widget, widgets, dashboard, table, stat, badge, span, refresh, progress, bar, sparkline, chart, graph]
 
   prev: ./klyft.md
   next: ./klyft-toml.md
@@ -92,7 +92,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
 `max_height` caps any widget as a CSS length. A table scrolls inside the cap; anything else is clipped by it. Omit it and the widget is as tall as its content and the page scrolls, which hides nothing.
 
-## The five widgets
+## The eight widgets
 
 !!! accordion
     - **`stat`**
@@ -133,7 +133,7 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
       The tones are `good`, `warn`, `bad` and `neutral`, and an omitted `tone` is neutral too.
 
-      A `tone` written out in the file is checked at load, so `tone = "{{ 'goood' }}"` is refused rather than quietly drawing grey. One computed from a row is left alone: what it comes out as is not knowable before the data arrives. Setting a `tone` on anything but a badge is a load error, since nothing else draws one.
+      A `tone` written out in the file is checked at load, so `tone = "{{ 'goood' }}"` is refused rather than quietly drawing grey. One computed from a row is left alone: what it comes out as is not knowable before the data arrives. A `tone` is read by a `badge`, a `progress` and a `bar`, and setting one on any other type is a load error, since nothing else draws it.
 
     - **`table`**
 
@@ -150,13 +150,75 @@ A widget that says nothing about its size gets a whole row, because a sliver is 
 
       Inside a column's expressions, `row` is the current item and `index` is its position.
 
-      `row_name` says what to call a row, and only a button column reads it: a table of ten rows otherwise offers a screen reader ten buttons all announced "Roll back". Declared rather than guessed, because klyft cannot tell which of your fields a person would name a row by. Unset, a button reads only its own label.
+      `row_name` says what to call a row, and in a table only a button column reads it: a table of ten rows otherwise offers a screen reader ten buttons all announced "Roll back". Declared rather than guessed, because klyft cannot tell which of your fields a person would name a row by. Unset, a button reads only its own label.
+
+      A `bar` and a `sparkline` read `row_name` too, for the label beside a track and the name in a tooltip. It is a load error on any other type.
+
+    - **`progress`**
+
+      One value against the scale it is measured on.
+
+      ```toml
+      [[widget]]
+      type = "progress"
+      label = "Deployment slots"
+      value = "{{ used }}"
+      max = "{{ limit }}"
+      tone = "{{ used >= limit ? 'bad' : 'good' }}"
+      ```
+
+      `max` is required, and klyft will not assume 100. A proportion needs both numbers, and which one a value is out of is exactly the thing klyft cannot know about your API. Both are printed, because a bar at 80% beside a bare `8` does not say 8 of what.
+
+      A value past `max` fills the track and still prints itself. klyft cannot tell deliberate overcommit from a bug, so it shows the full bar *and* the number rather than quietly correcting either.
+
+    - **`bar`**
+
+      One track per item, all measured against one scale.
+
+      ```toml
+      [[widget]]
+      type = "bar"
+      label = "Memory per service"
+      source = "{{ services }}"
+      row_name = "{{ service }}"
+      value = "{{ memory_mb }}"
+      max = "{{ memory_limit }}"
+      ```
+
+      `value` and `tone` are evaluated once per item, with `row` and `index` in scope the same as a table's columns. `max` is evaluated once against the view instead, so every row shares a scale and comparing them means something. Scaling each row to the largest value present would be klyft deciding what the numbers are out of.
+
+      `row_name` labels the row. The scale is named once in the widget's header rather than repeated on each row.
+
+    - **`sparkline`**
+
+      A series as a shape.
+
+      ```toml
+      [[widget]]
+      type = "sparkline"
+      label = "Requests per hour"
+      source = "{{ requests }}"
+      value = "{{ row }}"
+      row_name = "{{ 24 - index }}h ago"
+      ```
+
+      No `max`, and it is refused here. A line's subject is its shape over the range it covers, so it scales to its own extent, and the high and low are printed under it as the axis it does not draw. This is the one derived number in the widget set, on the grounds that a range is arithmetic on the data rather than a claim about what the data means.
+
+      Pointing at the line shows the reading under the pointer, and `row_name` says what that reading *is*: a series is a list of numbers, and klyft cannot know that index 3 means three hours ago. Unset, the tooltip shows the number alone. The hover needs no JavaScript, and every point is reachable by keyboard.
 
     - **`button`**
 
       Fires one request or opens one klyft. See [Buttons](#buttons).
 
-Every widget takes `label` and `visible`. `empty` applies to the four that display a value, and does nothing on a button; `disabled` is the reverse, and means something only on a button. A `label` is plain text: an expression in one is refused at load, the same as a form's, because a heading that changes as you read moves the ground under you.
+Every widget takes `label` and `visible`. `empty` applies to the seven that display a value, and does nothing on a button; `disabled` is the reverse, and means something only on a button. A `label` is plain text: an expression in one is refused at load, the same as a form's, because a heading that changes as you read moves the ground under you.
+
+!!! note "A long series stops offering hover"
+    Past 96 points each hover band is under a pixel wide, so pointing at one is not something a person can do. The chart still draws every point; the hover is dropped and the caption says how many there are, rather than leaving an interaction that silently does nothing.
+
+![A view with a request sparkline being hovered, a deployment slots progress bar, and memory per service as bars](../images/charts-light.png){ .light-only }
+![A view with a request sparkline being hovered, a deployment slots progress bar, and memory per service as bars](../images/charts-dark.png){ .dark-only }
+
+The three above are one view, and it is in the example: `examples/skiff/views/usage.toml`, reading `examples/skiff/requests/project-metrics.toml`. Note what the API answers there. Every scale a chart measures against is a field in the response, not a number written into the config, so a plan change upstream moves the bars without anyone editing a file.
 
 !!! tip "`empty` is an authored empty state"
     Shown in place of the widget's value when there is none. Without it a table falls back to a flat "Nothing to show.", and a stat to a dash, which say only that klyft has nothing rather than what the reader should make of it. The right sentence depends on what the widget is, which is why writing it is worth the line.

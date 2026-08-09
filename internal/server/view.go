@@ -186,10 +186,107 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 	}
 	out.Disabled = s.off(w.Disabled, scope, "widget disabled", view.ID)
 
-	if w.Type == config.WidgetTable {
+	switch w.Type {
+	case config.WidgetTable:
 		out.Columns, out.Rows = s.buildTable(view, w, scope)
+	case config.WidgetProgress:
+		s.buildProgress(view, w, scope, &out)
+	case config.WidgetBar:
+		out.Bars = s.buildBars(view, w, scope)
+	case config.WidgetSparkline:
+		out.Spark = web.Sparkline(s.series(view, w, scope))
+	default:
+		// stat, text, badge and button are drawn from the fields already set
+		// above and need nothing built for them.
 	}
 	return out
+}
+
+// buildProgress measures one value against the scale the config declared.
+//
+// A value or a max that is not a number leaves the widget with no fill and no
+// value, which is the empty state: klyft would rather draw nothing than draw a
+// bar whose length it made up.
+func (s *Server) buildProgress(
+	view *config.View, w *config.Widget, scope eval.Scope, out *web.WidgetView,
+) {
+	value, okValue := s.number(view, "progress value", w.Value, scope)
+	scale, okMax := s.number(view, "progress max", w.Max, scope)
+	if !okValue || !okMax {
+		out.Value = ""
+		return
+	}
+	track := web.Track(value, scale, s.render(string(w.Tone), scope), w.Label)
+	out.Track = &track
+}
+
+// buildBars measures every item of a source against one scale.
+//
+// The scale is evaluated once against the view rather than per row, so the rows
+// are comparable to each other, which is the only reason to draw them together.
+func (s *Server) buildBars(view *config.View, w *config.Widget, scope eval.Scope) []web.BarView {
+	scale, ok := s.number(view, "bar max", w.Max, scope)
+	if !ok {
+		return nil
+	}
+
+	items := s.items(view, w, scope)
+	out := make([]web.BarView, 0, len(items))
+	for i, item := range items {
+		rowScope := rowScopeOf(scope, item, i)
+		value, isNumber := s.number(view, "bar value", w.Value, rowScope)
+		if !isNumber {
+			continue
+		}
+		label := s.render(string(w.RowName), rowScope)
+		out = append(out, web.BarView{
+			Label: label,
+			Value: s.render(string(w.Value), rowScope),
+			Track: web.Track(value, scale, s.render(string(w.Tone), rowScope), label),
+		})
+	}
+	return out
+}
+
+// series is a sparkline's points, skipping any item whose value is not a
+// number rather than dropping the whole line for one bad reading.
+func (s *Server) series(view *config.View, w *config.Widget, scope eval.Scope) []float64 {
+	items := s.items(view, w, scope)
+	out := make([]float64, 0, len(items))
+	for i, item := range items {
+		if v, ok := s.number(view, "sparkline value", w.Value, rowScopeOf(scope, item, i)); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// items evaluates a widget's source into the list it iterates.
+func (s *Server) items(view *config.View, w *config.Widget, scope eval.Scope) []any {
+	source, err := s.exprCache().Eval(string(w.Source), scope)
+	if err != nil {
+		s.log.Warn("widget source", "view", view.ID, "type", w.Type, "error", err)
+		return nil
+	}
+	items, _ := eval.List(source)
+	return items
+}
+
+// number evaluates one expression as a number, warning rather than failing the
+// page when it is not one. A widget that cannot measure draws its empty state.
+func (s *Server) number(
+	view *config.View, where string, e config.Expr, scope eval.Scope,
+) (float64, bool) {
+	v, err := s.exprCache().Eval(string(e), scope)
+	if err != nil {
+		s.log.Warn(where, "view", view.ID, "error", err)
+		return 0, false
+	}
+	out, ok := eval.Number(v)
+	if !ok {
+		s.log.Warn(where+" is not a number", "view", view.ID, "value", eval.Stringify(v))
+	}
+	return out, ok
 }
 
 // actionView renders everything a button needs except whether it is disabled,
@@ -259,19 +356,7 @@ func (s *Server) buildTable(
 func (s *Server) buildCells(
 	w *config.Widget, item any, index int, parent eval.Scope, shown []bool,
 ) []web.CellView {
-	rowScope := make(eval.Scope, len(parent)+8)
-	maps.Copy(rowScope, parent)
-	rowScope[config.BuiltinRow] = item
-	rowScope[config.BuiltinIndex] = index
-
-	// Flatten the row's own fields so a column can write {{ name }} rather than
-	// {{ row.name }}, and so a request wired for a form works unchanged here.
-	//
-	// A row that is not an object, a list of plain strings, contributes no
-	// fields; it is still reachable as `row`.
-	if fields, isObject := item.(map[string]any); isObject {
-		maps.Copy(rowScope, fields)
-	}
+	rowScope := rowScopeOf(parent, item, index)
 
 	// Once per row, not per column: every button in a row names the same row.
 	rowName := s.render(string(w.RowName), rowScope)
@@ -284,6 +369,26 @@ func (s *Server) buildCells(
 		cells = append(cells, s.buildCell(&w.Column[i], rowScope, rowName))
 	}
 	return cells
+}
+
+// rowScopeOf is what one item of a source looks like to an expression.
+//
+// One place, because a table row and a bar row are the same promise to a config
+// author: `row`, `index`, and the item's own fields spelled bare so a request
+// wired for a form works unchanged. A second copy would drift from the first.
+//
+// An item that is not an object, a list of plain strings, contributes no
+// fields; it is still reachable as `row`.
+func rowScopeOf(parent eval.Scope, item any, index int) eval.Scope {
+	out := make(eval.Scope, len(parent)+8)
+	maps.Copy(out, parent)
+	out[config.BuiltinRow] = item
+	out[config.BuiltinIndex] = index
+
+	if fields, isObject := item.(map[string]any); isObject {
+		maps.Copy(out, fields)
+	}
+	return out
 }
 
 func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string) web.CellView {

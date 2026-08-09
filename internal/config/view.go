@@ -10,18 +10,41 @@ type WidgetType string
 
 // The widget catalog. Deliberately small: each one binds to a value or a list
 // and renders it, so none of them assumes anything about the shape an arbitrary
-// API returns. A graph would, which is why there is not one.
+// API returns.
+//
+// The three that draw a quantity are declared down to the number. The config
+// says which expression is the value and which is the scale, so klyft renders a
+// proportion without knowing what is being measured or what a good one is. A
+// widget that picked its own scale would be klyft deciding what the number
+// means, which is why max is required rather than assumed to be 100.
 const (
-	WidgetStat   WidgetType = "stat"
-	WidgetTable  WidgetType = "table"
-	WidgetText   WidgetType = "text"
-	WidgetBadge  WidgetType = "badge"
-	WidgetButton WidgetType = "button"
+	WidgetStat      WidgetType = "stat"
+	WidgetTable     WidgetType = "table"
+	WidgetText      WidgetType = "text"
+	WidgetBadge     WidgetType = "badge"
+	WidgetButton    WidgetType = "button"
+	WidgetProgress  WidgetType = "progress"
+	WidgetBar       WidgetType = "bar"
+	WidgetSparkline WidgetType = "sparkline"
 )
 
 // WidgetTypes lists every valid widget type, for validation and diagnostics.
 var WidgetTypes = []WidgetType{
 	WidgetStat, WidgetTable, WidgetText, WidgetBadge, WidgetButton,
+	WidgetProgress, WidgetBar, WidgetSparkline,
+}
+
+// IteratesRows reports whether a widget evaluates its value once per item of
+// source, which decides whether that value is scope-checked against the view or
+// compiled and left to a row, the same as a table column's.
+func (t WidgetType) IteratesRows() bool {
+	return t == WidgetBar || t == WidgetSparkline
+}
+
+// MeasuresAgainstMax reports whether a widget draws a proportion, and so needs
+// the scale the config declares.
+func (t WidgetType) MeasuresAgainstMax() bool {
+	return t == WidgetProgress || t == WidgetBar
 }
 
 // IsValid reports whether t names a widget klyft knows how to render.
@@ -147,8 +170,21 @@ type Widget struct {
 	// follows.
 	Tone Expr `toml:"tone"`
 
-	// Source is the list a table iterates.
+	// Source is the list a table, bar or sparkline iterates.
 	Source Expr `toml:"source"`
+
+	// Max is what a progress or bar measures its value against.
+	//
+	// Required on both, and evaluated once against the view rather than per row,
+	// so every bar in one widget shares a scale and comparing them means
+	// something. Scaling to the largest value present instead would be klyft
+	// deciding what the number is out of, and "78 out of the biggest one here"
+	// is a different claim from "78 out of 100".
+	//
+	// A value past it fills the track and still prints itself: klyft cannot know
+	// whether 110 of 100 is a bug or deliberate overcommit, so it shows both the
+	// full bar and the number.
+	Max Expr `toml:"max"`
 
 	// RowName names the row a button acts on, for its accessible label, and is
 	// evaluated per row.

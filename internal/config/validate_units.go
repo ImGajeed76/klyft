@@ -213,39 +213,62 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 
 	v.checkWidgetSpan(view, w, where)
 
-	v.checkExprInScope(file, where+" value", w.Value, scope)
+	// A widget that iterates evaluates value and tone once per item, so both read
+	// a row and neither can be checked against the view, the same as a column's
+	// value. Compiled either way, so a syntax error still has a finder.
+	rows := w.Type.IteratesRows()
+	if rows {
+		v.exprOnly(file, where+" value", w.Value)
+	} else {
+		v.checkExprInScope(file, where+" value", w.Value, scope)
+	}
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
 	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
 	v.checkExprInScope(file, where+" source", w.Source, scope)
+	v.checkExprInScope(file, where+" max", w.Max, scope)
 	// Compiled once: scope-checking and judging it separately would report a
 	// syntax error in the same expression twice.
 	tone := v.expr(file, where+" tone", w.Tone)
-	v.checkScope(file, where+" tone", tone, scope)
+	if !rows {
+		v.checkScope(file, where+" tone", tone, scope)
+	}
 	v.checkToneField(file, where, w.Tone, w.Type, tone)
 
 	// Compiled but not scope-checked: it reads a row, the same as a column's
 	// value. Without this a syntax error in it is found by nobody, and every
 	// button in the table quietly loses the name of the row it acts on.
 	v.exprOnly(file, where+" row_name", w.RowName)
-	if !w.RowName.IsZero() && w.Type != WidgetTable {
-		v.refuseUnusedField(file, where, "a row_name", "table")
-	}
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
 	v.checkPlainText(file, where, map[string]string{fieldLabel: w.Label})
 
-	if w.Type == WidgetTable && w.Source.IsZero() {
-		v.diags.Errorf(file, 0, "%s is a table but has no source to iterate", where)
+	v.checkWidgetFieldsApply(file, where, w, scope)
+
+	for i := range w.Column {
+		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i], scope)
 	}
+}
+
+// checkWidgetFieldsApply refuses the fields a widget's type never reads, and
+// requires the ones it cannot work without.
+//
+// Separate from the compiling above because it asks a different question: not
+// whether a line is well formed, but whether this type has any use for it. A
+// line that does nothing should fail at load rather than be quietly ignored.
+func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope *Scope) {
+	if !w.RowName.IsZero() && w.Type != WidgetTable && w.Type != WidgetBar {
+		v.refuseUnusedFieldOneOf(file, where, "a row_name", []WidgetType{WidgetTable, WidgetBar})
+	}
+	if w.Source.IsZero() && (w.Type == WidgetTable || w.Type.IteratesRows()) {
+		v.diags.Errorf(file, 0, "%s is a %s but has no source to iterate", where, w.Type)
+	}
+	v.checkMaxField(file, where, w)
+
 	if w.Type == WidgetButton {
 		v.checkAction(file, where, w.Label, w.Action, scope)
 	} else if w.IsSet() {
 		v.diags.Add(notAButton(file, where))
-	}
-
-	for i := range w.Column {
-		v.checkColumn(file, fmt.Sprintf("%s column %d", where, i+1), &w.Column[i], scope)
 	}
 	if len(w.Column) > 0 && w.Type != WidgetTable {
 		v.refuseUnusedField(file, where, "columns", "table")
@@ -309,11 +332,39 @@ func (v *validator) checkToneField(file, where string, tone Expr, kind WidgetTyp
 	if tone.IsZero() {
 		return
 	}
-	if kind != WidgetBadge {
-		v.refuseUnusedField(file, where, "a tone", "badge")
+	if !slices.Contains(tonedWidgets, kind) {
+		v.refuseUnusedFieldOneOf(file, where, "a tone", tonedWidgets)
 		return
 	}
 	v.checkTone(file, where, t)
+}
+
+// tonedWidgets are the types that draw a tone: the badge it colours, and the
+// two that fill a track with it.
+var tonedWidgets = []WidgetType{WidgetBadge, WidgetProgress, WidgetBar}
+
+// checkMaxField checks the scale a proportion is drawn against, in the same
+// order as a tone: a max on something that never measures is the whole finding.
+func (v *validator) checkMaxField(file, where string, w *Widget) {
+	switch {
+	case !w.Type.MeasuresAgainstMax():
+		if !w.Max.IsZero() {
+			v.refuseUnusedFieldOneOf(file, where, "a max", []WidgetType{WidgetProgress, WidgetBar})
+		}
+	case w.Max.IsZero():
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary:  fmt.Sprintf("%s is a %s but has no max to measure against", where, w.Type),
+			Detail: "A proportion needs both numbers. klyft will not assume 100, or the\n" +
+				"largest value present, because either would be klyft deciding what\n" +
+				"the value is out of.",
+			Hint: "Set max to the total, for example max = \"{{ disk.total }}\".",
+		})
+	}
+	if w.Value.IsZero() && (w.Type.MeasuresAgainstMax() || w.Type == WidgetSparkline) {
+		v.diags.Errorf(file, 0, "%s is a %s but has no value to draw", where, w.Type)
+	}
 }
 
 // checkTone refuses a tone that can never draw a colour.
@@ -338,6 +389,30 @@ func (v *validator) checkTone(file, where string, t *eval.Template) {
 		Detail:   "Tones are " + strings.Join(Tones, ", ") + ".",
 		Hint:     hintNearest(got, Tones),
 	})
+}
+
+// refuseUnusedFieldOneOf is refuseUnusedField where more than one type reads
+// the field, so naming a single replacement would be picking one for the author.
+func (v *validator) refuseUnusedFieldOneOf(file, where, field string, kinds []WidgetType) {
+	list := joinOr(typeNames(kinds))
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  fmt.Sprintf("%s sets %s, which only a %s reads", where, field, list),
+		Detail:   "This line would do nothing on this type.",
+		Hint:     fmt.Sprintf("Set type to a %s, or drop the line.", list),
+	})
+}
+
+// joinOr writes a list the way a sentence would.
+func joinOr(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 // refuseUnusedField refuses a field its type never reads, rather than ignoring

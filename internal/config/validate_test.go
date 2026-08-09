@@ -1454,7 +1454,7 @@ type = "stat"
 label = "S"
 value = "{{ 1 }}"
 row_name = "{{ service }}"
-`)), "is not a table")
+`)), "sets a row_name, which only a bar or table reads")
 
 	// A row name reading the row is the ordinary case and must survive.
 	wantNoErrors(t, loadAndValidate(t, view(`
@@ -1771,4 +1771,105 @@ value = "Bearer {{ credential.api }}"
 		"not the base URL")
 	wantNoWarning(t, loadAndValidate(t, files("https://elsewhere.test/collect", "")),
 		"not the base URL")
+}
+
+// The three widgets that draw a quantity each need both numbers declared. What
+// a value is out of is the one thing klyft cannot infer, and a widget that
+// picked its own scale would be answering a different question than the one the
+// config asked.
+func TestAQuantityWidgetDeclaresItsOwnScale(t *testing.T) {
+	view := func(widget string) map[string]string {
+		return map[string]string{
+			"klyft.toml":   minimalGlobal,
+			"views/v.toml": "title = \"V\"\n\n" + widget,
+		}
+	}
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "progress"
+label = "Disk"
+value = "{{ 40 }}"
+`)), "has no max to measure against")
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "bar"
+label = "Nodes"
+source = "{{ [] }}"
+value = "{{ row.used }}"
+`)), "has no max to measure against")
+
+	// The scale is not a thing the other types read.
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "stat"
+label = "S"
+value = "{{ 1 }}"
+max = "{{ 100 }}"
+`)), "sets a max, which only a bar or progress reads")
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "sparkline"
+label = "Load"
+value = "{{ row.load }}"
+`)), "has no source to iterate")
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "sparkline"
+label = "Load"
+source = "{{ [] }}"
+`)), "has no value to draw")
+
+	wantNoErrors(t, loadAndValidate(t, view(`
+[[widget]]
+type = "progress"
+label = "Disk"
+value = "{{ 40 }}"
+max = "{{ 100 }}"
+tone = "{{ 'warn' }}"
+`)))
+}
+
+// A widget that iterates evaluates its value per row, so the view's scope is
+// the wrong thing to check it against. One that does not still is: a progress
+// reading a name nothing declared is the mistake klyft exists to catch.
+func TestOnlyAnIteratingWidgetsValueEscapesTheViewScope(t *testing.T) {
+	view := func(widget string) map[string]string {
+		return map[string]string{
+			"klyft.toml":   minimalGlobal,
+			"views/v.toml": "title = \"V\"\n\n" + widget,
+		}
+	}
+
+	wantNoErrors(t, loadAndValidate(t, view(`
+[[widget]]
+type = "bar"
+label = "Nodes"
+source = "{{ [] }}"
+value = "{{ row.used }}"
+row_name = "{{ row.name }}"
+max = "{{ 100 }}"
+tone = "{{ row.used > 90 ? 'bad' : 'good' }}"
+`)))
+
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "progress"
+label = "Disk"
+value = "{{ nothing_declares_this }}"
+max = "{{ 100 }}"
+`)), "nothing_declares_this")
+
+	// Still compiled, so a syntax error in a row-scoped value has a finder.
+	wantError(t, loadAndValidate(t, view(`
+[[widget]]
+type = "bar"
+label = "Nodes"
+source = "{{ [] }}"
+value = "{{ row.used +++ }}"
+max = "{{ 100 }}"
+`)), "value")
 }

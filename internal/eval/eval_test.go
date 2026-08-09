@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -431,6 +432,38 @@ func TestCompileRefusesEnv(t *testing.T) {
 			t.Errorf("%s compiled, want a refusal", src)
 		} else if !strings.Contains(err.Error(), "$env") {
 			t.Errorf("%s: error %q should name $env", src, err)
+		}
+	}
+}
+
+func TestNumberTakesEveryNumericShapeAndNoOthers(t *testing.T) {
+	for _, tc := range []struct {
+		in   any
+		want float64
+		ok   bool
+	}{
+		{float64(7.5), 7.5, true},
+		{7, 7, true},
+		{int64(7), 7, true},
+		{uint8(7), 7, true},
+		{float32(0.5), 0.5, true},
+		{0, 0, true},
+		{-3, -3, true},
+		// Refused: a config that knows its API sends text says float() itself.
+		{"7", 0, false},
+		{"", 0, false},
+		{true, 0, false},
+		{nil, 0, false},
+		{[]any{1}, 0, false},
+		{map[string]any{}, 0, false},
+		// Arithmetic that went wrong must not become a length.
+		{math.NaN(), 0, false},
+		{math.Inf(1), 0, false},
+		{math.Inf(-1), 0, false},
+	} {
+		got, ok := Number(tc.in)
+		if ok != tc.ok || (ok && got != tc.want) {
+			t.Errorf("Number(%#v) = %v, %v; want %v, %v", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
 }

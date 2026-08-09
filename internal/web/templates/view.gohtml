@@ -68,6 +68,12 @@
   {{template "widget-badge" .}}
 {{else if eq .Type "button"}}
   {{template "widget-button" .}}
+{{else if eq .Type "progress"}}
+  {{template "widget-progress" .}}
+{{else if eq .Type "bar"}}
+  {{template "widget-bar" .}}
+{{else if eq .Type "sparkline"}}
+  {{template "widget-sparkline" .}}
 {{else}}
   {{template "widget-unknown" .}}
 {{end}}
@@ -217,6 +223,87 @@
       <span class="k-truncate">{{.Label}}</span>
     </button>
   {{end}}
+</div>
+{{end}}
+
+
+{{/* The number is printed as text in all three of these, never only as a shape.
+     A length is unreadable to a screen reader and unreliable to anyone who
+     cannot separate the fill colour from the track. */}}
+
+{{define "widget-progress"}}
+<div class="k-card flex h-full flex-col justify-center gap-2 overflow-hidden px-4 py-3">
+  <div class="flex items-baseline justify-between gap-2">
+    {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
+    {{if .Track}}<span class="k-stat-value k-truncate">{{.Value}}</span>{{end}}
+  </div>
+  {{if .Track}}
+    {{template "track" .Track}}
+  {{else if .Empty}}
+    <div class="k-help">{{.Empty}}</div>
+  {{else}}
+    <div class="k-stat-value text-muted-foreground">&mdash;</div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{define "widget-bar"}}
+<div class="k-card flex h-full flex-col gap-3 overflow-hidden px-4 py-3">
+  {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
+  {{if .Bars}}
+    {{/* A list rather than a grid: at span 3 the labels and numbers still have
+         somewhere to go, and the rows keep their reading order. */}}
+    <ul class="flex flex-col gap-2">
+      {{range .Bars}}
+        <li class="flex flex-col gap-1">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="k-truncate text-sm">{{.Label}}</span>
+            <span class="k-ident shrink-0">{{.Value}}</span>
+          </div>
+          {{template "track" .Track}}
+        </li>
+      {{end}}
+    </ul>
+  {{else}}
+    <div class="k-help">{{.Empty}}</div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{define "widget-sparkline"}}
+<div class="k-card flex h-full flex-col justify-between gap-2 overflow-hidden px-4 py-3">
+  <div class="flex items-baseline justify-between gap-2">
+    {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
+    {{if .Spark}}<span class="k-stat-value k-truncate">{{.Spark.Last}}</span>{{end}}
+  </div>
+  {{if .Spark}}
+    {{/* preserveAspectRatio="none" lets the shape fill whatever width the span
+         gives it; the stroke is told separately not to stretch with it. The
+         numbers below are the axis this deliberately does not draw. */}}
+    <svg class="k-spark" viewBox="0 0 100 32" preserveAspectRatio="none"
+         role="img" aria-label="{{.Label}}: {{.Spark.Points}} points, from {{.Spark.Low}} to {{.Spark.High}}">
+      {{if .Spark.Area}}<path class="k-spark-area" d="{{.Spark.Area}}" />{{end}}
+      <polyline class="k-spark-line" points="{{.Spark.Line}}" />
+    </svg>
+    <div class="k-help flex justify-between gap-2">
+      <span>{{.Spark.Low}}</span>
+      <span>{{.Spark.High}}</span>
+    </div>
+  {{else}}
+    <div class="k-help">{{.Empty}}</div>
+  {{end}}
+</div>
+{{end}}
+
+
+{{/* One track, so a progress widget and a bar row cannot drift apart. */}}
+{{define "track"}}
+<div class="k-track" role="progressbar"
+     aria-valuenow="{{.Percent}}" aria-valuemin="0" aria-valuemax="100"
+     {{if .Label}}aria-label="{{.Label}}"{{end}}>
+  <div class="k-track-fill {{.Class}}" style="{{.Fill}}"></div>
 </div>
 {{end}}
 

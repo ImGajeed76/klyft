@@ -194,11 +194,30 @@ func TestEmptyTableExplainsItself(t *testing.T) {
 	}
 }
 
+// A type the loader accepts and no template draws renders as "unknown", and
+// nothing else notices: the config verifies, the gate stays green, and the
+// mistake is found by whoever opens the page. This is the same hole
+// TestEveryKlyftClassNamedInSourceIsDefinedInTheStylesheet closes for CSS,
+// which is that a name in one file has to exist in another and no compiler
+// checks it. Adding progress, bar and sparkline is exactly how it happened.
+func TestEveryWidgetTypeHasATemplateThatDrawsIt(t *testing.T) {
+	for _, kind := range config.WidgetTypes {
+		page := samplePage()
+		page.Widgets = []WidgetView{{Type: string(kind), Span: 4}}
+
+		html := renderSample(t, page)
+
+		if strings.Contains(html, "Unknown widget type") {
+			t.Errorf("%q is a valid widget type but no template draws it", kind)
+		}
+	}
+}
+
 // TestUnknownWidgetKeepsItsWidth: a config mistake should not collapse the rest
 // of the row while the author fixes it.
 func TestUnknownWidgetKeepsItsWidth(t *testing.T) {
 	page := samplePage()
-	page.Widgets = append(page.Widgets, WidgetView{Type: "sparkline", Span: 4})
+	page.Widgets = append(page.Widgets, WidgetView{Type: "piechart", Span: 4})
 
 	html := renderSample(t, page)
 

@@ -361,10 +361,28 @@ type WidgetView struct {
 	// value to a meaning lives in one testable place.
 	BadgeClass string
 
+	// Track is a progress widget's measurement, or nil when it had no numbers to
+	// measure and draws its empty state instead.
+	Track *TrackView
+
+	// Bars are a bar widget's rows, already measured against the same scale.
+	Bars []BarView
+
+	// Spark is a sparkline's geometry, or nil when there was no series to draw.
+	Spark *SparkView
+
 	Columns []ColumnView
 	Rows    []RowView
 
 	ActionView
+}
+
+// BarView is one row of a bar widget: a name, a number, and how far along the
+// shared scale that number sits.
+type BarView struct {
+	Label string
+	Value string
+	Track TrackView
 }
 
 // ActionView is what a widget or a cell needs to be a button.

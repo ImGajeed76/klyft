@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"reflect"
 	"strconv"
@@ -165,6 +166,37 @@ func List(v any) ([]any, bool) {
 	out := make([]any, value.Len())
 	for i := range out {
 		out[i] = value.Index(i).Interface()
+	}
+	return out, true
+}
+
+// Number coerces what an expression produced into a float, reporting whether it
+// was a number at all.
+//
+// A string is not, however numeric it looks. expr has float() for a config that
+// knows its API returns "42", and klyft reading "12 GB" as twelve would be the
+// value vocabulary it deliberately does not have. NaN and infinity are refused
+// too: they are arithmetic that went wrong, and every caller here is about to
+// turn the result into a length.
+func Number(v any) (float64, bool) {
+	value := reflect.ValueOf(v)
+	if !value.IsValid() {
+		return 0, false
+	}
+
+	var out float64
+	switch value.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		out = float64(value.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		out = float64(value.Uint())
+	case reflect.Float32, reflect.Float64:
+		out = value.Float()
+	default:
+		return 0, false
+	}
+	if math.IsNaN(out) || math.IsInf(out, 0) {
+		return 0, false
 	}
 	return out, true
 }

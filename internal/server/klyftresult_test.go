@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -415,5 +416,83 @@ func TestAnExpiredResultSaysSoRatherThanRenderingEmpty(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "This run is gone") {
 		t.Error("an unknown run does not say what happened to it")
+	}
+}
+
+// A form and a request resolve the same [input] declaration through two
+// separate functions, resolveStepInput and Builder.resolveInput, whose comments
+// say they answer in the same order. Nothing checked that they do.
+//
+// The declaration is the contract that makes a unit portable, so the two paths
+// agreeing is the contract holding. This fails if either drifts.
+func TestAFormAndARequestAnswerTheSameInputTheSameWay(t *testing.T) {
+	t.Setenv("KLYFT_PROBE_VALUE", "from-env")
+
+	for _, tc := range []struct {
+		name, decl, want string
+	}{
+		{"a fixed value", `{ value = "from-value" }`, "from-value"},
+		{"a default", `{ default = "from-default" }`, "from-default"},
+		{"an env variable", `{ env = "KLYFT_PROBE_VALUE" }`, "from-env"},
+		{
+			"a default behind an unset variable",
+			`{ env = "KLYFT_PROBE_UNSET", default = "from-default" }`,
+			"from-default",
+		},
+		// env with value is refused at load, so this is the whole precedence
+		// question that a declaration can actually pose.
+		{
+			"a value winning over a default",
+			`{ value = "from-value", default = "from-default" }`,
+			"from-value",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t)
+
+			files := fixture()
+			files["forms/probe.toml"] = "[input]\nx = " + tc.decl + `
+
+[[element]]
+name = "shown"
+type = "text"
+label = "Shown"
+default = "{{ x }}"
+
+[output]
+shown = "{{ shown }}"
+`
+			files["requests/probe.toml"] = "[input]\nx = " + tc.decl + `
+
+[send]
+method = "POST"
+path = "/probe/{{ x }}"
+`
+			files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[step]]
+form = "probe"
+
+[[submit]]
+use = "probe"
+`
+			s := newServer(t, up, files)
+
+			// The form's side: what the step draws into the control.
+			page := get(t, s, "/klyfts/flow", unlocked()).Body.String()
+			if !strings.Contains(page, `value="`+tc.want+`"`) {
+				t.Errorf("the form answered with something other than %q", tc.want)
+			}
+
+			// The request's side: what actually went on the wire.
+			w := post(t, s, "/klyfts/flow/submit",
+				url.Values{formField(0, "shown"): {"ignored"}}, unlocked())
+			awaitSubmit(t, s, w.Body.String())
+
+			if !slices.Contains(up.calls(), "/probe/"+tc.want) {
+				t.Errorf("the request asked for %v, want /probe/%s", up.calls(), tc.want)
+			}
+		})
 	}
 }

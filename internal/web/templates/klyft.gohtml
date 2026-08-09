@@ -70,12 +70,12 @@
     {{if not .RunDone}}
       <span class="k-spin flex-none text-primary">{{icon "loader-circle" 20}}</span>
       <span class="k-title">Running</span>
-    {{else if eq .RunOutcome "ok"}}
+    {{else if not .RunFailed}}
       <span class="flex-none text-good">{{icon "check" 20}}</span>
       <span class="k-title">Done</span>
     {{else}}
       <span class="flex-none text-destructive">{{icon "circle-alert" 20}}</span>
-      <span class="k-title">{{if eq .RunOutcome "timed out"}}Stopped waiting{{else}}Failed{{end}}</span>
+      <span class="k-title">{{if .RunTimedOut}}Stopped waiting{{else}}Failed{{end}}</span>
     {{end}}
   </div>
 
@@ -115,7 +115,7 @@
   </ol>
 
   {{if .RunDone}}
-    {{if ne .RunOutcome "ok"}}{{template "klyft-kept" .}}{{end}}
+    {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
     {{/* Primary on the right, where Next sits on every other step of this
          flow, so finishing reads as carrying on rather than starting over. */}}
     <div class="mt-6 flex items-center justify-between gap-3">
@@ -380,7 +380,7 @@
     <span class="k-badge {{.RunBadge}} mt-1 flex-none">{{.RunOutcome}}</span>
   </div>
 
-  {{if and (ne .RunOutcome "ok") .RunMessage}}
+  {{if and .RunFailed .RunMessage}}
     {{/* The badge says it went wrong, this says what went wrong. What ran is
          collapsed, so without this the reason is behind a click. */}}
     <p class="mb-4 flex items-start gap-2 text-sm text-destructive">
@@ -410,7 +410,7 @@
     </div>
   {{end}}
 
-  {{if ne .RunOutcome "ok"}}{{template "klyft-kept" .}}{{end}}
+  {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
 
   {{if .RunSteps}}
     <details class="mt-6">
@@ -436,7 +436,7 @@
      result screen cannot drift into offering different words for the same
      thing. */}}
 {{define "klyft-exits"}}
-<a href="/klyfts/{{.ID}}" class="k-btn k-btn-quiet">Run another</a>
+<a href="/klyfts/{{.ID}}" class="k-btn {{if .RepeatIsPrimary}}k-btn-primary{{else}}k-btn-quiet{{end}}">Run another</a>
 <a href="/" class="k-btn k-btn-quiet">Back to the start</a>
 {{end}}
 

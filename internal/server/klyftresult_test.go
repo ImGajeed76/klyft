@@ -496,3 +496,36 @@ use = "probe"
 		})
 	}
 }
+
+// Sharing the exit links between the two screens carried the emphasis along
+// with the wording: Run another had been the primary action on a finished run,
+// and became quiet. On a klyft with a result that is right, because See results
+// takes the primary slot. On one without, it left the flow ending with nothing
+// to press.
+func TestAFinishedRunWithNoResultStillOffersAPrimaryAction(t *testing.T) {
+	up := newUpstream(t)
+
+	t.Run("no result to go to", func(t *testing.T) {
+		s := newServer(t, up, fixture())
+		body := get(t, s, "/klyfts/flow/run/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
+		if !strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+			t.Error("the flow ends with no primary action")
+		}
+	})
+
+	t.Run("a result to go to", func(t *testing.T) {
+		s := newServer(t, up, metaFixture())
+		body := get(t, s, "/klyfts/flow/run/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
+		if strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+			t.Error("two primary actions: Run another competes with See results")
+		}
+	})
+
+	t.Run("the result screen itself", func(t *testing.T) {
+		s := newServer(t, up, metaFixture())
+		body := get(t, s, "/klyfts/flow/result/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
+		if strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+			t.Error("the end of the flow invites a one-click repeat of a write")
+		}
+	})
+}

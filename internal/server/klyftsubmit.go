@@ -166,11 +166,7 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 	view.RunMessage = rec.Message
 	view.RunSteps = runStepViews(rec.Steps)
 
-	// Only once the work is over, and only when the klyft has something to
-	// say. A button reaching a half-written result would be worse than none.
-	if view.RunDone && k.HasResult() {
-		view.ResultHref = klyftResultHref(k, runID)
-	}
+	view.ResultHref = s.resultHref(rec)
 
 	page := s.page(r, view.Title, "/klyfts/"+k.ID)
 	page.Klyft = view
@@ -208,11 +204,8 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Not ready rather than missing, so this is not an error. The run page is
-	// where the answer appears, and it offers the result itself once there is
-	// one. Rendering anyway asserted three things that are false about a run
-	// still going: that it did not finish, that it recorded nothing, and that
-	// something was left half done.
+	// A run still going has no result yet, which is not an error: the run page
+	// shows the progress and offers the result once there is one.
 	if !rec.Done() {
 		http.Redirect(w, r, "/klyfts/"+k.ID+"/run/"+runID, http.StatusSeeOther)
 		return
@@ -259,9 +252,24 @@ func (s *Server) runGone(w http.ResponseWriter, r *http.Request) {
 		"The run panel keeps its own history in your browser.")
 }
 
-// klyftResultHref is where a finished run's result screen lives. Built here
-// rather than at each of its two call sites, so the run page's button and the
-// run panel's icon cannot end up pointing at different URLs.
+// resultHref is where a run's result screen lives, or "" when it has none:
+// still going, not a klyft, or a klyft that declared nothing to show.
+//
+// One rule rather than two. The run page and the run panel each decide whether
+// to offer the screen, and the href was already shared while the question of
+// whether there is one was answered twice, in opposite directions.
+func (s *Server) resultHref(rec *Run) string {
+	if !rec.Done() || rec.Kind != KindKlyft {
+		return ""
+	}
+	k, ok := s.conf().Klyft[rec.Request]
+	if !ok || !k.HasResult() {
+		return ""
+	}
+	return klyftResultHref(k, rec.ID)
+}
+
+// klyftResultHref is where a finished run's result screen lives.
 func klyftResultHref(k *config.Klyft, runID string) string {
 	return "/klyfts/" + k.ID + "/result/" + runID
 }
@@ -279,9 +287,7 @@ func (s *Server) klyftRun(k *config.Klyft, runID string) (*Run, bool) {
 	return rec, true
 }
 
-// runStepViews is the plan as the run screen and the result screen both draw
-// it. One shape, so a field added for one of them cannot be missing from the
-// other.
+// runStepViews is the plan as both screens draw it.
 func runStepViews(steps []RunStep) []web.RunStepView {
 	out := make([]web.RunStepView, 0, len(steps))
 	for _, st := range steps {
@@ -321,9 +327,9 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	scope := s.walkKlyft(ctx, k, values, len(k.Step), creds).scope
 	exec := s.executorFor(creds)
 
-	// Named now rather than at the end: the panel is watching, and a run
-	// labelled with its klyft's id until it finishes tells nobody which one it
-	// was. The steps have been walked, so this reads what they collected.
+	// Named now rather than at the end: the panel is watching, and the klyft's
+	// own name does not say which run this is. The steps have been walked, so
+	// this reads what they collected.
 	if title := exec.RenderTitle(k.Meta, scope); title != "" {
 		s.runs.Rename(runID, title)
 	}

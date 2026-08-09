@@ -160,11 +160,10 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	if run.Done() {
 		body["elapsed"] = roundElapsed(run.Finished.Sub(run.Started))
 
-		// Only a klyft has a result screen, and only one whose config declared
-		// a meta block has anything to put on it. Sent rather than derived in
-		// the browser, because the panel cannot see the config.
-		if k, isKlyft := s.conf().Klyft[run.Request]; run.Kind == KindKlyft && isKlyft && k.HasResult() {
-			body[fieldResult] = klyftResultHref(k, run.ID)
+		// Sent rather than derived in the browser, because the panel cannot see
+		// the config.
+		if href := s.resultHref(run); href != "" {
+			body[fieldResult] = href
 		}
 	}
 

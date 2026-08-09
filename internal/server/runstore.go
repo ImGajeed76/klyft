@@ -45,8 +45,8 @@ type RunStore struct {
 	runs map[string]*Run
 }
 
-// The two things a run can be. A request describes itself through its own meta
-// block; a klyft is a container for several and describes nothing.
+// The two things a run can be. Each is described by its own unit's [meta], a
+// request's by the request's and a klyft's by the klyft's, never borrowed.
 const (
 	KindRequest = "request"
 	KindKlyft   = "klyft"
@@ -165,8 +165,8 @@ type Run struct {
 	Status   int
 	Polls    int
 
-	// Title and Details come from the request's meta block. Title is empty when
-	// the config said nothing, and the panel falls back to the request id.
+	// Title and Details come from the unit's own [meta]. Title is empty when the
+	// config said nothing, and the panel falls back to the id.
 	Title   string
 	Details []run.Detail
 

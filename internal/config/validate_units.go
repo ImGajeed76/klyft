@@ -56,9 +56,8 @@ func (v *validator) checkKlyft(k *Klyft) {
 		v.diags.Errorf(file, 0, "klyft has neither steps nor submit, so it does nothing")
 	}
 
-	// The title renders before the submits, so it is checked against what the
-	// steps collected and nothing more. A title reading a submit's output would
-	// be empty at the moment the run panel needs a label.
+	// Cloned before the submits declare anything: checkUseRef below mutates
+	// scope, and the title is checked against what the steps collected.
 	collected := scope.Clone()
 
 	// Submit runs after every step, so it sees the final scope.
@@ -69,11 +68,8 @@ func (v *validator) checkKlyft(k *Klyft) {
 	v.checkKlyftMeta(k, collected, scope)
 }
 
-// checkKlyftMeta validates the block the result screen is drawn from.
-//
-// Two scopes, because the two halves render at different moments: the title
-// while the submits are still running, the rest once they are done and their
-// outputs exist.
+// checkKlyftMeta checks each half of a meta block against the scope it will
+// actually have when it renders. See Klyft.Meta.
 func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope) {
 	for _, name := range k.MetaOrder {
 		expr, ok := k.Meta[name]

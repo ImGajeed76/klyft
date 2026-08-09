@@ -1446,10 +1446,6 @@ row_name = "{{ service }}"
 `)))
 }
 
-// A klyft's meta is the result screen, and its two halves render at different
-// moments: the title while the submits are still running, so the panel has a
-// label, and the rest once they are done. So the title cannot read what a
-// submit produced, and the rest can.
 func TestAKlyftsMetaIsCheckedAgainstWhenEachHalfRenders(t *testing.T) {
 	files := func(meta string) map[string]string {
 		return map[string]string{

@@ -140,10 +140,12 @@ func TestRenderView(t *testing.T) {
 		}
 	}
 
+	// A neutral badge deliberately adds no modifier now, so `k-badge ` alone is
+	// correct rather than unstyled. What it used to guard, a class the
+	// stylesheet does not define, is what classes_test checks.
 	mustNotContain := map[string]string{
-		"a CDN reference":   "https://unpkg.com",
-		"an external font":  "fonts.googleapis",
-		"an unstyled badge": `class="k-badge "`,
+		"a CDN reference":  "https://unpkg.com",
+		"an external font": "fonts.googleapis",
 	}
 	for what, bad := range mustNotContain {
 		if strings.Contains(html, bad) {

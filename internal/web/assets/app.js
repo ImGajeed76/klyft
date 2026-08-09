@@ -252,19 +252,16 @@
     return span;
   }
 
-  // The class comes from the server alongside the outcome, so this is the same
-  // mapping the server-rendered badges use rather than a second copy to keep in
-  // step. The fallback covers a run recorded before the field existed.
-  // The badge sits in a fixed-width slot rather than being fixed-width itself.
-  // Outcome words differ in length, from "ok" to "timed out", so a pill sized
-  // to its text pushes every title to a different place and the column reads as
-  // ragged. Widening the pill instead would leave "ok" floating in a box.
+  // The class travels with the outcome rather than being mapped again here, so
+  // the panel and the server-rendered badges cannot drift. An empty one is the
+  // neutral badge: k-badge alone already carries it.
   function badgeFor(item) {
+    // A fixed-width slot rather than a fixed-width pill. Outcome words run from
+    // "ok" to "timed out", so a pill sized to its text puts every title in a
+    // different place, and widening the pill leaves "ok" floating in a box.
     var slot = document.createElement("span");
     slot.className = "w-20 flex-none";
 
-    // No class of its own when the server sent none, for a run recorded before
-    // the field existed: the base badge is already the neutral one.
     var el = document.createElement("span");
     el.className = item.badge ? "k-badge " + item.badge : "k-badge";
     el.textContent = item.outcome || "running";

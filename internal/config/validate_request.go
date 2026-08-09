@@ -354,12 +354,12 @@ func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope 
 	for _, name := range sortedMapKeys(in) {
 		decl := in[name]
 
-		if slices.Contains(Builtins, name) {
+		if slices.Contains(RequestBuiltins, name) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,
 				Summary:  fmt.Sprintf("input %q is a name klyft supplies", name),
-				Detail:   "Reserved: " + strings.Join(Builtins, ", ") + ".",
+				Detail:   "Reserved here: " + strings.Join(RequestBuiltins, ", ") + ".",
 				Hint:     "Call the input something else.",
 			})
 		}

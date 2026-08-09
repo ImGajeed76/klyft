@@ -75,13 +75,21 @@ const (
 	BuiltinIndex = "index"
 )
 
-// Builtins lists every name klyft supplies itself, so nothing else may claim
-// one. Reserved rather than shadowable: `credential` is the security boundary,
-// and an input that took the name broke the credential's own `value` wrapper
-// with a run-time type error instead of a load-time refusal.
+// Builtins lists every name klyft supplies somewhere.
 var Builtins = []string{
 	BuiltinCredential, BuiltinResponse, BuiltinPoll, BuiltinRow, BuiltinIndex,
 }
+
+// RequestBuiltins are the ones a request's own scope holds, so an input taking
+// one shadows the thing itself: `credential` overwrites the credential map and
+// breaks a credential's `value` wrapper, and `response` hides the body an
+// [output] reads.
+//
+// Not every builtin. `row` and `index` exist only inside a table's columns, so
+// a request declaring either shadows nothing, and refusing them would break the
+// ordinary case of a row button wiring `index = "{{ index }}"` into a request
+// that declares it.
+var RequestBuiltins = []string{BuiltinCredential, BuiltinResponse, BuiltinPoll}
 
 // scopeSource describes where a declared name came from, for diagnostics.
 // These read as sentence fragments completing "produced by ...".

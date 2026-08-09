@@ -1349,10 +1349,16 @@ func TestAnInputMayNotTakeANameKlyftSupplies(t *testing.T) {
 			"requests/r.toml": "[input]\n" + name + ` = { default = "x" }` + "\n\n[send]\npath = \"/x\"\n",
 		}
 	}
-	for _, name := range Builtins {
+	for _, name := range RequestBuiltins {
 		wantError(t, loadAndValidate(t, request(name)), "is a name klyft supplies")
 	}
 	wantNoErrors(t, loadAndValidate(t, request("project")))
+
+	// row and index live only inside a table's columns, so a request shadows
+	// nothing by declaring one, and a row button wiring index = "{{ index }}"
+	// into a request that takes it is the ordinary case.
+	wantNoErrors(t, loadAndValidate(t, request(BuiltinRow)))
+	wantNoErrors(t, loadAndValidate(t, request(BuiltinIndex)))
 }
 
 // The load rule and the run-time rule have to answer the same question the same

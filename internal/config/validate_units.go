@@ -195,10 +195,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	// syntax error in the same expression twice.
 	tone := v.expr(file, where+" tone", w.Tone)
 	v.checkScope(file, where+" tone", tone, scope)
-	v.checkTone(file, where, tone)
-	if !w.Tone.IsZero() && w.Type != WidgetBadge {
-		v.refuseUnusedField(file, where, "a tone", "badge")
-	}
+	v.checkToneField(file, where, w.Tone, w.Type, tone)
 
 	// Compiled but not scope-checked: it reads a row, the same as a column's
 	// value. Without this a syntax error in it is found by nobody, and every
@@ -247,10 +244,7 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
-	v.checkTone(file, where, v.expr(file, where+" tone", c.Tone))
-	if !c.Tone.IsZero() && c.Type != WidgetBadge {
-		v.refuseUnusedField(file, where, "a tone", "badge")
-	}
+	v.checkToneField(file, where, c.Tone, c.Type, v.expr(file, where+" tone", c.Tone))
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading
@@ -280,6 +274,20 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 			v.exprOnly(file, fmt.Sprintf("%s input %q", where, name), c.Input[name])
 		}
 	}
+}
+
+// checkToneField checks a tone in the order that reports one mistake rather
+// than two: a tone on something that never draws one is the whole finding, and
+// correcting a value nothing reads is not worth telling anyone to do.
+func (v *validator) checkToneField(file, where string, tone Expr, kind WidgetType, t *eval.Template) {
+	if tone.IsZero() {
+		return
+	}
+	if kind != WidgetBadge {
+		v.refuseUnusedField(file, where, "a tone", "badge")
+		return
+	}
+	v.checkTone(file, where, t)
 }
 
 // checkTone refuses a tone that can never draw a colour.

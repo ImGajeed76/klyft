@@ -1824,11 +1824,11 @@ value = "1"
 	}
 }
 
-// A view is fetched with GET, from a link, a prefetch, a restored tab or an
-// <img src> on someone else's page, so it is the one chain CSRF checking cannot
-// cover. It has to refuse a write itself, the way a form's and a klyft's
-// request blocks already do.
-func TestAViewDoesNotRunAWriteOnLoad(t *testing.T) {
+// Every request block a view names runs when the view draws, whatever its
+// method. klyft cannot tell a read from a write: a GET deletes things in plenty
+// of APIs, so the method is not evidence of anything, and skipping a block on
+// the strength of it meant a line in the config quietly never ran.
+func TestAViewRunsEveryBlockTheConfigWrote(t *testing.T) {
 	up := newUpstream(t)
 
 	files := fixture()
@@ -1851,8 +1851,8 @@ value = "1"
 	if w := get(t, s, "/views/dash", unlocked()); w.Code != http.StatusOK {
 		t.Fatalf("view: got %d", w.Code)
 	}
-	if calls := up.calls(); len(calls) != 0 {
-		t.Errorf("loading a view wrote upstream: %v", calls)
+	if calls := up.calls(); len(calls) != 1 || calls[0] != "/touch/on-load" {
+		t.Errorf("the view's own request block did not run: %v", calls)
 	}
 }
 

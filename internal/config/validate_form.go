@@ -30,7 +30,6 @@ func (v *validator) checkForm(f *Form) {
 				continue
 			}
 			v.checkUseRef(file, "request", &f.Request[ref.Index], scope)
-			v.checkRedrawnRequestIsRead(file, "a form never runs while it draws", &f.Request[ref.Index])
 		}
 	}
 

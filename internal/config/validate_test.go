@@ -867,26 +867,6 @@ request = "r"
 	wantError(t, ds, "has no label")
 }
 
-// A klyft only runs reads between its steps, so a write there is not risky, it
-// is dead: skipped every render, with its outputs left unset below it.
-func TestAWriteBetweenKlyftStepsIsRefused(t *testing.T) {
-	ds := loadAndValidate(t, map[string]string{
-		"klyft.toml":      minimalGlobal,
-		"requests/w.toml": "[send]\nmethod = \"POST\"\npath = \"/x\"\n",
-		"forms/f.toml":    "[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n\n[output]\na = \"{{ a }}\"\n",
-		"klyfts/k.toml": `
-title = "K"
-
-[[request]]
-use = "w"
-
-[[step]]
-form = "f"
-`,
-	})
-	wantError(t, ds, "which a klyft never runs between its steps")
-}
-
 // A destructive action's confirm is the one thing standing between a misclick
 // and something irreversible, so it has to compile like any other expression.
 // An uncompiled one fails at render, where the failure is swallowed and the
@@ -1019,34 +999,6 @@ source = "{{ [] }}"
 	}
 }
 
-// Polling asks whether an operation has finished, over and over, so a request
-// that changes something would do it on every attempt. It also rides through
-// the checks that keep writes out of a view and out of a form redrawn on every
-// keystroke, because those look at the request a block names and not at what
-// its poll block calls.
-func TestAPollTargetMustBeARead(t *testing.T) {
-	ds := loadAndValidate(t, map[string]string{
-		"klyft.toml": minimalGlobal,
-		"requests/destroy.toml": `
-[send]
-method = "DELETE"
-path = "/everything"
-
-[output]
-gone = "{{ response.data }}"
-`,
-		"requests/read.toml": `
-[send]
-path = "/items"
-
-[send.poll]
-use = "destroy"
-until = "{{ poll.gone }}"
-`,
-	})
-	wantError(t, ds, "which is not a read")
-}
-
 // A form's inputs settle in name order, so a default reads the siblings settled
 // before it and nothing else, whether or not the step wires them. Reading the
 // step's wiring first instead would make the same form file answer differently
@@ -1071,17 +1023,6 @@ func TestAFormInputDefaultReadsOnlyEarlierSiblings(t *testing.T) {
 			wantError(t, loadAndValidate(t, form(tc.decl, tc.wiring)), `reads "z"`)
 		})
 	}
-}
-
-// A form draws on every keystroke, so a write in a request block would be
-// skipped every time and everything it declares would stay unset.
-func TestAFormRefusesAWriteInARequestBlock(t *testing.T) {
-	wantError(t, loadAndValidate(t, map[string]string{
-		"klyft.toml":      minimalGlobal,
-		"requests/w.toml": "[send]\nmethod = \"POST\"\npath = \"/x\"\n",
-		"forms/f.toml": "[[request]]\nuse = \"w\"\n\n" +
-			"[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n",
-	}), "which a form never runs while it draws")
 }
 
 // A button naming neither a request nor a klyft, as a widget and as a column.

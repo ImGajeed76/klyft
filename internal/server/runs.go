@@ -29,9 +29,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not unlocked", http.StatusUnauthorized)
 		return
 	}
-	if s.opts.Debug && !s.opts.AllowWrite && !target.IsSafe() {
+	if s.opts.Debug && !s.opts.AllowWrite && !target.UsesSafeMethod() {
 		http.Error(w,
-			"debug mode refuses write requests; restart with --allow-write to permit them",
+			"debug mode refuses a request whose method is not GET, HEAD or OPTIONS; "+
+				"restart with --allow-write to permit them",
 			http.StatusForbidden)
 		return
 	}

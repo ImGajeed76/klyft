@@ -163,7 +163,7 @@ func (s *Server) walkBlocks(
 			if trail.landed >= 0 || ref.Index >= len(k.Request) {
 				continue
 			}
-			s.runReadBlock(ctx, exec, &k.Request[ref.Index], scope)
+			s.runBlock(ctx, exec, &k.Request[ref.Index], scope)
 
 		case config.BlockStep:
 			if seen >= len(steps) {

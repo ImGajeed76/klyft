@@ -203,13 +203,15 @@ func (r *Request) MethodOrDefault() string {
 	return r.Send.Method
 }
 
-// IsSafe reports whether the request only reads.
+// UsesSafeMethod reports whether the request's method is one of the three HTTP
+// calls a read. It says nothing about what the request does.
 //
-// Nothing is forbidden on the strength of this: the config author is trusted,
-// and a GET can leak just as thoroughly as a DELETE can destroy. It exists so
-// `klyft verify` can warn when a request that changes something is wired to run
-// automatically on view load, which is legal but almost always a mistake.
-func (r *Request) IsSafe() bool {
+// klyft cannot tell a read from a write. A GET deletes things in plenty of
+// APIs, and the method is the only signal there is, so nothing in normal
+// operation decides anything from this. The single caller is debug mode, which
+// the operator starts on purpose to look at a config without changing
+// anything, and which says in its refusal that the method is what it went on.
+func (r *Request) UsesSafeMethod() bool {
 	switch r.MethodOrDefault() {
 	case "GET", "HEAD", "OPTIONS":
 		return true

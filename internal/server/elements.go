@@ -114,7 +114,7 @@ func elementValue(t config.ElementType, all []string, single string) any {
 func (s *Server) runFormRequest(
 	ctx context.Context, exec *run.Executor, call *config.UseRef, local eval.Scope,
 ) {
-	res := s.runReadBlock(ctx, exec, call, local)
+	res := s.runBlock(ctx, exec, call, local)
 	if res == nil {
 		return
 	}

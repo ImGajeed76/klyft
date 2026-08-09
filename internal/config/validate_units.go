@@ -157,26 +157,6 @@ func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope, secret map
 // checkKlyftRequest validates a request block between a klyft's steps.
 func (v *validator) checkKlyftRequest(k *Klyft, ref *UseRef, scope *Scope) {
 	v.checkUseRef(k.File, "request", ref, scope)
-
-	v.checkRedrawnRequestIsRead(k.File, "a klyft never runs between its steps", ref)
-}
-
-// checkRedrawnRequestIsRead refuses a write in a chain that runs while a page is
-// being drawn: a form redraws on every keystroke, and a klyft's steps with it.
-func (v *validator) checkRedrawnRequestIsRead(file, where string, ref *UseRef) {
-	target, ok := v.cfg.Request[ref.Use]
-	if !ok || target.IsSafe() {
-		return
-	}
-	v.diags.Add(Diagnostic{
-		Severity: SeverityError,
-		File:     file,
-		Summary: fmt.Sprintf("request %q is a %s, which %s",
-			ref.Use, target.MethodOrDefault(), where),
-		Detail: "It redraws as someone types, so only reads happen there.\n" +
-			"This block would be skipped every time, and anything it declares\nwould stay unset.",
-		Hint: "Move it to [[submit]], which is where a klyft writes.",
-	})
 }
 
 // checkStep validates one step and declares what its form exports.
@@ -238,28 +218,8 @@ func (v *validator) checkView(view *View) {
 }
 
 // checkViewRequest validates a request block on a view.
-//
-// Nothing is forbidden here: the config author is trusted, and a GET can leak
-// as thoroughly as a DELETE destroys. But a view is drawn on every page load,
-// so it runs only reads, and a block naming a write is a line that will never
-// do anything. Said rather than refused, because the answer is to move it, and
-// a config that still loads is easier to move things around in.
 func (v *validator) checkViewRequest(view *View, ref *UseRef, scope *Scope) {
 	v.checkUseRef(view.File, "request", ref, scope)
-
-	target, ok := v.cfg.Request[ref.Use]
-	if !ok || target.IsSafe() {
-		return
-	}
-	v.diags.Add(Diagnostic{
-		Severity: SeverityWarning,
-		File:     view.File,
-		Summary: fmt.Sprintf("request %q is a %s, so this block never runs",
-			ref.Use, target.MethodOrDefault()),
-		Detail: "A view is drawn on every page load, so it runs only reads. This block\n" +
-			"is skipped, and anything it declares stays unset.",
-		Hint: "Move it behind a button, or into a klyft's submit.",
-	})
 }
 
 // checkWidget validates one widget and its columns.

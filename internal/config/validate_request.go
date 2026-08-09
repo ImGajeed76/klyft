@@ -342,17 +342,6 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 		})
 	case p.Use == r.ID:
 		v.diags.Errorf(file, 0, "poll uses this same request, which would never terminate")
-	case !target.IsSafe():
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     file,
-			Summary:  fmt.Sprintf("poll uses request %q, which is not a read", p.Use),
-			Detail: "Polling asks whether an operation has finished, over and over.\n" +
-				"A request that changes something would do it on every attempt,\n" +
-				"and it rides through the checks that keep writes out of a view\n" +
-				"and out of a form redrawn on every keystroke.",
-			Hint: "Point use at the request that reports the status.",
-		})
 	}
 
 	if p.Until.IsZero() {

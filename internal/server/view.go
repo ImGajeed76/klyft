@@ -86,7 +86,7 @@ func (s *Server) runViewChain(
 		}
 		call := &view.Request[ref.Index]
 
-		res := s.runReadBlock(ctx, exec, call, scope)
+		res := s.runBlock(ctx, exec, call, scope)
 		if res == nil {
 			continue
 		}
@@ -114,18 +114,19 @@ func (s *Server) executorFor(creds map[string]string) *run.Executor {
 	return exec
 }
 
-// runReadBlock runs one request block from a chain that draws a page, merging
-// what it produced into the scope the blocks below will see.
+// runBlock runs one request block from a chain that draws a page, merging what
+// it produced into the scope the blocks below will see.
 //
-// A form and a klyft refuse a write at load; a view only warns, so here this is
-// the only thing keeping one out of a page draw.
+// Every block the config wrote runs. klyft cannot tell a read from a write: a
+// GET deletes things in plenty of APIs, and the method is the only signal it
+// has. A block on a page that redraws is one the author put there.
 //
-// Returns nil when the block did not run: unknown, not a read, or disabled.
-func (s *Server) runReadBlock(
+// Returns nil when the block did not run: unknown, or disabled.
+func (s *Server) runBlock(
 	ctx context.Context, exec *run.Executor, call *config.UseRef, scope eval.Scope,
 ) *run.Result {
 	target, ok := s.conf().Request[call.Use]
-	if !ok || !target.IsSafe() || s.callDisabled(call, scope) {
+	if !ok || s.callDisabled(call, scope) {
 		return nil
 	}
 

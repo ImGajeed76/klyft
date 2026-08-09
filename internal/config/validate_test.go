@@ -1445,3 +1445,65 @@ source = "{{ [] }}"
 row_name = "{{ service }}"
 `)))
 }
+
+// A klyft's meta is the result screen, and its two halves render at different
+// moments: the title while the submits are still running, so the panel has a
+// label, and the rest once they are done. So the title cannot read what a
+// submit produced, and the rest can.
+func TestAKlyftsMetaIsCheckedAgainstWhenEachHalfRenders(t *testing.T) {
+	files := func(meta string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal,
+			"requests/make.toml": `
+[input]
+name = { required = true }
+
+[send]
+method = "POST"
+path = "/x"
+
+[output]
+url = "{{ response.url }}"
+`,
+			"forms/pick.toml": `
+[[element]]
+name = "name"
+type = "text"
+label = "Name"
+
+[output]
+name = "{{ name }}"
+`,
+			"klyfts/k.toml": `
+title = "K"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "make"
+
+  [submit.input]
+  name = "{{ name }}"
+` + meta,
+		}
+	}
+
+	// A step's value in the title, and a submit's output in a detail.
+	wantNoErrors(t, loadAndValidate(t, files(`
+[meta]
+title = "Making {{ name }}"
+Address = "{{ url }}"
+`)))
+
+	// The title cannot read what does not exist yet.
+	wantError(t, loadAndValidate(t, files(`
+[meta]
+title = "Made {{ url }}"
+`)), `meta "title" reads "url"`)
+
+	wantError(t, loadAndValidate(t, files(`
+[meta]
+Token = "{{ credential.api }}"
+`)), "reads a credential")
+}

@@ -56,9 +56,53 @@ func (v *validator) checkKlyft(k *Klyft) {
 		v.diags.Errorf(file, 0, "klyft has neither steps nor submit, so it does nothing")
 	}
 
+	// The title renders before the submits, so it is checked against what the
+	// steps collected and nothing more. A title reading a submit's output would
+	// be empty at the moment the run panel needs a label.
+	collected := scope.Clone()
+
 	// Submit runs after every step, so it sees the final scope.
 	for i := range k.Submit {
 		v.checkUseRef(file, fmt.Sprintf("submit %d", i+1), &k.Submit[i], scope)
+	}
+
+	v.checkKlyftMeta(k, collected, scope)
+}
+
+// checkKlyftMeta validates the block the result screen is drawn from.
+//
+// Two scopes, because the two halves render at different moments: the title
+// while the submits are still running, the rest once they are done and their
+// outputs exist.
+func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope) {
+	for _, name := range k.MetaOrder {
+		expr, ok := k.Meta[name]
+		if !ok {
+			continue
+		}
+		where := fmt.Sprintf("meta %q", name)
+
+		t := v.exprOf(k.File, where, Value{Expr: expr})
+		if t == nil {
+			continue
+		}
+		if readsCredential(t) {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityError,
+				File:     k.File,
+				Summary:  where + " reads a credential",
+				Detail: "The result screen is sent in the run JSON and kept in the browser's\n" +
+					"storage. A credential named here would outlive the run.",
+				Hint: "Describe what the klyft produced, not what it authenticated with.",
+			})
+			continue
+		}
+
+		if name == MetaTitle {
+			v.checkScope(k.File, where, t, collected)
+			continue
+		}
+		v.checkScope(k.File, where, t, final)
 	}
 }
 

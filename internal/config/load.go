@@ -265,6 +265,7 @@ func decodeUnit(unit, id, file, src string, cfg *Config, diags *Diagnostics) {
 			return
 		}
 		reportUnknownKeys(diags, file, md, klyftKeys())
+		v.MetaOrder = TableKeys(md, MetaTable)
 		v.Blocks = BlockOrder(md, BlockStep, BlockRequest)
 		cfg.Klyft[id] = v
 

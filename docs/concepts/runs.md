@@ -43,7 +43,7 @@ A run is either one request or a whole klyft, and the panel treats them differen
 === "A klyft"
     Started by submitting. Opening it lists the requests the klyft ran, is running, and has still to run, each with its own outcome and timing. Opening one of *those* shows that request's metadata.
 
-Only a request has anything to show. A klyft carries its own title and nothing else, because a `[meta]` block belongs to the request that declared it, and a klyft ran several. A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog.
+A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog. A klyft that declared its own [`[meta]`](../reference/klyft.md#meta) also carries an icon left of its runtime, which leaves the panel for that run's result screen.
 
 ## Five outcomes, not two
 
@@ -104,6 +104,8 @@ Task = "{{ response.data.task }}"
     Meta is rendered twice: once from the request's inputs before anything is sent, and again with the response in scope. A title built only from inputs is therefore on screen while the operation is still running, not after it. Pairs that read `response` fill in when they can.
 
 Failed runs are described too. The run you most want named is usually the one that went wrong.
+
+A klyft declares the same block for itself, and gets a [result screen](../reference/klyft.md#the-result-screen) out of it rather than a dialog. It describes itself rather than borrowing from the requests it ran, because it ran several and each brought a `[meta]` block of its own.
 
 ## Where a run lives
 

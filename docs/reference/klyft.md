@@ -178,6 +178,54 @@ The whole plan is visible from the first moment rather than growing as requests 
 !!! note "Closing the tab"
     klyft has no database and no session: the browser holds the in-progress state and posts it back at each step. Closing the tab therefore loses a half-finished klyft. A submitted run is different, and can be followed by its id after a reload.
 
+## `[meta]`
+
+What someone leaves with. A klyft describes its own result, and that description becomes two things: the run's name in the run panel, and a result screen of labelled facts.
+
+```toml title="klyfts/deploy.toml"
+[meta]
+title = "Deploy {{ service }} to {{ environment }}"
+Service = "{{ service }}"
+Environment = "{{ environment }}"
+Version = "{{ version }}"
+Task = "{{ task }}"   # (1)!
+```
+
+1. An output of the `deploy` submit above, so this reads something no step could have known.
+
+| Field | Type | Meaning |
+| ---------- | ---------- | ------- |
+| `title` | expression | Names the run in the panel, and heads the result screen. |
+| any other key | expression | One labelled row on the result screen, in the order the file writes them. |
+
+A klyft describes itself here rather than borrowing from the requests it ran. It ran several, each with a `[meta]` block of its own, and there is no sensible way to merge them.
+
+!!! tip "The two halves render at different moments"
+    `title` renders once the steps have been walked and before the first submit goes out, so the run panel has a label while the work is still going. Every other key renders after the submits, with their outputs in scope.
+
+So a `title` may read only what the steps collected, while the pairs may read those *and* what the submits produced. klyft checks each half against the scope it will actually have, and refuses at load if you reach for something that is not there yet:
+
+!!! output "klyft verify" { type=danger }
+    ```text
+      ✗ klyfts/deploy.toml
+        meta "title" reads "task", which is not in scope here
+
+          in scope here:  environment  migrate  project  service  version
+    ```
+
+!!! danger "No credential here"
+    A result is sent in the run's JSON and kept in the browser's storage, where it outlives the run. Naming a credential in `[meta]` is refused at load. Describe what the klyft produced, not what it authenticated with.
+
+### The result screen
+
+Once every submit has finished, the run screen offers **See results**. It goes forward only: the work has happened, and there is nothing left to change.
+
+- A key whose expression comes out empty is left off rather than shown blank.
+- A klyft that declares no keys besides `title` has no result screen, and the flow ends on the run screen.
+- A failed run still has one, and leads with what went wrong. The facts its steps collected are still worth reading.
+
+The same screen is reachable later from the run panel, from an icon on the klyft's row.
+
 ## See also
 
 - [Form files](./form.md), for what a step renders.

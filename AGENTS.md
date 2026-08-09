@@ -12,7 +12,7 @@ The one API it is pointed at is Skiff, an invented deployment service, as a conf
 
 Core ideas:
 
-- **Four file kinds, each with a declared interface.** A `request` has `[input]`, `[send]`, `[output]`. A `form` interleaves `[[element]]` and `[[request]]`. A `klyft` is steps then submit. A `view` interleaves `[[widget]]` and `[[request]]`.
+- **Four file kinds, each with a declared interface.** A `request` has `[input]`, `[send]`, `[output]`. A `form` interleaves `[[element]]` and `[[request]]`. A `klyft` is steps, then submit, then a `[meta]` describing the result. A `view` interleaves `[[widget]]` and `[[request]]`.
 - **Strict top to bottom.** Blocks execute in document order and only affect what comes after them. This makes the dependency graph a total order by construction, so there are no cycles, no fixpoint iteration, and one evaluation pass.
 - **State is the merge of block outputs.** Each block's output is stored against that block; state at block N is the merge of outputs 0 through N-1, later wins. Re-running a block replaces its output wholesale.
 - **Everything statically checkable.** The exact set of names in scope at any block is knowable without running anything, so `klyft verify` catches wiring mistakes before the browser does.

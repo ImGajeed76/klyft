@@ -144,6 +144,8 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
         → Describe what the request did, not what it authenticated with.
     ```
 
+A klyft's [`[meta]` block](../reference/klyft.md#meta) is refused on the same grounds. Its result screen travels the same way.
+
 ## See also
 
 - [`klyft.toml` reference](../reference/klyft-toml.md#credential), for every field on a credential.

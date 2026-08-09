@@ -64,7 +64,7 @@ func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (strin
 	if err != nil {
 		return "", fmt.Errorf("credential %q: %w", c.Name, err)
 	}
-	b.noteSecret(string(c.Value), scope, rendered)
+	b.noteSecret(string(c.Value), scope, rendered, b.cache.EvalString)
 	return rendered, nil
 }
 

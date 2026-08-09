@@ -145,7 +145,7 @@ func (b *Builder) valueOf(v config.Value, scope eval.Scope) (any, error) {
 		// what the docs sanction reading a credential in. What one of them made of
 		// a credential is what goes on the wire, so it is what an upstream can
 		// hand back and what the scrub has to know.
-		b.noteSecret(string(v.Expr), scope, eval.Stringify(out))
+		b.noteSecret(string(v.Expr), scope, eval.Stringify(out), b.stringifyRender)
 	}
 	return out, err
 }

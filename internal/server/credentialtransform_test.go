@@ -76,3 +76,81 @@ func TestAWireBlockThatOnlyMeasuresACredentialIsNotOne(t *testing.T) {
 		t.Error("klyft redacted a word derived from the credential's length, not its bytes")
 	}
 }
+
+// A branch on what the credential says is still a branch. This is the harder
+// half: it renders differently from a decoy, which a comparison against the
+// real value alone reads as carrying the secret. Comparing the two decoys to
+// each other separates them, because a branch gives both the same answer.
+func TestAWireBlockThatBranchesOnAContentTestIsNotOne(t *testing.T) {
+	up := echoHeaderUpstream(t, "X-Env")
+	files := fixture()
+	files["requests/echo.toml"] = `
+[send]
+path = "/echo"
+
+[send.header]
+X-Env = "{{ credential.token startsWith 'sk-live' ? 'production' : 'development' }}"
+
+[output]
+back = "{{ 'deployed to production' }}"
+`
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "echo"
+
+[[widget]]
+type = "stat"
+label = "Where"
+value = "{{ back }}"
+`
+	body := get(t, newServer(t, up, files), "/views/dash", &http.Cookie{
+		Name: credentialCookiePrefix + "token", Value: "sk-live-abcdef",
+	}).Body.String()
+
+	if strings.Contains(body, "[redacted]") {
+		t.Error("klyft blanked a word out of the API's own answer")
+	}
+}
+
+// An expression that needs structure in the credential succeeds on the real
+// value and fails on a decoy, because a run of one letter has no structure.
+// Reading that silence as "carries nothing" walked a JWT payload onto the page,
+// so a decoy that will not render counts as carrying the secret.
+func TestACredentialTakenApartIsStillScrubbed(t *testing.T) {
+	for _, tc := range []struct{ name, credential, expr, secret string }{
+		{
+			"a JWT payload", "aaa.PAYLOADSECRET.ccc",
+			"{{ split(credential.token, '.')[1] }}", "PAYLOADSECRET",
+		},
+		{
+			"half of a basic auth pair", "admin:hunter2secret",
+			"{{ split(credential.token, ':')[1] }}", "hunter2secret",
+		},
+		{
+			"a decoded blob", `{"key":"SUPERSECRETKEY"}`,
+			"{{ fromJSON(credential.token).key }}", "SUPERSECRETKEY",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := echoHeaderUpstream(t, "X-Auth")
+			files := fixture()
+			files["requests/echo.toml"] = "[send]\npath = \"/echo\"\n\n[send.header]\nX-Auth = \"" +
+				tc.expr + "\"\n\n[output]\nback = \"{{ response.data.auth }}\"\n"
+			files["views/dash.toml"] = "title = \"Dash\"\n\n[[request]]\nuse = \"echo\"\n\n" +
+				"[[widget]]\ntype = \"stat\"\nlabel = \"Echoed\"\nvalue = \"{{ back }}\"\n"
+
+			body := get(t, newServer(t, up, files), "/views/dash", &http.Cookie{
+				Name: credentialCookiePrefix + "token", Value: tc.credential,
+			}).Body.String()
+
+			if !strings.Contains(body, "Echoed") {
+				t.Fatal("the widget did not render, so this proves nothing")
+			}
+			if strings.Contains(body, tc.secret) {
+				t.Errorf("the page carries %q, taken out of the credential", tc.secret)
+			}
+		})
+	}
+}

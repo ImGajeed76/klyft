@@ -169,7 +169,7 @@ func (b *Builder) buildURL(r *config.Request, scope eval.Scope) (*url.URL, bool,
 	if err != nil {
 		return nil, false, fmt.Errorf("path: %w", err)
 	}
-	b.noteSecret(string(r.Send.Path), scope, rawPath)
+	b.noteSecret(string(r.Send.Path), scope, rawPath, b.cache.EvalURL)
 	target, relative, err := b.resolveURL(rawPath)
 	if err != nil {
 		return nil, false, err
@@ -261,7 +261,7 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 //
 // Two decoys, because one that happened to equal the real credential would
 // compare equal and read as carrying nothing.
-func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string) {
+func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string, render renderFunc) {
 	if rendered == "" || len(b.credentials) == 0 || b.notingOff {
 		return
 	}
@@ -271,14 +271,46 @@ func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string) {
 		return
 	}
 
-	for _, fill := range []string{"a", "b"} {
+	var out [2]string
+	var failed [2]bool
+	for i, fill := range []string{"a", "b"} {
 		decoy := maps.Clone(scope)
 		decoy[config.BuiltinCredential] = decoyValues(b.credentials, fill)
-		if out, err := b.cache.EvalString(src, decoy); err == nil && out != rendered {
-			b.secrets = append(b.secrets, rendered)
-			return
-		}
+
+		text, err := render(src, decoy)
+		out[i], failed[i] = text, err != nil
 	}
+
+	// Two decoys that render and agree carry nothing of the secret: the answer
+	// did not move when its bytes did. Anything else is recorded.
+	//
+	// Both failing is the important half. A run of one letter has no structure,
+	// so split(tok, '.')[1] and fromJSON(tok).key succeed on the real value and
+	// fail on every decoy. Reading that silence as "carries nothing" walked a
+	// JWT payload onto the page.
+	if !failed[0] && !failed[1] && out[0] == out[1] {
+		return
+	}
+	b.secrets = append(b.secrets, rendered)
+}
+
+// renderFunc is how one expression was turned into the text that went out.
+//
+// The decoy has to be rendered by the same function as the real value. The path
+// goes through EvalURL, which percent-escapes each result, and comparing that
+// against an EvalString decoy made an unrelated space in another expression look
+// like the secret's doing.
+type renderFunc func(src string, scope eval.Scope) (string, error)
+
+// stringifyRender matches what a wire block does: evaluate, then stringify.
+// EvalString is not the same function, and a decoy rendered by the wrong one
+// compares two things that were never going to agree.
+func (b *Builder) stringifyRender(src string, scope eval.Scope) (string, error) {
+	out, err := b.cache.Eval(src, scope)
+	if err != nil {
+		return "", err
+	}
+	return eval.Stringify(out), nil
 }
 
 // decoyValues is the credential map with every value replaced by a run of the

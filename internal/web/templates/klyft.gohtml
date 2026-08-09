@@ -67,7 +67,11 @@
      {{end}}>
 
   <div class="mb-5 flex items-center gap-2.5">
-    {{if not .RunDone}}
+    {{if .RunGone}}
+      {{/* klyft has no record of it, which is not the same as it going wrong. */}}
+      <span class="flex-none text-muted-foreground">{{icon "circle-question-mark" 20}}</span>
+      <span class="k-title">Not tracked</span>
+    {{else if not .RunDone}}
       <span class="k-spin flex-none text-primary">{{icon "loader-circle" 20}}</span>
       <span class="k-title">Running</span>
     {{else if not .RunFailed}}
@@ -79,6 +83,13 @@
     {{end}}
   </div>
 
+  {{if .RunGone}}
+    <p class="k-help">
+      klyft keeps a finished run for a short while, and this one is no longer
+      held: it may have expired, or the server may have restarted while it ran.
+      Whatever it did upstream, it did.
+    </p>
+  {{else}}
   <ol class="k-card divide-y divide-border">
     {{range .RunSteps}}
       <li class="flex items-start gap-3 px-4 py-3">
@@ -114,8 +125,10 @@
     {{end}}
   </ol>
 
+  {{end}}
+
   {{if .RunDone}}
-    {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
+    {{if and .RunFailed (not .RunGone)}}{{template "klyft-kept" .}}{{end}}
     {{/* Primary on the right, where Next sits on every other step of this
          flow, so finishing reads as carrying on rather than starting over. */}}
     <div class="mt-6 flex items-center justify-between gap-3">

@@ -107,6 +107,12 @@ type KlyftView struct {
 	RunMessage string
 	RunSteps   []RunStepView
 
+	// RunGone marks a run klyft has no record of: swept after its TTL, lost to
+	// a restart, or belonging to something else. A state rather than a failure,
+	// because klyft does not know how the work ended, and rather than a 404,
+	// because this page is polled and htmx does not swap one.
+	RunGone bool
+
 	// IsReview marks the generated final step.
 	IsReview bool
 

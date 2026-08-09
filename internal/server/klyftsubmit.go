@@ -154,19 +154,19 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 
 	rec, ok := s.klyftRun(k, runID)
 	if !ok {
-		// Swept, restarted, or another klyft's. Said plainly rather than drawn:
-		// the screen reads any outcome that is not ok as a failure, so a run
-		// klyft has no record of came out as Failed, spinner still going, over
-		// a note about what had been left behind.
-		s.runGone(w, r)
-		return
+		// A state of its own, not a 404 and not a failure. This page is polled
+		// by htmx, which does not swap a 4xx: the spinner would keep turning
+		// and the panel would record the error page as a run. Drawn as a
+		// failure it claimed the work went wrong, which klyft cannot know.
+		view.RunDone = true
+		view.RunGone = true
+	} else {
+		view.RunDone = rec.Done()
+		view.RunOutcome = rec.Outcome
+		view.RunMessage = rec.Message
+		view.RunSteps = runStepViews(rec.Steps)
+		view.ResultHref = s.resultHref(rec)
 	}
-	view.RunDone = rec.Done()
-	view.RunOutcome = rec.Outcome
-	view.RunMessage = rec.Message
-	view.RunSteps = runStepViews(rec.Steps)
-
-	view.ResultHref = s.resultHref(rec)
 
 	page := s.page(r, view.Title, "/klyfts/"+k.ID)
 	page.Klyft = view

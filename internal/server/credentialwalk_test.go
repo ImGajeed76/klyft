@@ -174,20 +174,22 @@ func TestARunKlyftHasNoRecordOfIsNotDrawnAsAFailure(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, metaFixture())
 
-	for _, path := range []string{
-		"/klyfts/flow/run/nosuchrunid",
-		"/klyfts/flow/result/nosuchrunid",
-	} {
-		w := get(t, s, path, unlocked())
-		if w.Code != http.StatusNotFound {
-			t.Errorf("%s: got %d, want 404", path, w.Code)
+	// The run page is polled by htmx, which does not swap a 4xx and fires an
+	// error instead: the spinner would never resolve and the panel would store
+	// the error page as a run. So it answers 200 with an honest state.
+	w := get(t, s, "/klyfts/flow/run/nosuchrunid", unlocked())
+	if w.Code != http.StatusOK {
+		t.Errorf("the polled run page: got %d, want 200 so htmx swaps it", w.Code)
+	}
+	for _, claim := range []string{"Failed", "Starting", "left in place"} {
+		if strings.Contains(w.Body.String(), claim) {
+			t.Errorf("the run page claims %q about a run it knows nothing about", claim)
 		}
-		body := w.Body.String()
-		for _, claim := range []string{"Failed", "Starting", "left in place"} {
-			if strings.Contains(body, claim) {
-				t.Errorf("%s claims %q about a run it knows nothing about", path, claim)
-			}
-		}
+	}
+
+	// The result screen is navigated to, never polled, so it answers properly.
+	if w := get(t, s, "/klyfts/flow/result/nosuchrunid", unlocked()); w.Code != http.StatusNotFound {
+		t.Errorf("the result screen: got %d, want 404", w.Code)
 	}
 }
 

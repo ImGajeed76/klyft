@@ -180,16 +180,16 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 //
 // Its own page rather than a panel on the run screen: it is where the flow
 // ends, a reload has to bring it back, and there is nothing to go back to.
+//
+// No unlock: unlock is what lets klyft call the upstream, and this reads a run
+// addressed by an unguessable id without calling anything. The run screen and
+// /runs/{id} answer without one for the same reason.
 func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	k, ok := s.conf().Klyft[r.PathValue("id")]
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	// No unlock here. Unlock exists so klyft can call the upstream; this screen
-	// calls nothing and reads a run addressed by an unguessable id, which is the
-	// capability. Both sibling routes already answer without one, and asking
-	// only lost the destination for someone who had used Forget.
 	if !k.HasResult() {
 		s.renderMessage(w, r, http.StatusNotFound, "This klyft records no result",
 			"Its config declares no [meta] keys besides a title, so there is nothing to show.",
@@ -234,8 +234,6 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	}
 	view.RunSteps = runStepViews(rec.Steps)
 
-	// The chrome names the klyft, the heading names this run of it. Both
-	// saying the same sentence would waste the top of the screen.
 	page := s.page(r, klyftTitle(k), "/klyfts/"+k.ID)
 	page.Klyft = view
 
@@ -248,16 +246,16 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 // its TTL, lost to a restart, or belonging to something else.
 func (s *Server) runGone(w http.ResponseWriter, r *http.Request) {
 	s.renderMessage(w, r, http.StatusNotFound, "This run is gone",
-		"klyft keeps a finished run for a short while, and this one has expired.",
+		"klyft holds a finished run for a short while. This one is no longer held:\n"+
+			"it may have expired, or the server may have restarted since.",
 		"The run panel keeps its own history in your browser.")
 }
 
 // resultHref is where a run's result screen lives, or "" when it has none:
 // still going, not a klyft, or a klyft that declared nothing to show.
 //
-// One rule rather than two. The run page and the run panel each decide whether
-// to offer the screen, and the href was already shared while the question of
-// whether there is one was answered twice, in opposite directions.
+// One rule for both callers: the run page and the run panel each ask whether to
+// offer the screen.
 func (s *Server) resultHref(rec *Run) string {
 	if !rec.Done() || rec.Kind != KindKlyft {
 		return ""
@@ -359,11 +357,10 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 		}
 
 		res := exec.Do(ctx, target, call.Input, scope)
-		// Not a skip: that is the request declining to run, not a verdict on
-		// the chain, and the call site's own `disabled` never reached here
-		// either. Letting it through made the same flow report ok or skipped
-		// depending on which of the two the author had written.
-		if res.Outcome != run.OutcomeSkipped {
+		// A skip is the request declining to run, not a verdict on the chain,
+		// which is what the call site's own `disabled` already assumes.
+		skipped := res.Outcome == run.OutcomeSkipped
+		if !skipped {
 			last = res
 		}
 
@@ -380,7 +377,7 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 			"klyft", k.ID, "run", runID, "request", call.Use,
 			"outcome", string(res.Outcome), "message", res.Message)
 
-		if res.Outcome == run.OutcomeSkipped {
+		if skipped {
 			continue
 		}
 		if res.Outcome != run.OutcomeOK {

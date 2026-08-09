@@ -120,9 +120,9 @@ type KlyftView struct {
 	// [meta]. The review says what is about to happen; this says what did.
 	IsResult bool
 
-	// Result is what the klyft's [meta] recorded, in the order the file wrote
-	// it. Empty when the run failed before producing anything, or when the
-	// config declared no meta, and the outcome message stands in its place.
+	// Result is the klyft's [meta], in file order. Empty when the run failed
+	// before producing anything; a klyft that declared none never reaches this
+	// screen at all.
 	Result []ReviewItem
 
 	// ResultHref is where the run page's "See results" button goes. Empty when

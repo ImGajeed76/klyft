@@ -213,6 +213,9 @@ func (s *RunStore) Describe(id, title string, details []run.Detail) {
 }
 
 // Rename labels a run once its config's own title has been rendered.
+//
+// Not Describe with a nil: that would replace the details, and a klyft renders
+// its label and its facts at two different moments.
 func (s *RunStore) Rename(id, title string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

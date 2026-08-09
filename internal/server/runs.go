@@ -150,15 +150,15 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			if st.Message != "" {
 				step["message"] = st.Message
 			}
-			if st.Elapsed > 0 {
-				step["elapsed"] = st.Elapsed.Round(time.Millisecond).String()
+			if elapsed := roundElapsed(st.Elapsed); elapsed != "" {
+				step["elapsed"] = elapsed
 			}
 			steps = append(steps, step)
 		}
 		body["steps"] = steps
 	}
 	if run.Done() {
-		body["elapsed"] = run.Finished.Sub(run.Started).Round(time.Millisecond).String()
+		body["elapsed"] = roundElapsed(run.Finished.Sub(run.Started))
 
 		// Only a klyft has a result screen, and only one whose config declared
 		// a meta block has anything to put on it. Sent rather than derived in

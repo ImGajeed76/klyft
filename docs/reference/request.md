@@ -219,6 +219,9 @@ count = "{{ len(response.data) }}"
 
 The name `response` holds the parsed body. It is available here, in `[meta]`, in `success` and `error`, and throughout the poll block, both its `[input]` wiring and its conditions.
 
+!!! note "`response.status` is your API's field if it has one"
+    klyft adds the HTTP status under `response.status`, but only when the body does not already carry that name. A body of its own wins, because the parsed body is your API's namespace and klyft does not claim a name inside it. So `{{ response.status }}` is `200` for most APIs and `"queued"` for one that answers `{"status": "queued"}`. Where you mean the HTTP code and the body might use the name, compare against something the body cannot supply, or have the request declare an `[output]` for the field you actually want.
+
 !!! note "An output that will not evaluate fails the request"
     It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.
 

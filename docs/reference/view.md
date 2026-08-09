@@ -240,12 +240,12 @@ The names are shadcn's, so a design put together against their docs uses the sam
 !!! output "klyft verify" { type=warning }
     ```text
       ! views/deployments.toml
-        request "rollback" is a POST and runs automatically when this view loads
+        request "rollback" is a POST, so this block never runs
 
-          Opening the page, refreshing it, or a browser restoring the tab
-          would all fire it.
+          A view is drawn on every page load, so it runs only reads. This block
+          is skipped, and anything it declares stays unset.
 
-        → If that is deliberate, ignore this. Otherwise move it behind a button.
+        → Move it behind a button, or into a klyft's submit.
     ```
 
 It is legal, and klyft will start. The request is then skipped every time the view draws, because a view runs only requests whose own method is a read. So the warning is about a block that says something and never happens, which is worth knowing either way.

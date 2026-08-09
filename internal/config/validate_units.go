@@ -301,7 +301,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 	if !rows {
 		v.checkScope(file, where+" tone", tone, scope)
 	}
-	v.checkToneField(file, where, w.Tone, w.Type, tone)
+	v.checkToneField(file, where, w.Tone, w.Type, tonedWidgets, tone)
 
 	// Compiled but not scope-checked: it reads a row, the same as a column's
 	// value. Without this a syntax error in it is found by nobody, and every
@@ -329,8 +329,11 @@ func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope 
 	if !w.RowName.IsZero() && !slices.Contains(namedRowWidgets, w.Type) {
 		v.refuseUnusedFieldOneOf(file, where, "a row_name", namedRowWidgets)
 	}
-	if w.Source.IsZero() && (w.Type == WidgetTable || w.Type.IteratesRows()) {
+	switch {
+	case w.Source.IsZero() && w.Type.TakesSource():
 		v.diags.Errorf(file, 0, "%s is a %s but has no source to iterate", where, w.Type)
+	case !w.Source.IsZero() && !w.Type.TakesSource():
+		v.refuseUnusedFieldOneOf(file, where, "a source", sourcedWidgets)
 	}
 	v.checkMaxField(file, where, w)
 
@@ -351,18 +354,25 @@ func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope 
 // produced it, which is also what keeps a request like rollback usable from
 // a form and a table row alike.
 func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
-	if c.Type != "" && !c.Type.IsValid() {
+	// Against ColumnTypes, not every widget type. A column borrows the names but
+	// only some of them have a cell-sized rendering; the rest would fall through
+	// to plain text and the line would quietly do nothing.
+	if c.Type != "" && !c.Type.DrawsInACell() {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
 			Summary:  fmt.Sprintf("%s has unknown type %q", where, c.Type),
-			Hint:     hintNearest(string(c.Type), widgetTypeNames()),
+			Detail:   "A column draws one of: " + strings.Join(typeNames(ColumnTypes), ", ") + ".",
+			Hint:     hintNearest(string(c.Type), typeNames(ColumnTypes)),
 		})
 	}
 
 	v.exprOnly(file, where+" value", c.Value)
 	v.exprOnly(file, where+" disabled", c.Disabled)
-	v.checkToneField(file, where, c.Tone, c.Type, v.expr(file, where+" tone", c.Tone))
+	// A cell draws a tone only on a badge, so the advice here names one type.
+	// The widget list would send an author to a bar, which a column cannot be.
+	v.checkToneField(file, where, c.Tone, c.Type,
+		[]WidgetType{WidgetBadge}, v.expr(file, where+" tone", c.Tone))
 
 	// visible is the one column expression klyft can check, because it is
 	// answered once for the whole table before any row exists. A column reading
@@ -397,12 +407,14 @@ func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
 // checkToneField checks a tone in the order that reports one mistake rather
 // than two: a tone on something that never draws one is the whole finding, and
 // correcting a value nothing reads is not worth telling anyone to do.
-func (v *validator) checkToneField(file, where string, tone Expr, kind WidgetType, t *eval.Template) {
+func (v *validator) checkToneField(
+	file, where string, tone Expr, kind WidgetType, allowed []WidgetType, t *eval.Template,
+) {
 	if tone.IsZero() {
 		return
 	}
-	if !slices.Contains(tonedWidgets, kind) {
-		v.refuseUnusedFieldOneOf(file, where, "a tone", tonedWidgets)
+	if !slices.Contains(allowed, kind) {
+		v.refuseUnusedFieldOneOf(file, where, "a tone", allowed)
 		return
 	}
 	v.checkTone(file, where, t)
@@ -423,7 +435,23 @@ func (v *validator) checkMaxField(file, where string, w *Widget) {
 	switch {
 	case !w.Type.MeasuresAgainstMax():
 		if !w.Max.IsZero() {
-			v.refuseUnusedFieldOneOf(file, where, "a max", []WidgetType{WidgetProgress, WidgetBar})
+			v.refuseUnusedFieldOneOf(file, where, "a max", measuringWidgets)
+		}
+	case !w.Max.IsZero():
+		// A max written as plain text is a string at run time, and a string is
+		// never a number here. The widget then draws nothing and says nothing,
+		// and `max = "100"` is the natural thing to type.
+		if t := v.exprOf(file, where+" max", Value{Expr: w.Max}); t != nil {
+			if text, literal := t.LiteralString(); literal {
+				v.diags.Add(Diagnostic{
+					Severity: SeverityError,
+					File:     file,
+					Summary:  fmt.Sprintf("%s max is the text %q, not a number", where, text),
+					Detail: "A scale has to evaluate to a number. Written as plain text it\n" +
+						"stays text, and the widget draws its empty state instead.",
+					Hint: fmt.Sprintf("Write it as an expression: max = \"{{ %s }}\".", text),
+				})
+			}
 		}
 	case w.Max.IsZero():
 		v.diags.Add(Diagnostic{

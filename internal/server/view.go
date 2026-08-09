@@ -212,7 +212,9 @@ func (s *Server) buildProgress(
 ) {
 	value, okValue := s.number(view, "progress value", w.Value, scope)
 	scale, okMax := s.number(view, "progress max", w.Max, scope)
-	if !okValue || !okMax {
+	if !okValue || !okMax || scale <= 0 {
+		// A scale of zero or less has no proportion to give. Drawing 0% would
+		// state an answer to a question that has none.
 		out.Value = ""
 		return
 	}
@@ -226,7 +228,7 @@ func (s *Server) buildProgress(
 // are comparable to each other, which is the only reason to draw them together.
 func (s *Server) buildBars(view *config.View, w *config.Widget, scope eval.Scope) []web.BarView {
 	scale, ok := s.number(view, "bar max", w.Max, scope)
-	if !ok {
+	if !ok || scale <= 0 {
 		return nil
 	}
 

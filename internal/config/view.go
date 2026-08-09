@@ -34,18 +34,42 @@ var WidgetTypes = []WidgetType{
 	WidgetProgress, WidgetBar, WidgetSparkline,
 }
 
+// The sets a widget type can belong to. One list each, because every one of
+// these decides both what loading accepts and what a diagnostic offers, and a
+// set spelled out twice sends an author to a type that does not read the field.
+var (
+	// iteratingWidgets evaluate their value once per item of source.
+	iteratingWidgets = []WidgetType{WidgetBar, WidgetSparkline}
+
+	// sourcedWidgets read a list. A table is not an iterating widget, because
+	// its per-row expressions live on its columns.
+	sourcedWidgets = []WidgetType{WidgetTable, WidgetBar, WidgetSparkline}
+
+	// measuringWidgets draw a proportion, so they need a declared scale.
+	measuringWidgets = []WidgetType{WidgetProgress, WidgetBar}
+
+	// ColumnTypes are what a cell can draw. A column takes a widget type's name
+	// but not every widget: the rest have no cell-sized rendering and would
+	// silently fall back to text.
+	ColumnTypes = []WidgetType{
+		WidgetStat, WidgetTable, WidgetText, WidgetBadge, WidgetButton,
+	}
+)
+
 // IteratesRows reports whether a widget evaluates its value once per item of
 // source, which decides whether that value is scope-checked against the view or
 // compiled and left to a row, the same as a table column's.
-func (t WidgetType) IteratesRows() bool {
-	return t == WidgetBar || t == WidgetSparkline
-}
+func (t WidgetType) IteratesRows() bool { return slices.Contains(iteratingWidgets, t) }
+
+// TakesSource reports whether a widget reads a list.
+func (t WidgetType) TakesSource() bool { return slices.Contains(sourcedWidgets, t) }
 
 // MeasuresAgainstMax reports whether a widget draws a proportion, and so needs
 // the scale the config declares.
-func (t WidgetType) MeasuresAgainstMax() bool {
-	return t == WidgetProgress || t == WidgetBar
-}
+func (t WidgetType) MeasuresAgainstMax() bool { return slices.Contains(measuringWidgets, t) }
+
+// DrawsInACell reports whether a column may claim this type.
+func (t WidgetType) DrawsInACell() bool { return slices.Contains(ColumnTypes, t) }
 
 // IsValid reports whether t names a widget klyft knows how to render.
 func (t WidgetType) IsValid() bool { return slices.Contains(WidgetTypes, t) }

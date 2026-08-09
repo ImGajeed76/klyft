@@ -142,7 +142,7 @@ A few names come from klyft rather than from your config. Each is available only
 | ------------ | ------------------------------------------------------------ | ------------- |
 | `response`   | A request's `[output]`, `[meta]`, `success`, `error`, and its whole poll block | The parsed body of the call that just ran. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
-| `row`        | A column's `value` and `disabled`, a column button's `confirm` and `input`, a `row_name`, and the `value` and `tone` of a widget that iterates | The current item of a source. |
+| `row`        | A column's `value`, `tone` and `disabled`, a column button's `confirm` and `input`, a `row_name`, a `bar`'s and a `sparkline`'s `value`, and a `bar`'s `tone` | The current item of a source. |
 | `index`      | The same places as `row`                                     | The current item's position. |
 | `credential` | A request's `path`, `[send.header]`, `[send.query]` and `[send.body]`, and a credential's own `value` | The configured credentials, by name. |
 
@@ -152,8 +152,10 @@ Using one outside its place is a load-time error, not an empty value.
 
 Inside a column, the row's own fields are also readable by name, so `{{ name }}` and `{{ row.name }}` mean the same thing. That is what lets a request written for a form serve a table row unchanged, with no separate wiring. A row that is not an object, a list of plain strings, contributes no names and only `row` holds it.
 
-!!! note "A column is the one place verify cannot check a name"
-    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A row's names come from the request that produced it, and klyft cannot know what fields it has without running that. So everything evaluated per row, a column's row-reading expressions and a table's `row_name`, is checked for syntax and no more, and a misspelled field renders empty rather than failing at load.
+!!! note "A row is what verify cannot check a name in"
+    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A row's names come from the request that produced it, and klyft cannot know what fields it has without running that. So everything evaluated per row is checked for syntax and no more, and a misspelled field renders empty rather than failing at load.
+
+    That is a table's columns and its `row_name`, and it is also a `bar`'s and a `sparkline`'s `value` and `row_name`, and a `bar`'s `tone`. Those three widgets read one item of a source the same way a column reads one row.
 
     A button column's own wiring is still checked in full: which request or klyft it names, its style, its label, a confirmation on a destructive action, and the control names it prefills when it opens a klyft. Only what reads the row is exempt.
 

@@ -257,8 +257,8 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 // whether a line is well formed, but whether this type has any use for it. A
 // line that does nothing should fail at load rather than be quietly ignored.
 func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope *Scope) {
-	if !w.RowName.IsZero() && w.Type != WidgetTable && w.Type != WidgetBar {
-		v.refuseUnusedFieldOneOf(file, where, "a row_name", []WidgetType{WidgetTable, WidgetBar})
+	if !w.RowName.IsZero() && !slices.Contains(namedRowWidgets, w.Type) {
+		v.refuseUnusedFieldOneOf(file, where, "a row_name", namedRowWidgets)
 	}
 	if w.Source.IsZero() && (w.Type == WidgetTable || w.Type.IteratesRows()) {
 		v.diags.Errorf(file, 0, "%s is a %s but has no source to iterate", where, w.Type)
@@ -342,6 +342,11 @@ func (v *validator) checkToneField(file, where string, tone Expr, kind WidgetTyp
 // tonedWidgets are the types that draw a tone: the badge it colours, and the
 // two that fill a track with it.
 var tonedWidgets = []WidgetType{WidgetBadge, WidgetProgress, WidgetBar}
+
+// namedRowWidgets are the types that call one item of their source something:
+// the button in a table row, the label beside a bar, and what a sparkline's
+// tooltip says a point is.
+var namedRowWidgets = []WidgetType{WidgetTable, WidgetBar, WidgetSparkline}
 
 // checkMaxField checks the scale a proportion is drawn against, in the same
 // order as a tone: a max on something that never measures is the whole finding.

@@ -1454,7 +1454,7 @@ type = "stat"
 label = "S"
 value = "{{ 1 }}"
 row_name = "{{ service }}"
-`)), "sets a row_name, which only a bar or table reads")
+`)), "sets a row_name, which only a bar, sparkline or table reads")
 
 	// A row name reading the row is the ordinary case and must survive.
 	wantNoErrors(t, loadAndValidate(t, view(`

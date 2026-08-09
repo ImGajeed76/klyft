@@ -689,12 +689,125 @@
     background-color: var(--color-bad);
   }
 
+  /* shadcn's chart tooltip, which is the only chart CSS they have. Shared by
+     all three, so a reading looks the same wherever it is pointed at. */
+  .k-chart-tooltip {
+    position: absolute;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    border-radius: 0.5rem;
+    border: 1px solid color-mix(in oklch, var(--color-border) 50%, transparent);
+    background-color: var(--color-background);
+    padding: 0.375rem 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: var(--shadow-xl, 0 20px 25px -5px rgb(0 0 0 / 0.1));
+    opacity: 0;
+    /* Nothing here should intercept the pointer, or the tooltip would sit
+       between the cursor and the band that summoned it and flicker. */
+    pointer-events: none;
+    transition: opacity 150ms ease;
+  }
+  .k-chart-tooltip-name {
+    color: var(--color-muted-foreground);
+  }
+  .k-chart-tooltip-value {
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+
   /* The line stretches to whatever width its span gives it, so the stroke is
      told to keep its own width rather than being scaled with the shape. */
   .k-spark {
     display: block;
     width: 100%;
-    height: 3rem;
+    height: 100%;
+  }
+
+  /* The overlay is ordinary HTML on top of the SVG rather than shapes inside
+     it: preserveAspectRatio="none" stretches everything in the SVG's own
+     coordinate space, and 11:1 stretched tooltip text is unreadable. Points
+     are placed as percentages, which is the one thing that survives the
+     stretch. */
+  .k-spark-plot {
+    position: relative;
+    width: 100%;
+    height: 6rem;
+  }
+  .k-spark-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    transform: translateX(-50%);
+  }
+  /* A guide line down the whole plot, drawn by the band itself. */
+  .k-spark-band::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: var(--color-border);
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+  .k-spark-band:hover::before,
+  .k-spark-band:focus-visible::before {
+    opacity: 1;
+  }
+  /* The marker sits on the line itself, which the band cannot know the height
+     of, so the dot is positioned separately and revealed by the same hover. */
+  .k-spark-dot {
+    position: absolute;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background-color: var(--color-chart-1);
+    border: 2px solid var(--color-background);
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+  }
+  /* Adjacent, never the general sibling combinator: `~` would match every dot
+     after the hovered band rather than its own, and the whole line would light
+     up at once. The markup is band, tooltip, dot, in that order, so each hop
+     is one step. */
+  .k-spark-band:hover + .k-chart-tooltip,
+  .k-spark-band:focus-visible + .k-chart-tooltip {
+    opacity: 1;
+  }
+  .k-spark-band:hover + .k-chart-tooltip + .k-spark-dot,
+  .k-spark-band:focus-visible + .k-chart-tooltip + .k-spark-dot {
+    opacity: 1;
+  }
+  /* Keeping the tooltip inside the card. Each axis is one custom property with
+     three or two values, rather than every combination written out: a point at
+     the left edge and the top needs both corrections at once, and six rules
+     that each set the whole transform cannot combine. */
+  .k-chart-tooltip {
+    transform: translate(var(--tip-x, -50%), var(--tip-y, -125%));
+  }
+  .k-chart-tooltip-start {
+    --tip-x: 0;
+  }
+  .k-chart-tooltip-mid {
+    --tip-x: -50%;
+  }
+  .k-chart-tooltip-end {
+    --tip-x: -100%;
+  }
+  .k-chart-tooltip-above {
+    --tip-y: -125%;
+  }
+  /* A high reading has no room above it, so its tooltip hangs under the point
+     instead of over the top edge of the card. */
+  .k-chart-tooltip-below {
+    --tip-y: 25%;
   }
   .k-spark-line {
     fill: none;

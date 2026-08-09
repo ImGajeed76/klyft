@@ -235,7 +235,14 @@
 <div class="k-card flex h-full flex-col justify-center gap-2 overflow-hidden px-4 py-3">
   <div class="flex items-baseline justify-between gap-2">
     {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
-    {{if .Track}}<span class="k-stat-value k-truncate">{{.Value}}</span>{{end}}
+    {{/* Both numbers, because klyft was handed both and a bare 8 beside a bar
+         at 80% does not say 8 of what. */}}
+    {{if .Track}}
+      <span class="k-truncate">
+        <span class="k-stat-value">{{.Value}}</span>
+        <span class="k-help">/ {{.Track.Scale}}</span>
+      </span>
+    {{end}}
   </div>
   {{if .Track}}
     {{template "track" .Track}}
@@ -250,7 +257,13 @@
 
 {{define "widget-bar"}}
 <div class="k-card flex h-full flex-col gap-3 overflow-hidden px-4 py-3">
-  {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
+  <div class="flex items-baseline justify-between gap-2">
+    {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
+    {{/* The scale every row is measured against, said once. Repeating it on
+         four rows is noise, and leaving it out entirely means the numbers are
+         proportions of something the page never names. */}}
+    {{if .Bars}}<span class="k-help shrink-0">of {{(index .Bars 0).Track.Scale}}</span>{{end}}
+  </div>
   {{if .Bars}}
     {{/* A list rather than a grid: at span 3 the labels and numbers still have
          somewhere to go, and the rows keep their reading order. */}}
@@ -276,19 +289,45 @@
 <div class="k-card flex h-full flex-col justify-between gap-2 overflow-hidden px-4 py-3">
   <div class="flex items-baseline justify-between gap-2">
     {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
-    {{if .Spark}}<span class="k-stat-value k-truncate">{{.Spark.Last}}</span>{{end}}
+    {{/* Fixed rather than k-stat-value, which scales with the card. A stat is
+         its number, so growing it is right there; here the chart is the
+         subject and a 48px last reading shouts over the shape it belongs to. */}}
+    {{if .Spark}}
+      <span class="k-truncate text-2xl font-semibold tracking-tight tabular-nums">{{.Spark.Last}}</span>
+    {{end}}
   </div>
   {{if .Spark}}
-    {{/* preserveAspectRatio="none" lets the shape fill whatever width the span
+    {{/* The one inline SVG in the templates. The rule against them is about
+         icons, which have a table and a helper; a line through arbitrary data
+         has no fixed shape to look up, and its path is computed in Go where it
+         can be tested rather than written by hand here.
+
+         preserveAspectRatio="none" lets the shape fill whatever width the span
          gives it; the stroke is told separately not to stretch with it. The
          numbers below are the axis this deliberately does not draw. */}}
-    <svg class="k-spark" viewBox="0 0 100 32" preserveAspectRatio="none"
-         role="img" aria-label="{{.Label}}: {{.Spark.Points}} points, from {{.Spark.Low}} to {{.Spark.High}}">
-      {{if .Spark.Area}}<path class="k-spark-area" d="{{.Spark.Area}}" />{{end}}
-      <polyline class="k-spark-line" points="{{.Spark.Line}}" />
-    </svg>
+    <div class="k-spark-plot">
+      <svg class="k-spark" viewBox="0 0 100 32" preserveAspectRatio="none"
+           role="img" aria-label="{{.Label}}: {{.Spark.Points}} points, from {{.Spark.Low}} to {{.Spark.High}}">
+        {{if .Spark.Area}}<path class="k-spark-area" d="{{.Spark.Area}}" />{{end}}
+        <polyline class="k-spark-line" points="{{.Spark.Line}}" />
+      </svg>
+      {{/* Hover with no script: a transparent band per point, its tooltip as
+           the very next element, and one CSS sibling rule between them. The
+           band is a button so a keyboard reaches it too, since a mouse-only
+           way to read a value is not a way to read a value. */}}
+      {{range .Spark.Hover}}
+        <button type="button" class="k-spark-band" style="left:{{.Left}};width:{{$.Spark.BandWidth}}"
+                aria-label="{{if .Label}}{{.Label}}: {{end}}{{.Value}}"></button>
+        <div class="k-chart-tooltip {{.Anchor}}" style="left:{{.Left}};top:{{.Top}}" aria-hidden="true">
+          {{if .Label}}<span class="k-chart-tooltip-name">{{.Label}}</span>{{end}}
+          <span class="k-chart-tooltip-value">{{.Value}}</span>
+        </div>
+        <span class="k-spark-dot" style="left:{{.Left}};top:{{.Top}}" aria-hidden="true"></span>
+      {{end}}
+    </div>
     <div class="k-help flex justify-between gap-2">
       <span>{{.Spark.Low}}</span>
+      {{if .Spark.Crowded}}<span>{{.Spark.Points}} points, too many to point at</span>{{end}}
       <span>{{.Spark.High}}</span>
     </div>
   {{else}}

@@ -22,6 +22,10 @@ const (
 	FillBad     = "k-track-fill-bad"
 )
 
+// FullTrack is the fill of a track with nothing missing. Written out rather
+// than as "-0%", which is legal CSS and still looks like a mistake.
+const FullTrack = "translateX(0)"
+
 // The sparkline's coordinate space. The SVG stretches to its container, so
 // these are proportions rather than pixels; the stroke is told not to scale
 // with them.
@@ -58,6 +62,11 @@ type TrackView struct {
 	Class   string
 	Percent string
 	Label   string
+	// Value and Scale are the two numbers the proportion came from. Both are
+	// shown, because a bar at 80% beside a bare 8 does not say 8 of what, and
+	// klyft was handed the other number rather than having to guess it.
+	Value string
+	Scale string
 }
 
 // Track measures a value against a scale.
@@ -69,12 +78,24 @@ type TrackView struct {
 // still says 110.
 func Track(value, scale float64, tone, label string) TrackView {
 	percent := percentOf(value, scale)
+
+	// Rounded after the subtraction, not before it: 100 - 90.04 is
+	// 9.959999999999994, so rounding only the percentage puts the float error
+	// straight back into the markup.
+	missing := round(100 - percent)
+	shift := "translateX(-" + trim(missing) + "%)"
+	if missing == 0 {
+		shift = FullTrack
+	}
+
 	return TrackView{
-		//nolint:gosec // G203: every byte is from the number formatter below.
-		Fill:    template.CSS("transform:translateX(-" + trim(100-percent) + "%)"),
+		//nolint:gosec // G203: every byte is from the number formatter above.
+		Fill:    template.CSS("transform:" + shift),
 		Class:   FillClassFor(tone),
 		Percent: trim(percent),
 		Label:   label,
+		Value:   trim(value),
+		Scale:   trim(scale),
 	}
 }
 
@@ -89,6 +110,65 @@ func percentOf(value, scale float64) float64 {
 	return round(min(max(value/scale*100, 0), 100))
 }
 
+// HoverLimit is the longest series that gets hover bands.
+//
+// Past it each band is well under a pixel wide, so pointing at one is not
+// something a person can do, and the markup would be two elements per point for
+// an interaction nobody can perform. The chart still draws; only the hover goes.
+const HoverLimit = 96
+
+// SparkDatum is one reading, and whatever the config calls it.
+type SparkDatum struct {
+	Value float64
+	// Label is what row_name rendered for this point. klyft cannot know that
+	// index 3 means three hours ago, so the config says or nothing does.
+	Label string
+}
+
+// SparkPoint is one reading placed in the box, as percentages, so an HTML
+// overlay can sit exactly on top of the SVG without sharing its stretched
+// coordinate space.
+type SparkPoint struct {
+	Left  template.CSS
+	Top   template.CSS
+	Value string
+	Label string
+	// Anchor keeps the tooltip inside the card on both axes. A point near an
+	// edge cannot centre its tooltip without half of it leaving the box, and a
+	// point near the top has nothing above it to hang from.
+	Anchor string
+}
+
+// Tooltip anchors, matching the component layer in app.src.css.
+const (
+	TooltipStart = "k-chart-tooltip-start"
+	TooltipMid   = "k-chart-tooltip-mid"
+	TooltipEnd   = "k-chart-tooltip-end"
+	TooltipAbove = "k-chart-tooltip-above"
+	TooltipBelow = "k-chart-tooltip-below"
+)
+
+// anchorFor decides which way a point's tooltip hangs, on both axes.
+//
+// The thresholds are where a tooltip of ordinary size starts to cross an edge.
+// Fixed rather than measured, since the server cannot know the rendered text's
+// width and guessing narrowly is worse than hanging one early.
+func anchorFor(x, topPercent float64) string {
+	horizontal := TooltipMid
+	switch {
+	case x < 15:
+		horizontal = TooltipStart
+	case x > 85:
+		horizontal = TooltipEnd
+	}
+
+	vertical := TooltipAbove
+	if topPercent < 35 {
+		vertical = TooltipBelow
+	}
+	return horizontal + " " + vertical
+}
+
 // SparkView is a sparkline's finished geometry.
 type SparkView struct {
 	// Line is the polyline through every point.
@@ -100,6 +180,15 @@ type SparkView struct {
 	// High, Low and Last are the values worth printing beside a shape that has
 	// no axis to read them off.
 	High, Low, Last string
+
+	// Hover is one band per point, or empty for a series too long to point at.
+	Hover []SparkPoint
+	// BandWidth is how wide each hover band is, so the bands meet rather than
+	// leaving gaps the pointer falls through.
+	BandWidth template.CSS
+	// Crowded reports that hover was dropped for length, so the page can say so
+	// rather than leaving it looking broken.
+	Crowded bool
 }
 
 // Sparkline turns a series into the two paths that draw it.
@@ -109,31 +198,57 @@ type SparkView struct {
 // it covers, and a range is arithmetic on the data rather than a claim about
 // what the data means. A flat series draws down the middle instead of at the
 // bottom, since every point being equal is not every point being zero.
-func Sparkline(series []float64) *SparkView {
+func Sparkline(series []SparkDatum) *SparkView {
 	if len(series) == 0 {
 		return nil
 	}
 
-	low, high := series[0], series[0]
-	for _, v := range series {
-		low, high = min(low, v), max(high, v)
+	low, high := series[0].Value, series[0].Value
+	for _, d := range series {
+		low, high = min(low, d.Value), max(high, d.Value)
 	}
 
 	out := &SparkView{
-		Points: len(series),
-		High:   trim(high),
-		Low:    trim(low),
-		Last:   trim(series[len(series)-1]),
+		Points:  len(series),
+		High:    trim(high),
+		Low:     trim(low),
+		Last:    trim(series[len(series)-1].Value),
+		Crowded: len(series) > HoverLimit,
+	}
+	if !out.Crowded {
+		out.Hover = make([]SparkPoint, 0, len(series))
+		// Bands are centred on their point and meet in the middle, so every
+		// pixel of the plot belongs to exactly one reading. A lone point owns
+		// the whole width.
+		//nolint:gosec // G203: from the number formatter.
+		out.BandWidth = template.CSS(trim(round(sparkWidth/float64(max(len(series)-1, 1)))) + "%")
 	}
 
 	var line strings.Builder
-	for i, v := range series {
+	for i, d := range series {
+		x, y := sparkX(i, len(series)), sparkY(d.Value, low, high)
 		if i > 0 {
 			line.WriteByte(' ')
 		}
-		line.WriteString(trim(sparkX(i, len(series))))
+		line.WriteString(trim(x))
 		line.WriteByte(',')
-		line.WriteString(trim(sparkY(v, low, high)))
+		line.WriteString(trim(y))
+
+		if !out.Crowded {
+			top := round(y / sparkHeight * 100)
+			out.Hover = append(out.Hover, SparkPoint{
+				// The SVG is stretched to its container, so a point's place in
+				// it is only knowable as a proportion. That is what lets an
+				// ordinary HTML overlay land on it at any width.
+				//nolint:gosec // G203: both are from the number formatter.
+				Left: template.CSS(trim(x) + "%"),
+				//nolint:gosec // G203: as above.
+				Top:    template.CSS(trim(top) + "%"),
+				Value:  trim(d.Value),
+				Label:  d.Label,
+				Anchor: anchorFor(x, top),
+			})
+		}
 	}
 	out.Line = line.String()
 

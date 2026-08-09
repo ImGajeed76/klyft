@@ -250,13 +250,20 @@ func (s *Server) buildBars(view *config.View, w *config.Widget, scope eval.Scope
 
 // series is a sparkline's points, skipping any item whose value is not a
 // number rather than dropping the whole line for one bad reading.
-func (s *Server) series(view *config.View, w *config.Widget, scope eval.Scope) []float64 {
+//
+// row_name names the point for its tooltip. klyft cannot know that index 3
+// means three hours ago, so an unset one leaves the tooltip showing the value
+// and nothing else, which is all klyft can honestly say about it.
+func (s *Server) series(view *config.View, w *config.Widget, scope eval.Scope) []web.SparkDatum {
 	items := s.items(view, w, scope)
-	out := make([]float64, 0, len(items))
+	out := make([]web.SparkDatum, 0, len(items))
 	for i, item := range items {
-		if v, ok := s.number(view, "sparkline value", w.Value, rowScopeOf(scope, item, i)); ok {
-			out = append(out, v)
+		rowScope := rowScopeOf(scope, item, i)
+		v, ok := s.number(view, "sparkline value", w.Value, rowScope)
+		if !ok {
+			continue
 		}
+		out = append(out, web.SparkDatum{Value: v, Label: s.render(string(w.RowName), rowScope)})
 	}
 	return out
 }

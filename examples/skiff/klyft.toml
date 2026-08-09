@@ -49,5 +49,10 @@ klyft = "deploy"
 
 # A preset is the code shadcn's picker hands you. It carries every choice at
 # once, and any field set explicitly overrides what it chose.
+#
+# `klyft verify` warns that this one also carries fonts and chart colours, which
+# klyft has nowhere to put. That warning is expected here, and is the point:
+# klyft says which parts of a preset it dropped rather than applying some of it
+# in silence.
 [theme]
 preset = "bfDCFCGh6"

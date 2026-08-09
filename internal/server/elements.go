@@ -262,7 +262,7 @@ func (s *Server) buildOptions(e *config.Element, selected []string, scope eval.S
 		return nil
 	}
 
-	items, ok := raw.([]any)
+	items, ok := eval.List(raw)
 	if !ok {
 		return nil
 	}

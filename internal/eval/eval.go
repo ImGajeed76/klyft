@@ -3,6 +3,7 @@ package eval
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -143,6 +144,29 @@ func Truthy(v any) bool {
 	default:
 		return true
 	}
+}
+
+// List reports the items of anything an expression handed back that is a list.
+//
+// A decoded body gives []any, but expr's own builtins do not: split returns
+// []string, and a config reading `{{ split(x, ',') }}` is reading a list of
+// scalars by every description klyft gives. Asserting []any silently drew no
+// rows and no options for exactly those.
+func List(v any) ([]any, bool) {
+	if items, ok := v.([]any); ok {
+		return items, true
+	}
+
+	value := reflect.ValueOf(v)
+	if !value.IsValid() || value.Kind() != reflect.Slice && value.Kind() != reflect.Array {
+		return nil, false
+	}
+
+	out := make([]any, value.Len())
+	for i := range out {
+		out[i] = value.Index(i).Interface()
+	}
+	return out, true
 }
 
 // Stringify renders a value as text for display or for a URL.

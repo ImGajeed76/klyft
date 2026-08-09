@@ -64,35 +64,31 @@ func (e *Executor) redact(text string) string {
 	return text
 }
 
-// secretValues collects the values worth scrubbing. A short one is skipped: a
-// credential of "1" would blank every digit in every message.
+// secretValues collects the raw credential values worth scrubbing.
+func secretValues(credentials map[string]string) []string {
+	out := make([]string, 0, len(credentials))
+	for _, v := range credentials {
+		out = addSecret(out, v)
+	}
+	return out
+}
+
+// addSecret adds one value and the forms it takes on the wire.
 //
-// wrapped are the credentials' own `value` expressions already rendered, which
-// is what actually goes on the wire. A wrapper that transforms rather than
-// prefixes, which is how Basic auth is written, otherwise puts bytes on the
-// wire that this list has never seen, and a transport error prints the URL.
-func secretValues(credentials map[string]string, wrapped []string) []string {
+// A short one is skipped: a credential of "1" would blank every digit in every
+// message. The escaped forms come too, because a credential attached to the
+// query is percent-encoded into the URL, and the URL is what a transport error
+// prints.
+func addSecret(out []string, v string) []string {
 	const shortest = 6
 
-	raw := make([]string, 0, len(credentials))
-	for _, v := range credentials {
-		raw = append(raw, v)
+	if len(v) < shortest || slices.Contains(out, v) {
+		return out
 	}
-
-	out := make([]string, 0, len(raw)+len(wrapped))
-	for _, v := range append(raw, wrapped...) {
-		if len(v) < shortest || slices.Contains(out, v) {
-			continue
-		}
-		// The escaped forms too. A credential attached to the query is
-		// percent-encoded into the URL, and the URL is what a transport error
-		// carries, so a token holding = or @ or ! would otherwise be scrubbed
-		// in the shape nothing ever prints.
-		out = append(out, v)
-		for _, escaped := range []string{url.QueryEscape(v), url.PathEscape(v)} {
-			if escaped != v && !slices.Contains(out, escaped) {
-				out = append(out, escaped)
-			}
+	out = append(out, v)
+	for _, escaped := range []string{url.QueryEscape(v), url.PathEscape(v)} {
+		if escaped != v && !slices.Contains(out, escaped) {
+			out = append(out, escaped)
 		}
 	}
 	return out
@@ -159,25 +155,48 @@ func (e *Executor) redactValue(v any) any {
 		return e.redact(text)
 	}
 
+	// In place, so the value keeps its own type. Rebuilding it as []any and
+	// map[string]any changed what an expression downstream could do with it:
+	// groupBy hands back integer keys, and stringifying them made indexing fail.
 	shape := reflect.ValueOf(v)
 	switch shape.Kind() {
-	case reflect.Slice, reflect.Array:
-		out := make([]any, shape.Len())
-		for i := range out {
-			out[i] = e.redactValue(shape.Index(i).Interface())
+	case reflect.Slice:
+		for i := range shape.Len() {
+			set(shape.Index(i), e.redactValue(shape.Index(i).Interface()))
 		}
-		return out
 
 	case reflect.Map:
-		out := make(map[string]any, shape.Len())
 		for _, key := range shape.MapKeys() {
-			name := e.redact(eval.Stringify(key.Interface()))
-			out[name] = e.redactValue(shape.MapIndex(key).Interface())
+			scrubbed := e.redactValue(shape.MapIndex(key).Interface())
+			setKeyed(shape, key, scrubbed)
+
+			// A body can carry the token as a key, so the key moves too.
+			if name, ok := key.Interface().(string); ok {
+				if clean := e.redact(name); clean != name {
+					shape.SetMapIndex(key, reflect.Value{})
+					setKeyed(shape, reflect.ValueOf(clean).Convert(key.Type()), scrubbed)
+				}
+			}
 		}
-		return out
 
 	default:
-		return v
+		// A scalar an expression produced, or something with no interior to
+		// walk. Only a string can hold a secret, and that is handled above.
+	}
+	return v
+}
+
+// set assigns into a slice element when the type still fits.
+func set(dst reflect.Value, v any) {
+	if rv := reflect.ValueOf(v); rv.IsValid() && rv.Type().AssignableTo(dst.Type()) {
+		dst.Set(rv)
+	}
+}
+
+// setKeyed assigns into a map when the type still fits.
+func setKeyed(m, key reflect.Value, v any) {
+	if rv := reflect.ValueOf(v); rv.IsValid() && rv.Type().AssignableTo(m.Type().Elem()) {
+		m.SetMapIndex(key, rv)
 	}
 }
 

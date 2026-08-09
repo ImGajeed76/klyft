@@ -336,3 +336,141 @@ value = "{{ whole }}"
 		t.Error("a scrubbed output still reached the page")
 	}
 }
+
+// path, [send.header], [send.query] and [send.body] are the four places the
+// docs sanction reading a credential, and expr ships toBase64 and friends. The
+// bytes those produce are what goes on the wire, so they are what a transport
+// error prints and what the run record keeps.
+func TestACredentialTransformedOnTheWireIsScrubbed(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = `
+title = "Test"
+
+[api]
+base_url = "http://127.0.0.1:1/v1"
+
+[[credential]]
+name = "tok"
+input = true
+label = "Token"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.tok }}"
+
+[[sidebar]]
+name = "Dash"
+view = "dash"
+`
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+
+[send.query]
+t = "{{ toBase64(credential.tok) }}"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/actions/write?target=a", nil, &http.Cookie{
+		Name: credentialCookiePrefix + "tok", Value: suppliedToken,
+	})
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	rec, _ := s.runs.Get(started.ID)
+	encoded := base64.StdEncoding.EncodeToString([]byte(suppliedToken))
+	if strings.Contains(rec.Message, encoded) {
+		t.Errorf("the run message carries the credential a wire block transformed: %q", rec.Message)
+	}
+}
+
+// A credential klyft holds nothing for renders its wrapper down to the wrapper's
+// own literal text. Scrubbing that would replace the config's own words
+// wherever they appear, so klyft would mangle what the file says.
+func TestAnEmptyCredentialDoesNotMakeItsWrapperTextASecret(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = `
+title = "Test"
+
+[api]
+base_url = "UPSTREAM_URL"
+
+[[credential]]
+name = "tok"
+env = "KLYFT_TEST_EMPTY_TOKEN"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.tok }}"
+
+[[sidebar]]
+name = "Dash"
+view = "dash"
+`
+	files["requests/write.toml"] = `
+[input]
+target = { required = true }
+
+[send]
+method = "POST"
+path = "/touch/{{ target }}"
+
+[meta]
+title = "Bearer check"
+`
+	t.Setenv("KLYFT_TEST_EMPTY_TOKEN", "")
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/actions/write?target=a", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	if rec, _ := s.runs.Get(started.ID); rec.Title != "Bearer check" {
+		t.Errorf("klyft rewrote its own config's words: %q", rec.Title)
+	}
+}
+
+// expr's builtins return concretely typed slices, and a list of scalars is what
+// the docs promise works. Both a table's source and a select's options iterate
+// whatever the expression handed back, not only []any.
+func TestAListFromAnExprBuiltinDrawsLikeAnyOther(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[widget]]
+type = "table"
+source = "{{ split('alpha,beta,gamma', ',') }}"
+empty = "Nothing to show."
+
+  [[widget.column]]
+  label = "Name"
+  value = "{{ row }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	for _, want := range []string{"alpha", "beta", "gamma"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a []string source drew no row for %q", want)
+		}
+	}
+}

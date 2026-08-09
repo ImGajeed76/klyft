@@ -244,7 +244,7 @@ func (s *Server) buildTable(
 		return columns, nil
 	}
 
-	items, ok := source.([]any)
+	items, ok := eval.List(source)
 	if !ok {
 		return columns, nil
 	}

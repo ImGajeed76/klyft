@@ -137,7 +137,7 @@ func NewExecutor(
 		cache:     cache,
 		global:    global,
 		lookup:    lookup,
-		secrets:   secretValues(credentials, wrappedValues(global, cache, credentials)),
+		secrets:   secretValues(credentials),
 		verifying: &http.Client{CheckRedirect: refuseCrossHostRedirect},
 		skipping: &http.Client{
 			CheckRedirect: refuseCrossHostRedirect,
@@ -201,6 +201,12 @@ func (e *Executor) execute(
 	built, err := build(resolved)
 	if err != nil {
 		return e.fail(res, start, "%v", err)
+	}
+
+	// What the credential actually became on the wire, learned from the one
+	// place that renders it. Before anything below can put it in a message.
+	for _, secret := range built.Secrets {
+		e.secrets = addSecret(e.secrets, secret)
 	}
 
 	// Described before the request is sent, so a run is labelled while it is

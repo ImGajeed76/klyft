@@ -29,6 +29,10 @@ type Builder struct {
 	// credentials holds resolved credential values by name. Values reach here
 	// from the visitor's cookie or the environment, never from config.
 	credentials map[string]string
+
+	// secrets accumulates what each credential-reading expression rendered to
+	// during one build. Reset per build; handed to the executor on Built.
+	secrets []string
 }
 
 // NewBuilder makes a builder for one config and one visitor's credentials.
@@ -55,6 +59,12 @@ type Built struct {
 	// Credentials names the credentials attached, for display. Values are
 	// deliberately absent so this can be shown and logged safely.
 	Credentials []string
+
+	// Secrets is what a credential actually became on the wire, for the scrub
+	// to match on. A credential's own wrapper and the four wire blocks may each
+	// transform it, and the scrub compares by value, so the raw token alone
+	// does not cover a path that encoded it.
+	Secrets []string
 }
 
 // HTTPRequest turns the built request into one the standard library can send.
@@ -103,10 +113,13 @@ func (b *Builder) build(
 
 // buildWith renders the wire from inputs that are already resolved.
 func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error) {
+	b.secrets = nil
+
 	rawPath, err := b.cache.EvalURL(string(r.Send.Path), local)
 	if err != nil {
 		return nil, fmt.Errorf("path: %w", err)
 	}
+	b.noteSecret(string(r.Send.Path), local, rawPath)
 
 	target, relative, err := b.resolveURL(rawPath)
 	if err != nil {
@@ -141,6 +154,7 @@ func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error)
 	if err = b.attachCredentials(built, r, relative, local); err != nil {
 		return nil, err
 	}
+	built.Secrets = b.secrets
 	return built, nil
 }
 
@@ -187,6 +201,40 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 	joined.RawPath = escaped
 	joined.RawQuery = parsed.RawQuery
 	return &joined, true, nil
+}
+
+// noteSecret records rendered text when a credential is what made it that.
+//
+// Rendered a second time with every credential blank: what changes is what the
+// secret contributed, what does not is the config's own words. Without the
+// comparison a credential holding "" turns the literal "Bearer " into a
+// redaction target, and klyft rewrites its own text wherever it appears.
+func (b *Builder) noteSecret(src string, scope eval.Scope, rendered string) {
+	if rendered == "" || len(b.credentials) == 0 {
+		return
+	}
+
+	t, err := b.cache.Get(src)
+	if err != nil || !slices.Contains(t.Deps(), config.BuiltinCredential) {
+		return
+	}
+
+	blank := maps.Clone(scope)
+	blank[config.BuiltinCredential] = blankValues(b.credentials)
+	if without, err := b.cache.EvalString(src, blank); err == nil && without == rendered {
+		return
+	}
+	b.secrets = append(b.secrets, rendered)
+}
+
+// blankValues is the credential map with every value emptied, keys intact so an
+// expression reaching for one still finds it.
+func blankValues(credentials map[string]string) map[string]string {
+	out := make(map[string]string, len(credentials))
+	for name := range credentials {
+		out[name] = ""
+	}
+	return out
 }
 
 // baseURL parses the configured base once per call. It returns nil when none is

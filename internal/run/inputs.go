@@ -143,5 +143,11 @@ func (b *Builder) valueOf(v config.Value, scope eval.Scope) (any, error) {
 	if !v.IsExpr() {
 		return v.Literal, nil
 	}
-	return b.cache.Eval(string(v.Expr), scope)
+	out, err := b.cache.Eval(string(v.Expr), scope)
+	if err == nil {
+		// Every wire block goes through here, which is the whole of what the
+		// docs sanction reading a credential in besides the path.
+		b.noteSecret(string(v.Expr), scope, eval.Stringify(out))
+	}
+	return out, err
 }

@@ -54,33 +54,6 @@ func (b *Builder) attachCredentials(built *Built, r *config.Request, relative bo
 	return nil
 }
 
-// wrappedValues renders every credential's `value` once, so the scrub knows the
-// bytes that will actually go on the wire.
-//
-// Exact rather than a guess: a credential's value is scope-checked against
-// `credential` alone, so nothing else can change what it renders to, and
-// rendering it here gives the same string the request will.
-func wrappedValues(
-	global *config.Global, cache *eval.Cache, credentials map[string]string,
-) []string {
-	if global == nil {
-		return nil
-	}
-
-	scope := eval.Scope{config.BuiltinCredential: credentials}
-	out := make([]string, 0, len(global.Credential))
-	for i := range global.Credential {
-		c := &global.Credential[i]
-		if c.Value.IsZero() {
-			continue
-		}
-		if rendered, err := cache.EvalString(string(c.Value), scope); err == nil {
-			out = append(out, rendered)
-		}
-	}
-	return out
-}
-
 // credentialValue renders what actually gets sent for a credential.
 func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (string, error) {
 	if c.Value.IsZero() {
@@ -91,6 +64,7 @@ func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (strin
 	if err != nil {
 		return "", fmt.Errorf("credential %q: %w", c.Name, err)
 	}
+	b.noteSecret(string(c.Value), scope, rendered)
 	return rendered, nil
 }
 

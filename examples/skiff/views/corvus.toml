@@ -16,7 +16,7 @@ use = "list-deployments"
 type = "text"
 span = 8
 label = "About"
-value = "Corvus is the newest project. It has one environment, staging, and nothing running in it."
+value = "Corvus is the newest project, and it has one environment: staging."
 visible = "{{ len(deployments) == 0 }}"
 
 # An empty page should say what to do next rather than only that it is empty.

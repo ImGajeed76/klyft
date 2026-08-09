@@ -152,6 +152,12 @@ func upstreamMessage(body []byte, status int) string {
 		text = string(body)
 	}
 
+	return statusMessage(status, text)
+}
+
+// statusMessage is how a failure reads in the run panel. One place, so the
+// config's own `error` and the fallback guess cannot format differently.
+func statusMessage(status int, text string) string {
 	if text == "" {
 		return strconv.Itoa(status)
 	}

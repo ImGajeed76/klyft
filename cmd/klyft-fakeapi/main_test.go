@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,10 +11,9 @@ import (
 	"time"
 )
 
-// The fake upstream is the only Go in this repo that had no test at all, so the
-// -race pass in `make check` never looked at it. It is concurrent by nature: a
-// browser polls a task from every open tab while a submit is appending to the
-// same slice.
+// The fake upstream is concurrent by nature: a browser polls one task from
+// every open tab while row buttons mutate the deployments beside it. Whether
+// the mutex actually covers that is a question only -race answers.
 func TestConcurrentPollingAndDeploying(t *testing.T) {
 	f := newFake(0)
 	srv := httptest.NewServer(f)
@@ -50,34 +50,49 @@ func hammer(t *testing.T, url string) {
 			t.Error(err)
 			return
 		}
-		closeBody(t, res)
+		drain(res)
 	}
 }
 
-// closeBody keeps the linter's error check in one place rather than at every
-// call site in this file.
-func closeBody(t *testing.T, res *http.Response) {
-	t.Helper()
-	if err := res.Body.Close(); err != nil {
-		t.Error(err)
-	}
+// drain reads a response to the end and closes it.
+//
+// Reading it out is what lets net/http reuse the connection: without that,
+// every request in the loop above opens a new one, and a test meant to run
+// requests concurrently ends up measuring TCP setup instead.
+func drain(res *http.Response) {
+	//nolint:errcheck // the body is being discarded; a failure changes nothing
+	io.Copy(io.Discard, res.Body)
+	//nolint:errcheck // same
+	res.Body.Close()
 }
 
-func postTask(t *testing.T, url, body string) string {
+// decodeData reads the payload out of the fake's {"data": ...} envelope.
+//
+// t.Error rather than t.Fatal: this is called from goroutines, where Fatal only
+// stops the one it is called on and leaves the WaitGroup waiting.
+func decodeData[T any](t *testing.T, res *http.Response) T {
 	t.Helper()
-	res, err := http.Post(url, "application/json", strings.NewReader(body)) //nolint:noctx // as above
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeBody(t, res)
+	defer drain(res)
 
 	var decoded struct {
-		Data struct{ Task string } `json:"data"`
+		Data T `json:"data"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&decoded); err != nil {
-		t.Fatalf("decoding %s: %v", url, err)
+		t.Error(err)
 	}
-	return decoded.Data.Task
+	return decoded.Data
+}
+
+// postTask fires a write and returns the task id it answers with.
+func postTask(t *testing.T, url, body string) string {
+	t.Helper()
+	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
+	res, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	return decodeData[struct{ Task string }](t, res).Task
 }
 
 // A write reachable by GET would make it impossible to exercise klyft's own
@@ -95,7 +110,7 @@ func TestWritesNeedTheirMethod(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		closeBody(t, res)
+		drain(res)
 		if res.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s: got %d, want 404", path, res.StatusCode)
 		}
@@ -115,19 +130,12 @@ func TestATaskFinishes(t *testing.T) {
 	f.tasks[id].Done = time.Now().Add(-time.Second)
 	f.mu.Unlock()
 
-	res, err := http.Get(srv.URL + "/v1/tasks/" + id) //nolint:noctx // a local test server
+	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
+	res, err := http.Get(srv.URL + "/v1/tasks/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeBody(t, res)
-
-	var decoded struct {
-		Data struct{ State string } `json:"data"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Data.State != "finished" {
-		t.Errorf("state: got %q, want finished", decoded.Data.State)
+	if got := decodeData[struct{ State string }](t, res).State; got != "finished" {
+		t.Errorf("state: got %q, want finished", got)
 	}
 }

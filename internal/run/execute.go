@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"time"
@@ -253,7 +252,7 @@ func (e *Executor) failureMessage(
 ) string {
 	if !r.Send.Error.IsZero() {
 		if text, err := e.cache.EvalString(string(r.Send.Error), scope); err == nil && text != "" {
-			return fmt.Sprintf("%d: %s", status, text)
+			return statusMessage(status, text)
 		}
 	}
 	return upstreamMessage(body, status)

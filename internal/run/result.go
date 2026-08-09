@@ -261,6 +261,22 @@ func (e *Executor) skip(res *Result, start time.Time, msg string) *Result {
 	return res
 }
 
+// Redact adds values klyft must keep out of everything it records.
+//
+// A credential is seeded at construction. This is for the other secret klyft
+// knows about by name, a form's `secret` element, whose value arrives from the
+// browser rather than from the credential store.
+//
+// Scrubbed by value at run time rather than refused by a check at load. A load
+// check has to follow the value through a form's outputs, a request's inputs, a
+// second form and a submit's wiring, and it stopped at the first of those. Every
+// one of those paths ends here.
+func (e *Executor) Redact(values ...string) {
+	for _, v := range values {
+		e.secrets = addSecret(e.secrets, v)
+	}
+}
+
 // noteSecrets takes over what a build learned a credential became on the wire.
 // Every path that builds a request calls it, including the poll loop, which
 // builds its own and would otherwise send with a scrub that never saw them.

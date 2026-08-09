@@ -326,6 +326,12 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 	scope := s.walkKlyft(ctx, k, values, len(k.Step), creds).scope
 	exec := s.executorFor(creds)
 
+	// Before anything renders. A `secret` element's value reaches a request's
+	// meta through wiring, and meta is kept in the browser's storage, so it has
+	// to be a redaction target for the whole run rather than for the paths a
+	// load check happened to follow.
+	exec.Redact(s.secretValues(k, values)...)
+
 	// Named now rather than at the end: the panel is watching, and the klyft's
 	// own name does not say which run this is. The steps have been walked, so
 	// this reads what they collected.

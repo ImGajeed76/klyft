@@ -72,33 +72,16 @@ func (v *validator) checkKlyft(k *Klyft) {
 // actually have when it renders. See Klyft.Meta.
 func (v *validator) checkKlyftMeta(k *Klyft, collected, final *Scope) {
 	for _, name := range k.MetaOrder {
-		expr, ok := k.Meta[name]
-		if !ok {
-			continue
-		}
-		where := fmt.Sprintf("meta %q", name)
-
-		t := v.exprOf(k.File, where, Value{Expr: expr})
+		t := v.metaExpr(k.File, name, k.Meta[name])
 		if t == nil {
 			continue
 		}
-		if readsCredential(t) {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     k.File,
-				Summary:  where + " reads a credential",
-				Detail: "The result screen is sent in the run JSON and kept in the browser's\n" +
-					"storage. A credential named here would outlive the run.",
-				Hint: "Describe what the klyft produced, not what it authenticated with.",
-			})
-			continue
-		}
-
+		// The title is the one key that renders before the submits do.
+		scope := final
 		if name == MetaTitle {
-			v.checkScope(k.File, where, t, collected)
-			continue
+			scope = collected
 		}
-		v.checkScope(k.File, where, t, final)
+		v.checkScope(k.File, metaWhere(name), t, scope)
 	}
 }
 

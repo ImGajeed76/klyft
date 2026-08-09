@@ -73,32 +73,40 @@ func (v *validator) checkRequest(r *Request) {
 }
 
 // checkMeta scope-checks meta the same way as an output, against the request's
-// inputs and its response. A credential is rejected outright.
+// inputs and its response.
 func (v *validator) checkMeta(r *Request, scope *Scope) {
 	for _, name := range r.MetaOrder {
-		expr, ok := r.Meta[name]
-		if !ok {
-			continue
+		if t := v.metaExpr(r.File, name, r.Meta[name]); t != nil {
+			v.checkScope(r.File, metaWhere(name), t, scope, BuiltinResponse)
 		}
-		where := fmt.Sprintf("meta %q", name)
-
-		t := v.exprOf(r.File, where, Value{Expr: expr})
-		if t == nil {
-			continue
-		}
-		if readsCredential(t) {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     r.File,
-				Summary:  where + " reads a credential",
-				Detail: "Meta is shown in the run panel, sent in the run JSON and kept in the\n" +
-					"browser's storage. A credential named here would outlive the run.",
-				Hint: "Describe what the request did, not what it authenticated with.",
-			})
-			continue
-		}
-		v.checkScope(r.File, where, t, scope, BuiltinResponse)
 	}
+}
+
+func metaWhere(name string) string { return fmt.Sprintf("meta %q", name) }
+
+// metaExpr parses one meta entry and refuses a credential in it, answering nil
+// when there is nothing left to scope-check.
+//
+// A meta block leaves the server: it travels in the run JSON and is kept in the
+// browser's storage, so a credential named in one outlives the run it
+// describes. Shared, because a request and a klyft each declare a meta block
+// and the rule is the same for both.
+func (v *validator) metaExpr(file, name string, expr Expr) *eval.Template {
+	where := metaWhere(name)
+
+	t := v.exprOf(file, where, Value{Expr: expr})
+	if t == nil || !readsCredential(t) {
+		return t
+	}
+	v.diags.Add(Diagnostic{
+		Severity: SeverityError,
+		File:     file,
+		Summary:  where + " reads a credential",
+		Detail: "Meta is sent in the run JSON and kept in the browser's storage, so a\n" +
+			"credential named here would outlive the run.",
+		Hint: "Describe what happened, not what it authenticated with.",
+	})
+	return nil
 }
 
 // checkPathResolves refuses a relative path with nothing to resolve against.

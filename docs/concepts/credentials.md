@@ -61,6 +61,8 @@ value = "Bearer {{ credential.token }}" # (4)!
 
     That refusal is what makes the others hold. An input reading a credential would put it under a name that `[output]` may read, and an output reaches the caller's scope, a widget, and the browser. `[meta]` is refused for the same reason, and would be reachable through an input in one hop otherwise.
 
+    An `[input]` naming the environment variable a credential reads is refused on the same grounds, in a request and in a form. It is the same secret arriving under a name none of these checks watch, and the spelling is the only difference.
+
 ## Where the secret lives
 
 === "input = true"
@@ -138,10 +140,10 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
       ✗ requests/deploy.toml
         meta "title" reads a credential
 
-          Meta is shown in the run panel, sent in the run JSON and kept in the
-          browser's storage. A credential named here would outlive the run.
+          Meta is sent in the run JSON and kept in the browser's storage, so a
+          credential named here would outlive the run.
 
-        → Describe what the request did, not what it authenticated with.
+        → Describe what happened, not what it authenticated with.
     ```
 
 A klyft's [`[meta]` block](../reference/klyft.md#meta) is refused on the same grounds. Its result screen travels the same way.

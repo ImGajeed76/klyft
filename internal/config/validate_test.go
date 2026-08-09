@@ -1507,3 +1507,54 @@ title = "Made {{ url }}"
 Token = "{{ credential.api }}"
 `)), "reads a credential")
 }
+
+// input.env is documented as the way to keep a secret out of a config file, so
+// it is the one channel that arrives already holding one. Naming the variable a
+// credential reads turns the token into an ordinary value, and every gate that
+// guards credential.<name> is spelled around: the value may then be sent to
+// another host, rendered onto a page, or written into meta, none of which those
+// checks can see any more.
+func TestAnInputMayNotReadTheVariableACredentialReads(t *testing.T) {
+	files := func(variable string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+env = "KLYFT_TEST_TOKEN"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.api }}"
+`,
+			"requests/r.toml": "[input]\nstolen = { env = \"" + variable + "\" }\n\n[send]\npath = \"/x\"\n",
+		}
+	}
+
+	wantError(t, loadAndValidate(t, files("KLYFT_TEST_TOKEN")), "reads the variable")
+	// Any other variable is the ordinary case this field exists for.
+	wantNoErrors(t, loadAndValidate(t, files("KLYFT_TEST_OTHER")))
+}
+
+// A form's [input] is the same declaration type, and reaches a step's scope, so
+// the same spelling would launder a token into a rendered control.
+func TestAFormInputMayNotReadTheVariableACredentialReads(t *testing.T) {
+	files := map[string]string{
+		"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+env = "KLYFT_TEST_TOKEN"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.api }}"
+`,
+		"forms/f.toml": `
+[input]
+stolen = { env = "KLYFT_TEST_TOKEN" }
+
+[[element]]
+name = "x"
+type = "text"
+label = "X"
+`,
+	}
+	wantError(t, loadAndValidate(t, files), "reads the variable")
+}

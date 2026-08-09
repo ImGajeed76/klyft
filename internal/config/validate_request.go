@@ -366,6 +366,35 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
 }
 
+// refuseCredentialVariable stops an input reading the environment variable a
+// credential reads.
+//
+// Every check that keeps a credential in its place watches `credential.<name>`.
+// Read through `env` the same secret arrives as an ordinary value, which may be
+// sent to any host, rendered onto a page, or written into meta, and none of
+// those checks can see it any more.
+func (v *validator) refuseCredentialVariable(file, name, variable string) {
+	if variable == "" {
+		return
+	}
+	for i := range v.cfg.Global.Credential {
+		c := &v.cfg.Global.Credential[i]
+		if c.Env == "" || c.Env != variable {
+			continue
+		}
+		v.diags.Add(Diagnostic{
+			Severity: SeverityError,
+			File:     file,
+			Summary: fmt.Sprintf("input %q reads the variable credential %q reads",
+				name, c.Name),
+			Detail: "klyft attaches a credential itself, and checks every place one could\n" +
+				"leave. Through an input it is an ordinary value, and none of that applies.",
+			Hint: "Name a different variable. If the upstream wants the token somewhere " +
+				"klyft does not put it, say so on the credential's attach and value.",
+		})
+	}
+}
+
 // checkInputDecls validates an [input] block, declaring each name as it goes.
 //
 // Sorted and incremental, because that is the order the value is resolved in:
@@ -386,6 +415,7 @@ func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope 
 		if decl.Env != "" && !decl.Value.IsZero() {
 			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
 		}
+		v.refuseCredentialVariable(file, name, decl.Env)
 		for _, part := range []struct {
 			what string
 			val  Value

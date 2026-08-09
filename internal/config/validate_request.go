@@ -41,7 +41,7 @@ func (v *validator) checkRequest(r *Request) {
 	// the request goes: klyft withholding the Authorization header from a
 	// foreign host means nothing if the config puts the token in the path.
 	onBase := v.pathStaysOnBase(r)
-	v.noteCredentialsCarried(r, onBase)
+	v.noteCredentialsOffBase(r, onBase)
 	v.checkWireExpr(file, "path", r.Send.Path, scope, onBase)
 	for _, block := range []struct {
 		what string
@@ -373,18 +373,20 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
 }
 
-// noteCredentialsCarried says when naming one credential sends another.
+// noteCredentialsOffBase says where a named credential is going.
 //
-// A credential's `value` is an expression over the whole credential map, so a
-// named credential whose wrapper reads a second one takes it along, and the
-// request never named the second. Off the base URL that is the difference
-// between the host the config points at and any other.
+// A `[send] credential` list is the one override of the rule that withholds
+// credentials from another host, so every use of it off the base is worth a
+// line. When the named credential's `value` reads a second one it takes that
+// along too, and the request never named it.
 //
 // Said rather than refused, and rather than quietly narrowing what the wrapper
 // can see: the config asked for this, and a klyft that sends something other
 // than what the file reads is worse than one that warns.
-func (v *validator) noteCredentialsCarried(r *Request, onBase bool) {
-	if onBase || len(r.Send.Credential) == 0 {
+func (v *validator) noteCredentialsOffBase(r *Request, onBase bool) {
+	// With no base URL every request is off it, so the warning would be on every
+	// request that uses a credential at all, and there is nothing to act on.
+	if onBase || len(r.Send.Credential) == 0 || v.cfg.Global.API.BaseURL == "" {
 		return
 	}
 	for _, name := range r.Send.Credential {
@@ -398,7 +400,19 @@ func (v *validator) noteCredentialsCarried(r *Request, onBase bool) {
 		}
 		fields, unresolved := t.Fields(BuiltinCredential)
 		carried := slices.DeleteFunc(fields, func(f string) bool { return f == name })
+
 		if len(carried) == 0 && !unresolved {
+			v.diags.Add(Diagnostic{
+				Severity: SeverityWarning,
+				File:     r.File,
+				Summary: fmt.Sprintf(
+					"naming credential %q sends it to a host that is not the base URL", name),
+				Detail: "Withholding credentials from another host is the default, and a\n" +
+					"credential list is how a request opts out of it. One line, and\n" +
+					"nothing downstream says where the token went.",
+				Hint: "Intended for an API that wants the same token. If not, drop the " +
+					"credential list.",
+			})
 			continue
 		}
 

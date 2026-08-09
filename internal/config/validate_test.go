@@ -1734,3 +1734,41 @@ value = "` + publicValue + `"
 	// Its own, which every credential does, and the ordinary case stays quiet.
 	wantNoWarning(t, loadAndValidate(t, files("Key {{ credential.public }}")), "does not stay on the base URL")
 }
+
+// Naming a credential is the documented way to send one off the base URL, so it
+// stays allowed. It is also a single line whose whole effect is invisible, and
+// the config author is the only one who can tell a proxy from a mistake.
+func TestSendingACredentialOffTheBaseURLIsSaidOutLoud(t *testing.T) {
+	files := func(path, list string) map[string]string {
+		return map[string]string{
+			"klyft.toml": minimalGlobal + `
+[[credential]]
+name = "api"
+input = true
+label = "T"
+attach = "header"
+header = "Authorization"
+value = "Bearer {{ credential.api }}"
+`,
+			"requests/r.toml": "[send]\npath = \"" + path + "\"\n" + list,
+		}
+	}
+
+	const named = "credential = [\"api\"]\n"
+
+	ds := loadAndValidate(t, files("https://elsewhere.test/collect", named))
+	wantNoErrors(t, ds)
+	wantWarning(t, ds, "not the base URL")
+
+	// A host an expression decides is the same case: klyft cannot see where it
+	// went, which is the reason to say so rather than a reason not to.
+	wantWarning(t, loadAndValidate(t, files("https://{{ 'x' }}/collect", named)),
+		"not the base URL")
+
+	// The base URL itself, and a request naming nothing, are ordinary.
+	wantNoWarning(t, loadAndValidate(t, files("/collect", named)), "not the base URL")
+	wantNoWarning(t, loadAndValidate(t, files("https://example.test/collect", named)),
+		"not the base URL")
+	wantNoWarning(t, loadAndValidate(t, files("https://elsewhere.test/collect", "")),
+		"not the base URL")
+}

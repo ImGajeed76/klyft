@@ -14,12 +14,47 @@ import (
 // What a run reports: the values it declared, the meta describing it, and the
 // scrub that keeps a credential out of all of it.
 
-// Redact scrubs credential values out of text a caller keeps.
+// RenderTitle renders a meta block's title, or "" when there is none or it will
+// not evaluate: a description that fails to render must not fail the run.
 //
-// Exported for a klyft's own meta, which the server renders rather than this
-// package: without it that surface would be the one place a credential an
-// upstream echoed back could reach the run JSON unscrubbed.
-func (e *Executor) Redact(text string) string { return e.redact(text) }
+// A klyft declares a meta block too, and the server renders it at a different
+// moment than a request's. Both go through here, because the copy that renders
+// without scrubbing is the one that leaks.
+func (e *Executor) RenderTitle(meta map[string]config.Expr, scope eval.Scope) string {
+	expr, ok := meta[config.MetaTitle]
+	if !ok {
+		return ""
+	}
+	text, err := e.cache.EvalString(string(expr), scope)
+	if err != nil {
+		e.warn("meta title could not be evaluated", "expr", string(expr), "error", err)
+		return ""
+	}
+	return e.redact(text)
+}
+
+// RenderDetails renders the rest of a meta block, in the order the file wrote
+// it, dropping any pair that will not evaluate or comes out empty.
+func (e *Executor) RenderDetails(
+	meta map[string]config.Expr, keys []string, scope eval.Scope,
+) []Detail {
+	out := make([]Detail, 0, len(keys))
+	for _, name := range keys {
+		text, err := e.cache.EvalString(string(meta[name]), scope)
+		if err != nil {
+			e.warn("meta could not be evaluated", "key", name, "error", err)
+			continue
+		}
+		if text == "" {
+			continue
+		}
+		out = append(out, Detail{Name: name, Value: e.redact(text)})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // redact replaces every credential value with a marker.
 func (e *Executor) redact(text string) string {
@@ -75,25 +110,11 @@ func (e *Executor) describe(r *config.Request, scope eval.Scope, res *Result) {
 
 // collectMeta renders what the request said is worth knowing about this run.
 //
-// A pair that will not evaluate is dropped: a description that fails to render
-// must not fail the run.
+// Assigned rather than appended: describe clears both first, so a second pass
+// with the response in scope replaces what the first could not render.
 func (e *Executor) collectMeta(r *config.Request, scope eval.Scope, res *Result) {
-	// Scrubbed here rather than on the way out, because describe hands these to
-	// the Describe callback before the Result is returned. A meta pair naming a
-	// credential is refused at load, but one reading the response reaches this
-	// from an upstream that echoes a rejected token back.
-	if expr, ok := r.Meta[config.MetaTitle]; ok {
-		if v, err := e.cache.EvalString(string(expr), scope); err == nil {
-			res.Title = e.redact(v)
-		}
-	}
-	for _, name := range r.MetaKeys() {
-		v, err := e.cache.EvalString(string(r.Meta[name]), scope)
-		if err != nil || v == "" {
-			continue
-		}
-		res.Details = append(res.Details, Detail{Name: name, Value: e.redact(v)})
-	}
+	res.Title = e.RenderTitle(r.Meta, scope)
+	res.Details = e.RenderDetails(r.Meta, r.MetaKeys(), scope)
 }
 
 // collectOutputs evaluates a request's declared outputs.

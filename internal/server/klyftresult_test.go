@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -55,6 +56,81 @@ func submitFlow(t *testing.T, s *Server, target string) string {
 		t.Fatalf("submit: got %d", w.Code)
 	}
 	return awaitSubmit(t, s, w.Body.String())
+}
+
+// echoUpstream hands the caller's own Authorization header back in the body.
+// That is how a credential reaches an expression that never named one, and it
+// is the case the load-time refusal cannot see.
+func echoUpstream(t *testing.T) *upstream {
+	t.Helper()
+
+	up := &upstream{}
+	up.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up.mu.Lock()
+		up.paths = append(up.paths, r.URL.Path)
+		up.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // nothing consumes a failed write in a test handler
+		w.Write([]byte(`{"data":{"auth":"` + r.Header.Get("Authorization") + `"}}`))
+	}))
+	t.Cleanup(up.Close)
+	return up
+}
+
+// A klyft's meta may not name a credential, and load refuses one that does. It
+// cannot refuse a token the upstream handed back, which arrives through an
+// ordinary request output. The run's title is kept in the browser's storage, so
+// an unscrubbed one puts the token on disk for longer than the run.
+func TestAKlyftsTitleIsScrubbedLikeEverythingElseItRecords(t *testing.T) {
+	up := echoUpstream(t)
+
+	files := fixture()
+	files["requests/whoami.toml"] = `
+[send]
+path = "/echo"
+
+[output]
+who = "{{ response.data.auth }}"
+`
+	files["klyfts/flow.toml"] = `
+title = "Flow"
+
+[[request]]
+use = "whoami"
+
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "write"
+
+[submit.input]
+target = "{{ target }}"
+
+[meta]
+title = "as {{ who }}"
+Who = "{{ who }}"
+`
+	s := newServer(t, up, files)
+
+	rec, ok := s.runs.Get(submitFlow(t, s, "web-01"))
+	if !ok {
+		t.Fatal("the run was not recorded")
+	}
+
+	// The expression rendered at all, or this would pass by saying nothing.
+	if !strings.Contains(rec.Title, "as ") {
+		t.Fatalf("the title did not render: %q", rec.Title)
+	}
+	if strings.Contains(rec.Title, suppliedToken) {
+		t.Errorf("the run title carries the credential: %q", rec.Title)
+	}
+	for _, d := range rec.Details {
+		if strings.Contains(d.Value, suppliedToken) {
+			t.Errorf("meta %q carries the credential: %q", d.Name, d.Value)
+		}
+	}
 }
 
 func TestAKlyftsResultScreenShowsWhatItsMetaDeclared(t *testing.T) {

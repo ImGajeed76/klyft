@@ -91,6 +91,8 @@ Leave it out and klyft refuses to load:
         step does not supply required input "project"
 
           forms/pick-environment.toml takes:  project (required)
+
+        → "project" is in scope here. Wire it with: project = "{{ project }}"
     ```
 
 The reason is portability. A unit's `[input]` block is the complete list of what it needs. You can read one file and know what it requires, move it into another klyft, and it will either wire up or fail at load. If scopes leaked, a form would work in one place and break in another for reasons visible in neither file.
@@ -140,7 +142,7 @@ A few names come from klyft rather than from your config. Each is available only
 | ------------ | ------------------------------------------------------------ | ------------- |
 | `response`   | A request's `[output]`, `[meta]`, `success`, and its whole poll block | The parsed body of the call that just ran. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
-| `row`        | A column's `value` and `disabled`, and a column button's `confirm` and `input` | The current row. |
+| `row`        | A column's `value` and `disabled`, a column button's `confirm` and `input`, and a table's `row_name` | The current row. |
 | `index`      | The same places as `row`                                     | The current row's position. |
 | `credential` | A request's `path`, `[send.header]`, `[send.query]` and `[send.body]`, and a credential's own `value` | The configured credentials, by name. |
 
@@ -151,7 +153,7 @@ Using one outside its place is a load-time error, not an empty value.
 Inside a column, the row's own fields are also readable by name, so `{{ name }}` and `{{ row.name }}` mean the same thing. That is what lets a request written for a form serve a table row unchanged, with no separate wiring. A row that is not an object, a list of plain strings, contributes no names and only `row` holds it.
 
 !!! note "A column is the one place verify cannot check a name"
-    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A column's names come from a row, and klyft cannot know what fields a row has without running the request that produced it. So a column's row-reading expressions are checked for syntax and no more, and a misspelled field renders empty rather than failing at load.
+    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A row's names come from the request that produced it, and klyft cannot know what fields it has without running that. So everything evaluated per row, a column's row-reading expressions and a table's `row_name`, is checked for syntax and no more, and a misspelled field renders empty rather than failing at load.
 
     A button column's own wiring is still checked in full: which request or klyft it names, its style, its label, a confirmation on a destructive action, and the control names it prefills when it opens a klyft. Only what reads the row is exempt.
 

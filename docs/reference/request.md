@@ -272,6 +272,7 @@ Being skipped is not a failure. The chain runs end to end and the blocks below s
     | `send.tls_verify` | boolean |
     | `send.credential` | list of strings |
     | `send.success` | expression |
+    | `send.error` | expression |
     | `send.header.<name>` | value |
     | `send.query.<name>` | value |
     | `send.body.<name>` | value |

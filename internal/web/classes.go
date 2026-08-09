@@ -11,7 +11,9 @@ const (
 	BadgeGood = "k-badge-good"
 	BadgeWarn = "k-badge-warn"
 	BadgeBad  = "k-badge-bad"
-	BadgeIdle = "k-badge-idle"
+	// Empty on purpose: the base badge is already the neutral one, so an idle
+	// badge adds no class rather than adding one that does nothing.
+	BadgeIdle = ""
 )
 
 // Button style classes, one per shadcn variant.

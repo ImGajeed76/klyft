@@ -153,7 +153,10 @@ func TestMetricsAnswerBothHalvesOfEveryProportion(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := decodeData[struct {
-		Requests []int
+		Requests []struct {
+			HoursAgo int `json:"hours_ago"`
+			Count    int
+		}
 		Services []struct {
 			Service  string
 			MemoryMB int `json:"memory_mb"`
@@ -166,9 +169,18 @@ func TestMetricsAnswerBothHalvesOfEveryProportion(t *testing.T) {
 	}](t, res)
 
 	// The first read is the series as written, so the docs can quote it.
-	if len(got.Requests) != 24 || got.Requests[0] != 412 {
-		t.Errorf("requests: got %d points starting %v, want 24 starting 412",
-			len(got.Requests), got.Requests[:min(3, len(got.Requests))])
+	if len(got.Requests) != 24 || got.Requests[0].Count != 412 {
+		t.Errorf("requests: got %d readings starting %d, want 24 starting 412",
+			len(got.Requests), got.Requests[0].Count)
+	}
+
+	// Each reading says how old it is, counted at answer time. A client that
+	// counted from the position instead would be right once: the window slides
+	// on every read, and the oldest reading stays leftmost while the values
+	// move under it.
+	if got.Requests[0].HoursAgo != 24 || got.Requests[23].HoursAgo != 1 {
+		t.Errorf("ages run %d..%d, want 24..1 whatever the values are",
+			got.Requests[0].HoursAgo, got.Requests[23].HoursAgo)
 	}
 	if got.Plan.DeploymentLimit == 0 || got.Plan.MemoryLimitMB == 0 {
 		t.Error("a plan with no limits gives a progress widget nothing to measure against")

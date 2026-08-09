@@ -254,8 +254,20 @@ func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
 	// Rotated by how many times it has been asked, so a view on a refresh tick
 	// visibly moves without the shape being different every time. Deterministic:
 	// a test that asks once gets the series written below, in that order.
+	//
+	// Each reading carries how old it is, counted at answer time. The rotation
+	// is a window sliding, so the oldest reading is always the leftmost one
+	// whatever the values are. A client counting from the position instead is
+	// right once and wrong on every later read.
 	f.metricReads++
 	series := rotate(requestSeries[project], f.metricReads-1)
+	readings := make([]map[string]any, 0, len(series))
+	for i, count := range series {
+		readings = append(readings, map[string]any{
+			"hours_ago": len(series) - i,
+			"count":     count,
+		})
+	}
 
 	used := 0
 	for _, d := range f.deployments {
@@ -267,9 +279,9 @@ func (f *fake) projectMetrics(w http.ResponseWriter, project string) {
 	f.data(w, map[string]any{
 		"project": project,
 		"window":  "requests per hour, last 24 hours",
-		// A plain list of numbers, which is what most metrics endpoints answer
-		// and what a sparkline's source has to iterate.
-		"requests": series,
+		// One object per reading, which is what a metrics endpoint answers when
+		// it wants a client to be able to label a point.
+		"requests": readings,
 		"services": serviceUsage[project],
 		"plan": map[string]any{
 			"deployments":       used,

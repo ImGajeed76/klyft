@@ -49,12 +49,13 @@ value = "{{ window }}"
 type = "sparkline"
 label = "Requests per hour"
 source = "{{ requests }}"
-value = "{{ row }}"
+value = "{{ count }}"
 
-# What a point is called when you hover it. klyft cannot know that index 0 is
-# the oldest reading in a 24 hour window, so the config says it. Left out, the
-# tooltip shows the number alone.
-row_name = "{{ 24 - index }}h ago"
+# What a point is called when you hover it. Read from the reading itself, not
+# counted from its position: the window slides between refreshes, so a label
+# derived from `index` is right once and wrong ten seconds later. klyft cannot
+# know either way, which is why the config says it.
+row_name = "{{ hours_ago }}h ago"
 
 empty = "Skiff has no request history for Atlas yet."
 

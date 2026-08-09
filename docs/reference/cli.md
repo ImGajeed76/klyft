@@ -1,6 +1,6 @@
 ---
 title: The klyft command
-description: "Six commands: serve, verify, apply, install, debug and version. What each does, the flags it takes, and what it prints."
+description: "Five commands: serve, verify, apply, install and version. What each does, the flags it takes, and what it prints."
 authors:
   - handle: imgajeed
   - name: Claude
@@ -20,7 +20,7 @@ docolin:
 
   status: stable
 
-  aliases: [cli, command line, serve, verify, apply, install, debug, systemd, reload]
+  aliases: [cli, command line, serve, verify, apply, install, systemd, reload]
 
   prev: ./klyft-toml.md
   next: ../how-to/poll-a-long-operation.md
@@ -47,7 +47,6 @@ docolin:
         klyft verify          check the config and report problems
         klyft apply           check, then reload the running server
         klyft install         install the systemd service
-        klyft debug           run on its own port, refusing writes
         klyft version         print the version
 
         -config <dir>         config directory (default /etc/klyft)
@@ -165,24 +164,6 @@ sudo klyft install -dry-run
 
 !!! warning "It needs root"
     Creating a user and writing into `/etc` and the unit directory require privileges. Without them the install stops before changing anything.
-
-## `klyft debug`
-
-Runs a second instance on its own port, so a debug instance can never be mistaken for the real one.
-
-| Flag | Meaning |
-| --------------- | ------- |
-| `-allow-write` | Permit write requests. |
-| `-port` | Override the debug port. |
-
-**Write requests are refused by default.** For an action, anything that is not a `GET`, `HEAD` or `OPTIONS` is rejected. A klyft submit is refused whatever its requests are, since submit is the write path by definition:
-
-!!! output { type=warning }
-    ```text
-    debug mode refuses write requests; restart with --allow-write to permit them
-    ```
-
-That makes it safe to point a debug instance at a real upstream to inspect what a view renders, without a stray click doing something to production.
 
 ## `klyft version`
 

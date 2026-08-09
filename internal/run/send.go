@@ -137,19 +137,9 @@ func responseValue(body []byte, status int) any {
 	return string(body)
 }
 
-// upstreamMessage is what a failed response says, passed through whole.
-//
-// klyft used to look for message, error, errors and detail, which is one family
-// of APIs compiled in. It reported "ok" for a body of
-// {"message":"ok","errors":[...]}, confidently and wrongly. Which part of a
-// failure is worth reading is something only the config knows, and `send.error`
-// is where it says so.
-func upstreamMessage(body []byte, status int) string {
-	return statusMessage(status, string(body))
-}
-
 // statusMessage is how a failure reads in the run panel. One place, so the
-// config's own `error` and the fallback guess cannot format differently.
+// config's own `error` and the whole body it falls back to cannot format
+// differently.
 func statusMessage(status int, text string) string {
 	if text == "" {
 		return strconv.Itoa(status)

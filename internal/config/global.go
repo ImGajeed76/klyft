@@ -86,10 +86,6 @@ type ServerConfig struct {
 	// its own, so reaching the port is reaching the API. Anything wider than
 	// loopback is a decision, and a decision belongs in the file.
 	Bind string `toml:"bind"`
-
-	// DebugPort is used by `klyft debug`, which binds its own port so a debug
-	// instance can never be mistaken for the real one.
-	DebugPort int `toml:"debug_port"`
 }
 
 // APIConfig covers the upstream klyft is pointed at.
@@ -181,15 +177,6 @@ func (g *Global) PortOrDefault() int {
 		return DefaultPort
 	}
 	return g.Server.Port
-}
-
-// DebugPortOrDefault returns the debug port, defaulting to one above the main
-// port so the two are adjacent but never the same.
-func (g *Global) DebugPortOrDefault() int {
-	if g.Server.DebugPort > 0 {
-		return g.Server.DebugPort
-	}
-	return g.PortOrDefault() + 1
 }
 
 // TLSVerifyOrDefault reports whether upstream certificates are checked by

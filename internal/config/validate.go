@@ -153,13 +153,7 @@ func (v *validator) checkGlobal() {
 	// config did not ask for. Absent and written-but-unusable are different
 	// things, which is the distinction Duration already draws for "0s".
 	if g.PortWritten {
-		v.checkPort(file, "port", g.Server.Port)
-	}
-	// No such flag for the debug port: it defaults from the main one only when
-	// it is positive, so a written zero already reads as absent. A negative is
-	// a mistake, and is refused.
-	if g.Server.DebugPort != 0 {
-		v.checkPort(file, "debug_port", g.Server.DebugPort)
+		v.checkPort(file, g.Server.Port)
 	}
 
 	credentials := make(map[string]bool, len(g.Credential))
@@ -314,7 +308,7 @@ func sortedMapKeys[T any](m map[string]T) []string {
 //
 // The range as well as the sign: 70000 verified clean and then failed at bind
 // with "invalid port", which is exactly the surprise load time exists to catch.
-func (v *validator) checkPort(file, key string, port int) {
+func (v *validator) checkPort(file string, port int) {
 	const highest = 65535
 	if port > 0 && port <= highest {
 		return
@@ -322,11 +316,9 @@ func (v *validator) checkPort(file, key string, port int) {
 	v.diags.Add(Diagnostic{
 		Severity: SeverityError,
 		File:     file,
-		Summary:  fmt.Sprintf("%s %d is not a port klyft can listen on", key, port),
+		Summary:  fmt.Sprintf("port %d is not a port klyft can listen on", port),
 		Detail:   "A port runs from 1 to " + strconv.Itoa(highest) + ".",
-		// No number here: port defaults to 55938 and debug_port to one above
-		// whatever port resolved to, so naming one would be wrong for the other.
-		Hint: "Omit the key to take the default.",
+		Hint:     "Omit the key to take the default of 55938.",
 	})
 }
 

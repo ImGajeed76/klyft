@@ -106,10 +106,8 @@ type Send struct {
 	Success Expr `toml:"success"`
 
 	// Error names which part of a failed response is worth showing, with the
-	// response in scope. Without it klyft looks for a few keys APIs commonly
-	// use and falls back to the whole body, which is a guess about your API:
-	// one that answers a failure with {"message":"ok","errors":[...]} reports
-	// "ok". Declare this and there is no guess.
+	// response in scope. Without it the whole body is shown, since which part
+	// of a failure means something is knowable only from the API.
 	Error Expr `toml:"error"`
 
 	Header map[string]Value `toml:"header"`
@@ -177,6 +175,14 @@ func DecodeRequest(id, file, src string) (*Request, toml.MetaData, error) {
 	return r, md, nil
 }
 
+// MethodOrDefault returns the configured method, defaulting to GET.
+func (r *Request) MethodOrDefault() string {
+	if r.Send.Method == "" {
+		return "GET"
+	}
+	return r.Send.Method
+}
+
 // MetaKeys returns the meta keys except title, in file order.
 func (r *Request) MetaKeys() []string { return metaKeys(r.MetaOrder) }
 
@@ -190,32 +196,4 @@ func metaKeys(order []string) []string {
 		}
 	}
 	return out
-}
-
-// IsAsync reports whether this request waits for an operation to finish.
-func (r *Request) IsAsync() bool { return r.Send.Poll != nil }
-
-// MethodOrDefault returns the configured method, defaulting to GET.
-func (r *Request) MethodOrDefault() string {
-	if r.Send.Method == "" {
-		return "GET"
-	}
-	return r.Send.Method
-}
-
-// UsesSafeMethod reports whether the request's method is one of the three HTTP
-// calls a read. It says nothing about what the request does.
-//
-// klyft cannot tell a read from a write. A GET deletes things in plenty of
-// APIs, and the method is the only signal there is, so nothing in normal
-// operation decides anything from this. The single caller is debug mode, which
-// the operator starts on purpose to look at a config without changing
-// anything, and which says in its refusal that the method is what it went on.
-func (r *Request) UsesSafeMethod() bool {
-	switch r.MethodOrDefault() {
-	case "GET", "HEAD", "OPTIONS":
-		return true
-	default:
-		return false
-	}
 }

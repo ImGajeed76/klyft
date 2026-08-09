@@ -271,7 +271,7 @@ func (e *Executor) failureMessage(
 			return statusMessage(status, text)
 		}
 	}
-	return upstreamMessage(body, status)
+	return statusMessage(status, string(body))
 }
 
 func (e *Executor) warn(msg string, args ...any) {

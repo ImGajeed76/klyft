@@ -20,10 +20,6 @@ type program struct {
 	compiled *vm.Program
 	deps     []string
 
-	// tree is kept so a caller can ask which fields of a name an expression
-	// reads, which deps deliberately flattens away.
-	tree ast.Node
-
 	// literal holds the value when the whole expression is one string written
 	// out in the file, so a caller can judge it without evaluating anything.
 	literal   string
@@ -59,7 +55,6 @@ func compileProgram(src string) (*program, error) {
 		src:      src,
 		compiled: compiled,
 		deps:     identifiers(tree.Node),
-		tree:     tree.Node,
 	}
 	if lit, ok := tree.Node.(*ast.StringNode); ok {
 		prog.literal, prog.isLiteral = lit.Value, true
@@ -108,65 +103,6 @@ func freeIdents(node ast.Node) map[*ast.IdentifierNode]string {
 		}
 	}
 	return out
-}
-
-// fieldsOf reports the literal fields an expression reads off root, and whether
-// it also reaches root some way this cannot name.
-//
-// Every free read of root has to be accounted for by a named member access, or
-// the answer is incomplete: get(root, x), len(root) and root[key] all reach the
-// whole thing while producing no name. Shadowed reads are not reads of root at
-// all, so a local binding of the same name reports nothing.
-//
-// Only ever used to word a warning more precisely. Any scope check that decided
-// from this would be deciding from an answer that is allowed to be incomplete.
-func fieldsOf(node ast.Node, root string) (fields []string, unresolved bool) {
-	free := freeIdents(node)
-
-	reads := 0
-	for _, name := range free {
-		if name == root {
-			reads++
-		}
-	}
-	if reads == 0 {
-		return nil, false
-	}
-
-	v := &memberVisitor{root: root, free: free, seen: map[string]bool{}}
-	ast.Walk(&node, v)
-
-	return sortedKeys(v.seen), v.unresolved || v.named != reads
-}
-
-type memberVisitor struct {
-	root       string
-	free       map[*ast.IdentifierNode]string
-	seen       map[string]bool
-	named      int
-	unresolved bool
-}
-
-// Visit records member access on the root identifier. It satisfies ast.Visitor.
-func (v *memberVisitor) Visit(node *ast.Node) {
-	n, ok := (*node).(*ast.MemberNode)
-	if !ok {
-		return
-	}
-	id, ok := n.Node.(*ast.IdentifierNode)
-	if !ok || id.Value != v.root {
-		return
-	}
-	// A shadowed occurrence is not this root at all.
-	if _, free := v.free[id]; !free {
-		return
-	}
-	if name, ok := n.Property.(*ast.StringNode); ok {
-		v.seen[name.Value] = true
-		v.named++
-		return
-	}
-	v.unresolved = true
 }
 
 func collectIdents(node *ast.Node) map[*ast.IdentifierNode]string {

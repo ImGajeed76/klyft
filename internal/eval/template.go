@@ -91,23 +91,6 @@ func (t *Template) LiteralString() (string, bool) {
 	return "", false
 }
 
-// Fields reports the literal fields this template reads off root, and whether
-// it also reaches root in a way that cannot be named. See fieldsOf.
-func (t *Template) Fields(root string) (fields []string, unresolved bool) {
-	seen := make(map[string]bool)
-	for _, p := range t.parts {
-		if p.program == nil {
-			continue
-		}
-		names, more := fieldsOf(p.program.tree, root)
-		unresolved = unresolved || more
-		for _, name := range names {
-			seen[name] = true
-		}
-	}
-	return sortedKeys(seen), unresolved
-}
-
 // Deps returns the names this template reads, sorted and deduplicated.
 //
 // Every scope check decides from this list, so a name it misses is a name

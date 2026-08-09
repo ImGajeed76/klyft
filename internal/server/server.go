@@ -31,12 +31,6 @@ type Options struct {
 
 	// Root is the config directory, so a reload can re-read it.
 	Root string
-
-	// Debug refuses write requests, so a config author can work against a real
-	// upstream without changing anything on it.
-	Debug bool
-	// AllowWrite permits writes in debug mode.
-	AllowWrite bool
 }
 
 // Server is klyft's HTTP interface.

@@ -155,53 +155,6 @@ func TestUnlockedInstanceCallsTheUpstreamWithTheCredential(t *testing.T) {
 	}
 }
 
-func TestDebugRefusesWrites(t *testing.T) {
-	up := newUpstream(t)
-	s := newServer(t, up, fixture(), func(o *Options) { o.Debug = true })
-
-	w := post(t, s, "/actions/write?target=a", nil, unlocked())
-	if w.Code != http.StatusForbidden {
-		t.Errorf("write action: got %d, want %d", w.Code, http.StatusForbidden)
-	}
-	if calls := up.calls(); len(calls) != 0 {
-		t.Errorf("a refused write still reached the upstream: %v", calls)
-	}
-
-	// A read is still allowed, or debug mode would be useless for looking at
-	// anything.
-	if w := post(t, s, "/actions/read", nil, unlocked()); w.Code != http.StatusAccepted {
-		t.Errorf("read action in debug: got %d, want %d", w.Code, http.StatusAccepted)
-	}
-}
-
-// Submit is a write whatever the requests behind it do, so debug refuses it
-// without reasoning about the chain.
-func TestDebugRefusesSubmit(t *testing.T) {
-	up := newUpstream(t)
-	s := newServer(t, up, fixture(), func(o *Options) { o.Debug = true })
-
-	w := post(t, s, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"a"}}, unlocked())
-	if w.Code != http.StatusForbidden {
-		t.Errorf("submit: got %d, want %d", w.Code, http.StatusForbidden)
-	}
-	if calls := up.calls(); len(calls) != 0 {
-		t.Errorf("a refused submit still reached the upstream: %v", calls)
-	}
-}
-
-// -allow-write is the deliberate opt-out from the refusal above.
-func TestDebugWithAllowWritePermitsThem(t *testing.T) {
-	up := newUpstream(t)
-	s := newServer(t, up, fixture(), func(o *Options) {
-		o.Debug = true
-		o.AllowWrite = true
-	})
-
-	if w := post(t, s, "/actions/write?target=a", nil, unlocked()); w.Code != http.StatusAccepted {
-		t.Errorf("write action: got %d, want %d", w.Code, http.StatusAccepted)
-	}
-}
-
 // Submitting without walking the flow must not work. Any caller can post
 // straight to submit, so the check runs there rather than relying on the steps.
 func TestSubmitRefusesAnIncompleteFlow(t *testing.T) {

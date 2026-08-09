@@ -167,29 +167,21 @@ const (
 	OutcomePending = "pending"
 )
 
-// InFlight reports whether this step is still going.
-func (r RunStepView) InFlight() bool { return r.Outcome == OutcomeRunning }
-
 // BadgeClassForOutcome maps a run outcome onto a visual weight.
 //
-// Separate from BadgeClassFor, which maps an upstream's own status words into a
-// guess. These are klyft's own outcomes, so there is nothing to guess at.
+// klyft's own outcomes, not an API's words, so this maps a fixed set rather
+// than judging anything. BadgeClassFor is the other one, over a config's tone.
 func BadgeClassForOutcome(outcome string) string {
-	switch run.Outcome(outcome) {
-	case run.OutcomeOK:
+	switch outcome {
+	case string(run.OutcomeOK):
 		return BadgeGood
-	case run.OutcomeFailed, run.OutcomeError:
+	case string(run.OutcomeFailed), string(run.OutcomeError):
 		return BadgeBad
-	case run.OutcomeTimedOut:
+	// Warm for both: timed out because klyft stopped waiting on work that may
+	// still be going, running because something is happening.
+	case string(run.OutcomeTimedOut), OutcomeRunning:
 		return BadgeWarn
-	case run.OutcomeSkipped:
-		return BadgeIdle
 	default:
-		// Running is warm because something is happening. Pending, and anything
-		// unrecognised, is idle.
-		if outcome == OutcomeRunning {
-			return BadgeWarn
-		}
 		return BadgeIdle
 	}
 }

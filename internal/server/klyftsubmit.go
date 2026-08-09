@@ -88,12 +88,6 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not unlocked", http.StatusUnauthorized)
 		return
 	}
-	if s.opts.Debug && !s.opts.AllowWrite {
-		http.Error(w,
-			"debug mode refuses write requests; restart with --allow-write to permit them",
-			http.StatusForbidden)
-		return
-	}
 
 	values, _, _ := s.formState(r)
 

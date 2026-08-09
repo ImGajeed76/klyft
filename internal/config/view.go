@@ -93,10 +93,7 @@ type Action struct {
 	// Style names how the button looks, using shadcn's variant names.
 	//
 	// A style rather than a set of booleans, because "destructive" is one
-	// appearance among several and a flag per appearance does not compose. It
-	// is also the only thing that tells klyft an action is irreversible: klyft
-	// has no idea what a request does, and a DELETE that clears a finished task
-	// is routine where a POST that tears down an environment is not.
+	// appearance among several and a flag per appearance does not compose.
 	Style string `toml:"style"`
 
 	// Icon is a Lucide name drawn before the label.
@@ -121,14 +118,6 @@ const (
 // ButtonStyles lists every style, for validation and diagnostics.
 var ButtonStyles = []string{
 	StyleDefault, StyleDestructive, StyleGhost, StyleLink, StyleOutline, StyleSecondary,
-}
-
-// StyleOrDefault returns the style, defaulting to shadcn's own default.
-func (a Action) StyleOrDefault() string {
-	if a.Style == "" {
-		return StyleDefault
-	}
-	return a.Style
 }
 
 // IsSet reports whether this action names a destination.

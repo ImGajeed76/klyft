@@ -114,10 +114,6 @@ span = 4
 	if got := cfg.Global.PortOrDefault(); got != 55938 {
 		t.Errorf("port: got %d", got)
 	}
-	// Debug binds its own port so a debug instance is never mistaken for real.
-	if cfg.Global.DebugPortOrDefault() == cfg.Global.PortOrDefault() {
-		t.Error("debug port must differ from the main port")
-	}
 }
 
 // TestLoadIDIsBasenameNotPath is the property that makes "organise however you

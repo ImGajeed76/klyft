@@ -80,9 +80,8 @@ radius = "small"
 | ------------ | ------- | ------------- | ------- |
 | `bind` | string | `127.0.0.1` | The address klyft listens on. |
 | `port` | integer | `55938` | The port klyft listens on. |
-| `debug_port` | integer | `port + 1` | The port `klyft debug` binds. |
 
-The default is 55938 because that is KLYFT on a phone keypad. `klyft debug` binds its own port so a debug instance can never be mistaken for the real one.
+The default is 55938 because that is KLYFT on a phone keypad.
 
 !!! danger "Reaching the port is reaching your API"
     klyft holds the credentials you gave it and authenticates nobody. Authorization is the upstream's job, and a config whose credentials all come from `env` asks a visitor for nothing at all: there is no unlock screen, because there is nothing to unlock.

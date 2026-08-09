@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/run"
 )
 
 // samplePage is a realistic view: two stats and a table with a badge column and
@@ -305,6 +306,30 @@ func TestBadgeClassFor(t *testing.T) {
 	for _, tt := range tests {
 		if got := BadgeClassFor(tt.in); got != tt.want {
 			t.Errorf("BadgeClassFor(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
+
+// Every outcome the run panel can hold, so an outcome that quietly stops
+// mapping shows up here rather than as a step that looks idle while it runs.
+func TestBadgeClassForOutcome(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{string(run.OutcomeOK), BadgeGood},
+		{string(run.OutcomeFailed), BadgeBad},
+		{string(run.OutcomeError), BadgeBad},
+		{string(run.OutcomeTimedOut), BadgeWarn},
+		{string(run.OutcomeSkipped), BadgeIdle},
+		{OutcomeRunning, BadgeWarn},
+		{OutcomePending, BadgeIdle},
+		{"", BadgeIdle},
+	}
+
+	for _, tt := range tests {
+		if got := BadgeClassForOutcome(tt.in); got != tt.want {
+			t.Errorf("BadgeClassForOutcome(%q) = %s, want %s", tt.in, got, tt.want)
 		}
 	}
 }

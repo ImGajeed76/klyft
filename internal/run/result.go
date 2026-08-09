@@ -3,6 +3,7 @@ package run
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -65,12 +66,22 @@ func (e *Executor) redact(text string) string {
 
 // secretValues collects the values worth scrubbing. A short one is skipped: a
 // credential of "1" would blank every digit in every message.
-func secretValues(credentials map[string]string) []string {
+//
+// wrapped are the credentials' own `value` expressions already rendered, which
+// is what actually goes on the wire. A wrapper that transforms rather than
+// prefixes, which is how Basic auth is written, otherwise puts bytes on the
+// wire that this list has never seen, and a transport error prints the URL.
+func secretValues(credentials map[string]string, wrapped []string) []string {
 	const shortest = 6
 
-	out := make([]string, 0, len(credentials))
+	raw := make([]string, 0, len(credentials))
 	for _, v := range credentials {
-		if len(v) < shortest {
+		raw = append(raw, v)
+	}
+
+	out := make([]string, 0, len(raw)+len(wrapped))
+	for _, v := range append(raw, wrapped...) {
+		if len(v) < shortest || slices.Contains(out, v) {
 			continue
 		}
 		// The escaped forms too. A credential attached to the query is
@@ -136,23 +147,35 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 // An output is where a value leaves the request for the caller's scope, and from
 // there a widget and the page, which is the last point a token an upstream
 // echoed back can still be caught.
+// Walked by reflection rather than by type switch: a decoded body is []any and
+// map[string]any, but an expression may hand back anything expr's own builtins
+// produce, and split returns []string. A key is scrubbed too, since a body can
+// carry the token as one.
 func (e *Executor) redactValue(v any) any {
-	if len(e.secrets) == 0 {
+	if len(e.secrets) == 0 || v == nil {
 		return v
 	}
-	switch shape := v.(type) {
-	case string:
-		return e.redact(shape)
-	case []any:
-		for i := range shape {
-			shape[i] = e.redactValue(shape[i])
+	if text, ok := v.(string); ok {
+		return e.redact(text)
+	}
+
+	shape := reflect.ValueOf(v)
+	switch shape.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := make([]any, shape.Len())
+		for i := range out {
+			out[i] = e.redactValue(shape.Index(i).Interface())
 		}
-		return shape
-	case map[string]any:
-		for key := range shape {
-			shape[key] = e.redactValue(shape[key])
+		return out
+
+	case reflect.Map:
+		out := make(map[string]any, shape.Len())
+		for _, key := range shape.MapKeys() {
+			name := e.redact(eval.Stringify(key.Interface()))
+			out[name] = e.redactValue(shape.MapIndex(key).Interface())
 		}
-		return shape
+		return out
+
 	default:
 		return v
 	}

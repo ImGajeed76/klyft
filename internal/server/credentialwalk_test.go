@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -244,5 +246,93 @@ func TestReadingAFinishedRunNeedsNoCredential(t *testing.T) {
 		if w := get(t, s, path); w.Code != http.StatusOK {
 			t.Errorf("%s without a credential: got %d, want 200", path, w.Code)
 		}
+	}
+}
+
+// A credential's value may transform the secret rather than prefix it, which
+// is how HTTP Basic is written. What goes on the wire is then the transformed
+// bytes, and the scrub knew only the raw ones, so the token travelled verbatim
+// in a transport error into the run JSON and the browser's storage.
+func TestATransformedCredentialIsScrubbedLikeTheRawOne(t *testing.T) {
+	up := newUpstream(t)
+
+	files := fixture()
+	files["klyft.toml"] = `
+title = "Test"
+
+[api]
+base_url = "http://127.0.0.1:1/v1"
+
+[[credential]]
+name = "token"
+input = true
+label = "Token"
+attach = "query"
+query = "key"
+value = "{{ toBase64(credential.token) }}"
+
+[[sidebar]]
+name = "Dash"
+view = "dash"
+`
+	s := newServer(t, up, files)
+
+	w := post(t, s, "/actions/write?target=a", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	rec, ok := s.runs.Get(started.ID)
+	if !ok {
+		t.Fatal("the run was not recorded")
+	}
+	// Base64 of the token, which is what the wrapper put in the URL and what
+	// the connection error carries.
+	encoded := base64.StdEncoding.EncodeToString([]byte(suppliedToken))
+	if strings.Contains(rec.Message, encoded) {
+		t.Errorf("the run message carries the credential the wrapper produced: %q", rec.Message)
+	}
+}
+
+// expr's own builtins return concretely typed slices, and a decoded body can
+// carry a secret as a map key. Neither is []any or map[string]any, so the
+// structural scrub walked straight past them onto the page.
+func TestAScrubbedOutputCoversEveryShapeItCanTake(t *testing.T) {
+	up := echoUpstream(t)
+
+	files := fixture()
+	files["requests/echo.toml"] = `
+[send]
+path = "/echo"
+
+[output]
+split_up = "{{ split(response.data.auth, ' ') }}"
+whole = "{{ response.data }}"
+`
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "echo"
+
+[[widget]]
+type = "stat"
+label = "Split"
+value = "{{ join(split_up, '|') }}"
+
+[[widget]]
+type = "stat"
+label = "Keyed"
+value = "{{ whole }}"
+`
+	s := newServer(t, up, files)
+
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+	if strings.Contains(body, suppliedToken) {
+		t.Error("a scrubbed output still reached the page")
 	}
 }

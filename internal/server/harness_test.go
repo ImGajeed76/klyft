@@ -172,6 +172,20 @@ func awaitSubmit(t *testing.T, s *Server, body string) string {
 	return ""
 }
 
+// awaitRun waits for one request's run to finish, for the paths that answer
+// with a run id rather than a running screen.
+func awaitRun(t *testing.T, s *Server, id string) {
+	t.Helper()
+
+	for range 200 {
+		if r, ok := s.runs.Get(id); ok && r.Done() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("run %q did not finish", id)
+}
+
 // formField posts a control the way the browser does, namespaced by its step.
 func formField(step int, name string) string { return fieldName(fieldPrefix(step), name) }
 

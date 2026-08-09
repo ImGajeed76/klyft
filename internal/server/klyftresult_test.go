@@ -70,9 +70,12 @@ func echoUpstream(t *testing.T) *upstream {
 		up.paths = append(up.paths, r.URL.Path)
 		up.mu.Unlock()
 
+		// The token in a value and again as a key. A decoded body is whatever
+		// the upstream sent, and a key is a place the scrub has to reach too.
+		auth := r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		//nolint:errcheck // nothing consumes a failed write in a test handler
-		w.Write([]byte(`{"data":{"auth":"` + r.Header.Get("Authorization") + `"}}`))
+		w.Write([]byte(`{"data":{"auth":"` + auth + `","` + auth + `":"keyed"}}`))
 	}))
 	t.Cleanup(up.Close)
 	return up

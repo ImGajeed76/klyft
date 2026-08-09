@@ -137,7 +137,7 @@ func NewExecutor(
 		cache:     cache,
 		global:    global,
 		lookup:    lookup,
-		secrets:   secretValues(credentials),
+		secrets:   secretValues(credentials, wrappedValues(global, cache, credentials)),
 		verifying: &http.Client{CheckRedirect: refuseCrossHostRedirect},
 		skipping: &http.Client{
 			CheckRedirect: refuseCrossHostRedirect,

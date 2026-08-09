@@ -235,6 +235,28 @@ target = "{{ target }}"
 	}
 }
 
+// Asked for early, the screen used to answer as though the run were over: it
+// said the run did not finish, that it recorded nothing, and that whatever had
+// been created was left behind. All three are false about a run that is going
+// fine. The result is not ready rather than absent, so this is not an error and
+// the run page is where the answer will appear.
+func TestAResultAskedForBeforeItExistsGoesToTheRunPage(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, metaFixture())
+
+	// Registered directly rather than by submitting, so the test does not race
+	// a real run to reach it before it finishes.
+	s.runs.StartKlyft("stillgoing", "flow", "Touched web-01", []string{"write"})
+
+	w := get(t, s, "/klyfts/flow/result/stillgoing", unlocked())
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("a running klyft's result: got %d, want a redirect", w.Code)
+	}
+	if got := w.Header().Get("Location"); got != "/klyfts/flow/run/stillgoing" {
+		t.Errorf("redirected to %q, want the run page", got)
+	}
+}
+
 func TestAnExpiredResultSaysSoRatherThanRenderingEmpty(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, metaFixture())

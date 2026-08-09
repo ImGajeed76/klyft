@@ -216,6 +216,16 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Not ready rather than missing, so this is not an error. The run page is
+	// where the answer appears, and it offers the result itself once there is
+	// one. Rendering anyway asserted three things that are false about a run
+	// still going: that it did not finish, that it recorded nothing, and that
+	// something was left half done.
+	if !rec.Done() {
+		http.Redirect(w, r, "/klyfts/"+k.ID+"/run/"+runID, http.StatusSeeOther)
+		return
+	}
+
 	view := &web.KlyftView{
 		ID:         k.ID,
 		Title:      cmp.Or(rec.Title, klyftTitle(k)),

@@ -118,6 +118,7 @@ Validates, then signals the running process to reload. If validation fails, noth
 
 !!! output "A config with an error" { type=danger }
     ```text
+
       klyft apply  /etc/klyft
 
 

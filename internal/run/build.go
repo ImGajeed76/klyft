@@ -134,7 +134,11 @@ func (b *Builder) buildWith(r *config.Request, local eval.Scope) (*Built, error)
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
+	// Only when the config named none. The body is JSON either way, but which
+	// JSON media type it is belongs to the API: merge-patch, json-patch and
+	// every `application/vnd.*+json` are JSON bodies an upstream reads by their
+	// own name, and klyft overwriting that lost a line the author had written.
+	if body != nil && header.Get("Content-Type") == "" {
 		header.Set("Content-Type", "application/json")
 	}
 

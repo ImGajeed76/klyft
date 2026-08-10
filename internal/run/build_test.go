@@ -125,6 +125,29 @@ cores = 2
 			wantHeader: map[string]string{"Content-Type": "application/json"},
 		},
 		{
+			// Which JSON media type a body is belongs to the API. klyft encodes
+			// JSON, which is why it names one at all, but merge-patch and every
+			// `application/vnd.*+json` are JSON an upstream reads by its own
+			// name, so a declared one has to survive to the wire.
+			name:   "a declared content type is not replaced",
+			global: baseGlobal,
+			request: `
+[send]
+method = "PATCH"
+path = "/deployments/1"
+
+  [send.header]
+  "Content-Type" = "application/merge-patch+json"
+
+  [send.body]
+  replicas = 3
+`,
+			wantMethod: "PATCH",
+			wantURL:    "https://skiff.example.test/v1/deployments/1",
+			wantBody:   `{"replicas":3}`,
+			wantHeader: map[string]string{"Content-Type": "application/merge-patch+json"},
+		},
+		{
 			name:   "query parameters",
 			global: baseGlobal,
 			request: `

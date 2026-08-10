@@ -17,6 +17,19 @@
   // the server, which only bounds what it will parse out of one post.
   var RUNS_MAX = 100;
 
+  // And how large the list may get. A [meta] value has no length cap, so a
+  // config recording a response body fills this far faster than RUNS_MAX does.
+  //
+  // Without it the panel can reach a state with no way out: the whole list is
+  // posted on every redraw, the server refuses a body over its own limit, the
+  // panel swallows its own errors so nothing is shown, and the trash button is
+  // only drawn once rows come back. It would sit there saying nothing has run
+  // from this browser, holding runs it could neither show nor clear.
+  //
+  // Under the server's cap, so what this browser keeps is always something the
+  // server will read.
+  var RUNS_BYTES_MAX = 512 * 1024;
+
   // --- Theme ---------------------------------------------------------------
 
   function currentTheme() {
@@ -58,9 +71,12 @@
   // The panel itself is drawn by the server. All that happens here is handing
   // the stored list over on the way out and keeping what comes back.
 
+  // Trimmed on the way out as well as in, so a browser already holding more
+  // than the server will read heals itself on the next draw instead of posting
+  // a body that is refused every time.
   function loadRuns() {
     try {
-      return localStorage.getItem(RUNS_KEY) || "[]";
+      return trimRuns(localStorage.getItem(RUNS_KEY) || "[]");
     } catch (e) {
       // Private mode. The panel asks about the ids it posts and posts none, so
       // it stays empty rather than showing anything it should not.
@@ -68,12 +84,37 @@
     }
   }
 
+  // saveRuns stores the list, dropping the oldest until it fits.
+  //
+  // Every write goes through here, the merged list the server echoes back
+  // included, so what this browser keeps stays something the server will read.
   function saveRuns(json) {
     try {
-      localStorage.setItem(RUNS_KEY, json);
+      localStorage.setItem(RUNS_KEY, trimRuns(json));
     } catch (e) {
       // Storage full or blocked. The panel still works for this page load.
     }
+  }
+
+  function trimRuns(json) {
+    if (json.length <= RUNS_BYTES_MAX) return json;
+
+    var runs;
+    try {
+      runs = JSON.parse(json);
+    } catch (e) {
+      return "[]";
+    }
+    if (!Array.isArray(runs)) return "[]";
+
+    // Oldest first, the list being newest-first. Down to none if a single run
+    // is over the cap on its own: one klyft cannot show is worth less than a
+    // panel that works.
+    while (runs.length > 0 && json.length > RUNS_BYTES_MAX) {
+      runs.pop();
+      json = JSON.stringify(runs);
+    }
+    return json;
   }
 
   // recordRun puts one run at the top of the stored list, replacing any entry

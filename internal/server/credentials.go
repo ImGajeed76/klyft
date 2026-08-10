@@ -99,7 +99,7 @@ func (s *Server) handleUnlockForm(w http.ResponseWriter, r *http.Request) {
 
 // handleUnlockSubmit stores supplied credentials in httpOnly cookies.
 func (s *Server) handleUnlockSubmit(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
+	if err := readForm(w, r); err != nil {
 		http.Error(w, "could not read the form", http.StatusBadRequest)
 		return
 	}

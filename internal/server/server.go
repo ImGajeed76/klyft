@@ -146,6 +146,24 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 // log or a network pane finds one answer.
 const refusedCrossSite = "refused a cross-site request"
 
+// maxFormBytes bounds any form klyft reads.
+//
+// Every one of them is small: a handful of answers, a theme word, or the run
+// history, whose own cap on how many runs it will read is only knowable after
+// parsing. A megabyte is far above all of them.
+//
+// Not a guard against the visitor, who can already reach everything this
+// instance can. It is that reading an unbounded body is work klyft does before
+// it knows what it was asked for.
+const maxFormBytes = 1 << 20
+
+// readForm parses a posted form, bounded. One function so a new endpoint
+// cannot quietly be the unbounded one.
+func readForm(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	return r.ParseForm()
+}
+
 // fetchSiteIsOwn reports whether the browser called this klyft's own request.
 //
 // One predicate, because both middlewares decide from it. Two spellings would
@@ -524,7 +542,12 @@ func themeFromCookie(r *http.Request) string {
 // handleTheme stores a theme preference so the server can render it next time
 // without the client having to correct a guess.
 func (s *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
-	value := r.FormValue(themeField)
+	if err := readForm(w, r); err != nil {
+		http.Error(w, "could not read the form", http.StatusBadRequest)
+		return
+	}
+
+	value := r.PostFormValue(themeField)
 	if value != web.ThemeDark && value != web.ThemeLight {
 		http.Error(w, "unknown theme", http.StatusBadRequest)
 		return

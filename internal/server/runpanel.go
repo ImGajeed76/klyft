@@ -54,14 +54,9 @@ type storedStep struct {
 // the browser's own ceiling would throw runs away on every poll.
 const maxStoredRuns = 500
 
-// maxHistoryBytes bounds the field itself, since the cap above is only known
-// after parsing.
-const maxHistoryBytes = 1 << 20
-
 // handleRunPanel redraws the panel from the history the browser posted.
 func (s *Server) handleRunPanel(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxHistoryBytes)
-	if err := r.ParseForm(); err != nil {
+	if err := readForm(w, r); err != nil {
 		http.Error(w, "history too large", http.StatusRequestEntityTooLarge)
 		return
 	}

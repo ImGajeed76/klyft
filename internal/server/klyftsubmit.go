@@ -89,7 +89,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, _, _ := s.formState(r)
+	values, _, _ := s.formState(w, r)
 
 	// Every step, not just the last one. Reaching submit means passing each gate
 	// on the way, but nothing forces a caller to have walked the flow at all.

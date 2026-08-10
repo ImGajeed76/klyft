@@ -31,7 +31,7 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, from, to := s.formState(r)
+	values, from, to := s.formState(w, r)
 
 	// Going forward is the only direction that has to be earned. Back must
 	// always work, or a mistake three steps ago becomes a dead end.
@@ -48,10 +48,10 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 //
 // from is where the browser is, to is where Next or Back is asking to go. The
 // direction of travel is what lets a step be checked before it is left.
-func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
+func (s *Server) formState(w http.ResponseWriter, r *http.Request) (values formValues, from, to int) {
 	values = make(formValues)
 
-	if err := r.ParseForm(); err != nil {
+	if err := readForm(w, r); err != nil {
 		return values, 0, 0
 	}
 	// The posted body only. r.Form merges the query into it, and a klyft opened

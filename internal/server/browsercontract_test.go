@@ -1,7 +1,6 @@
 package server
 
 import (
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,35 +24,9 @@ func script(t *testing.T) string {
 	return string(data)
 }
 
-// The keys the browser writes into a run it recorded itself, which is every run
-// klyft never saw: one it fired and one that never reached the server.
-//
-// A key the server does not know unmarshals to the zero value and is silently
-// dropped on the next merge. Rename done and a refused request comes back
-// unfinished, so the panel draws it as lost, which says klyft does not know how
-// it ended rather than that it failed.
-var browserRunKeys = []string{
-	"id", "request", "kind", "outcome", "message", "started", "elapsed", "done",
-}
-
-func TestTheBrowserAndStoredRunAgreeOnKeys(t *testing.T) {
-	tags := make(map[string]bool)
-	rt := reflect.TypeFor[storedRun]()
-	for i := range rt.NumField() {
-		tag, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
-		tags[tag] = true
-	}
-
-	src := script(t)
-	for _, key := range browserRunKeys {
-		if !tags[key] {
-			t.Errorf("storedRun has no json:%q, so what the browser records under it is dropped", key)
-		}
-		if !strings.Contains(src, key+":") {
-			t.Errorf("app.js records no %s, so the server never learns it", key)
-		}
-	}
-}
+// The keys a locally recorded run is written under are pinned by
+// TestTheScriptWritesTheKeysTheServerReads, which walks storedRun's tags rather
+// than listing them, so a new field is covered without anyone adding it here.
 
 // The browser keeps its own history and the server bounds what it will read out
 // of one post. The browser's limit has to be the smaller of the two.

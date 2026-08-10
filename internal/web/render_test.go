@@ -521,6 +521,7 @@ var scriptHooks = []struct{ hook, breaks string }{
 	{"data-theme-toggle", "the theme button does nothing"},
 	{"scroller", "every swap loses the reader's place"},
 	{"data-scroll-top", "a new surface arrives already scrolled"},
+	{"klyft:refresh", "a run started after first paint never reaches the panel, because the script asks for a redraw nothing listens for and the one-second trigger is only written once the server already knows"},
 	{"data-clear-runs", "the trash button stops clearing the stored runs"},
 	{"data-runs-hold", "a redraw takes an open run's details, or the clearing confirmation, away mid-sentence"},
 }

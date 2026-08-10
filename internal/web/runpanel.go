@@ -30,6 +30,16 @@ const (
 // it after first paint, which is the layout shift this cookie exists to avoid.
 const RunsOpenCookie = "klyft-runs-open"
 
+// RunPanelPath is where the panel posts what this browser stored.
+//
+// Declared for the same reason as the field names, and the quietest of them
+// when it drifts: the route and the template's hx-post are the only two
+// spellings, so a rename on one side 404s. app.js deliberately swallows the
+// panel's own errors, since a failed redraw recording itself as a run would
+// fill the history with rows about the history, so the panel simply sits there
+// saying nothing has run from this browser yet.
+const RunPanelPath = "/runs"
+
 // The event that tells the panel a run has begun, and the keys it carries.
 //
 // Here for the same reason and with the same risk: the server writes them into

@@ -160,6 +160,10 @@ func TestTheScriptAndTheMarkupUseTheDeclaredNames(t *testing.T) {
 			t.Errorf("the panel markup has no %s", want)
 		}
 	}
+
+	if want := `hx-post="` + RunPanelPath + `"`; !strings.Contains(string(markup), want) {
+		t.Errorf("the panel markup has no %s, so it posts where nothing is listening", want)
+	}
 }
 
 // A request that never reached klyft is recorded by the browser alone, so the

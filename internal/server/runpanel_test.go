@@ -229,9 +229,10 @@ func TestTheScriptWritesTheKeysTheServerReads(t *testing.T) {
 		if tag == "" || tag == "-" {
 			continue
 		}
-		// Steps and details are the server's own shape; the browser only ever
-		// authors the flat keys of a run it recorded itself.
-		if tag == "steps" || tag == "details" || tag == "result" || tag == "kind" || tag == "title" {
+		// The server's own shape, none of which the browser ever authors: a
+		// klyft's steps, a request's details, the result link and the [meta]
+		// title all arrive already merged.
+		if tag == "steps" || tag == "details" || tag == "result" || tag == "title" {
 			continue
 		}
 		if !strings.Contains(string(script), tag+":") {

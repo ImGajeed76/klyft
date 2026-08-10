@@ -116,7 +116,7 @@ func (s *Server) runPanelView(history string, open []string) web.RunPanelView {
 			view.Polling = true
 		}
 	}
-	view.Count = runCount(len(merged), view.Polling, countRunning(merged))
+	view.Count = runCount(len(merged), countRunning(merged))
 	view.History = encodeHistory(merged)
 	if view.Polling {
 		view.Trigger = "load delay:1s"
@@ -132,7 +132,7 @@ func seedRunPanel() web.RunPanelView {
 	// Through the same two functions a redraw uses, so first paint and one
 	// second later cannot word the empty panel differently.
 	return web.RunPanelView{
-		Count:   runCount(0, false, 0),
+		Count:   runCount(0, 0),
 		History: encodeHistory(nil),
 		Trigger: "load",
 	}
@@ -150,11 +150,15 @@ func countRunning(runs []storedRun) int {
 }
 
 // runCount words the summary beside the panel's name.
-func runCount(total int, polling bool, running int) string {
+//
+// Whether anything is still going is `running > 0` and not a second argument,
+// because two ways of asking one question can disagree, and this one would
+// disagree by saying "0 running".
+func runCount(total, running int) string {
 	switch {
 	case total == 0:
 		return "none yet"
-	case polling:
+	case running > 0:
 		return strconv.Itoa(running) + " running"
 	case total == 1:
 		return "1 run"

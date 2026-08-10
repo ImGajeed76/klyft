@@ -541,11 +541,7 @@ func (s *Server) renderUndefined(src string, scope eval.Scope) string {
 		}
 	}
 
-	out, err := s.exprCache().EvalString(src, filled)
-	if err != nil {
-		return ""
-	}
-	return out
+	return s.render(src, filled)
 }
 
 // render evaluates an expression to display text, swallowing errors.

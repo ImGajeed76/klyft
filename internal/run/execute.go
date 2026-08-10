@@ -34,9 +34,6 @@ const (
 	maxRedirects = 10
 )
 
-// fieldStatus is the name expressions read an HTTP status code under.
-const fieldStatus = "status"
-
 // Outcome is how a request ended.
 type Outcome string
 
@@ -216,7 +213,8 @@ func (e *Executor) execute(
 	}
 	res.Status = status
 
-	local[config.BuiltinResponse] = responseValue(body, status)
+	local[config.BuiltinResponse] = responseValue(body)
+	local[config.BuiltinStatus] = status
 
 	// Described again now the response is in scope, and before the failure
 	// paths below: a run that went wrong is the one somebody most wants named.

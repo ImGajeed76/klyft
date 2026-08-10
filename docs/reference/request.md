@@ -228,10 +228,12 @@ count = "{{ len(response.data) }}"
 
 The name `response` holds the parsed body. It is available here, in `[meta]`, in `success` and `error`, and throughout the poll block, both its `[input]` wiring and its conditions.
 
-!!! note "`response.status` is your API's field if it has one"
-    klyft adds the HTTP status under `response.status`, and only when the body is a JSON object that does not already carry that name. A body of its own wins, because the parsed body is your API's namespace and klyft does not claim a name inside it.
+!!! note "The HTTP status is `http_status`, beside the body and never inside it"
+    `response` holds what your API sent and nothing else, so `{{ response.status }}` is your own field if you have one and undefined if you do not. klyft writes no name into it.
 
-    So `{{ response.status }}` is `200` for an object, `"queued"` for one answering `{"status": "queued"}`, and **undefined** when the body is a top-level array, a bare scalar, or not JSON at all. An API that answers a list, which many do, has no `response.status` to read.
+    The status of the call is `{{ http_status }}`, alongside `response` wherever that is available. It reads the same whatever came back, including a top-level array, a bare scalar, or a page of HTML, none of which have anywhere to hold a name.
+
+    Spelled out rather than `status` because that is the obvious name for one of your own outputs, and for what a status endpoint returns. It is yours; this one is klyft's.
 
 !!! note "An output that will not evaluate fails the request"
     It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.

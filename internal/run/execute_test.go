@@ -1151,6 +1151,69 @@ error = "{{ '' }}"
 	}
 }
 
+// `status` is klyft's, `response` is the API's, and the two never mix.
+//
+// klyft used to write the HTTP status into the parsed body when the body had no
+// key of that name, so the same expression meant 200 against one endpoint and
+// whatever the API called its own status against another, with nothing saying
+// which. A name klyft supplies has to mean one thing everywhere.
+func TestTheHTTPStatusIsNotWrittenIntoTheBody(t *testing.T) {
+	// An API with its own status field, which is the collision case.
+	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
+		"status": "queued",
+		"id":     "task-1",
+	}))
+
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/things"
+
+[output]
+theirs = "{{ response.status }}"
+ours = "{{ http_status }}"
+`), nil, nil)
+
+	if res.Outcome != OutcomeOK {
+		t.Fatalf("outcome: got %s (%s)", res.Outcome, res.Message)
+	}
+	if got := res.Outputs["theirs"]; got != "queued" {
+		t.Errorf("response.status = %#v, want the API's own field", got)
+	}
+	if got := res.Outputs["ours"]; got != 200 {
+		t.Errorf("status = %#v, want the HTTP status", got)
+	}
+}
+
+// A body klyft cannot index still has a status, which is the half the old
+// placement could not reach: there was nowhere to put it in an array.
+func TestTheHTTPStatusIsReadableWhateverTheBodyIs(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"a top-level array", `[1,2,3]`},
+		{"a bare scalar", `7`},
+		{"not JSON at all", `<html>nope</html>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+				//nolint:errcheck // nothing consumes a failed write in a test handler
+				w.Write([]byte(tc.body))
+			})
+
+			res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
+[send]
+path = "/things"
+
+[output]
+ours = "{{ http_status }}"
+`), nil, nil)
+
+			if got := res.Outputs["ours"]; got != 200 {
+				t.Errorf("status = %#v, want 200", got)
+			}
+		})
+	}
+}
+
 // An upstream that redirects to itself, which is the shape the cap exists for.
 func TestARedirectLoopIsBounded(t *testing.T) {
 	from, err := url.Parse("https://api.example/a")

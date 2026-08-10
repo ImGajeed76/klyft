@@ -119,19 +119,16 @@ func (e *Executor) defaultTimeout() time.Duration {
 
 // responseValue turns a response body into something expressions can read.
 //
+// The body and nothing else. `response` is the API's namespace, so klyft puts
+// no name inside it: the HTTP status is a sibling called `status`, which means
+// the same thing whatever the body turned out to be, including an array or a
+// page of HTML that has nowhere to hold it.
+//
 // A body that is not JSON is exposed as text rather than being an error, since
 // plenty of APIs answer errors in HTML and a config should be able to say so.
-func responseValue(body []byte, status int) any {
+func responseValue(body []byte) any {
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err == nil {
-		if m, ok := decoded.(map[string]any); ok {
-			// Give expressions a status alongside the body without shadowing a
-			// field the upstream actually returned.
-			if _, taken := m[fieldStatus]; !taken {
-				m[fieldStatus] = status
-			}
-			return m
-		}
 		return decoded
 	}
 	return string(body)

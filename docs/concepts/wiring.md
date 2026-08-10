@@ -141,6 +141,7 @@ A few names come from klyft rather than from your config. Each is available only
 | Name | Available in | What it holds |
 | ------------ | ------------------------------------------------------------ | ------------- |
 | `response`   | A request's `[output]`, `[meta]`, `success`, `error`, and its whole poll block | The parsed body of the call that just ran. |
+| `http_status` | The same places as `response`                                | That call's HTTP status. Beside the body, never inside it. |
 | `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
 | `row`        | A column's `value`, `tone` and `disabled`, a column button's `confirm` and `input`, a `row_name`, a `bar`'s and a `sparkline`'s `value`, and a `bar`'s `tone` | The current item of a source. |
 | `index`      | The same places as `row`                                     | The current item's position. |

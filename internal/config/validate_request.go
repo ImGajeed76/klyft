@@ -59,11 +59,11 @@ func (v *validator) checkRequest(r *Request) {
 	v.checkExprInScope(file, "disabled", r.Disabled, scope)
 
 	// success and output run after the call, so they may read the response.
-	v.checkExprInScope(file, "success", r.Send.Success, scope, BuiltinResponse)
-	v.checkExprInScope(file, "error", r.Send.Error, scope, BuiltinResponse)
+	v.checkExprInScope(file, "success", r.Send.Success, scope, ResponseBuiltins...)
+	v.checkExprInScope(file, "error", r.Send.Error, scope, ResponseBuiltins...)
 	for _, name := range sortedMapKeys(r.Output) {
 		v.refuseSuppliedName(file, "output", name)
-		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, BuiltinResponse)
+		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, ResponseBuiltins...)
 	}
 
 	v.checkMeta(r, scope)
@@ -78,7 +78,7 @@ func (v *validator) checkRequest(r *Request) {
 func (v *validator) checkMeta(r *Request, scope *Scope) {
 	for _, name := range r.MetaOrder {
 		if t := v.metaExpr(r.File, name, r.Meta[name]); t != nil {
-			v.checkScope(r.File, metaWhere(name), t, scope, BuiltinResponse)
+			v.checkScope(r.File, metaWhere(name), t, scope, ResponseBuiltins...)
 		}
 	}
 }
@@ -354,12 +354,12 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 	}
 
 	// Poll wiring runs after the first call, so it may read that response.
-	v.checkUseInputs(file, "poll", target, p.Input, scope, BuiltinResponse)
+	v.checkUseInputs(file, "poll", target, p.Input, scope, ResponseBuiltins...)
 
 	// The conditions read the poll result, not the original response.
-	v.checkExprInScope(file, "poll until", p.Until, scope, BuiltinPoll, BuiltinResponse)
-	v.checkExprInScope(file, "poll success", p.Success, scope, BuiltinPoll, BuiltinResponse)
-	v.checkExprInScope(file, "poll error", p.Error, scope, BuiltinPoll, BuiltinResponse)
+	v.checkExprInScope(file, "poll until", p.Until, scope, PollBuiltins...)
+	v.checkExprInScope(file, "poll success", p.Success, scope, PollBuiltins...)
+	v.checkExprInScope(file, "poll error", p.Error, scope, PollBuiltins...)
 }
 
 // refuseSuppliedName refuses a declaration that takes a name klyft already

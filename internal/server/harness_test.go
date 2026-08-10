@@ -31,6 +31,13 @@ type upstream struct {
 
 func newUpstream(t *testing.T) *upstream {
 	t.Helper()
+	return newUpstreamWith(t, `{"data":[{"id":"a"},{"id":"b"}]}`)
+}
+
+// newUpstreamWith answers the same body to everything, for a test that needs a
+// particular shape of row rather than the default pair.
+func newUpstreamWith(t *testing.T, body string) *upstream {
+	t.Helper()
 
 	up := &upstream{}
 	up.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +48,7 @@ func newUpstream(t *testing.T) *upstream {
 
 		w.Header().Set("Content-Type", "application/json")
 		//nolint:errcheck // nothing consumes a failed write in a test handler
-		w.Write([]byte(`{"data":[{"id":"a"},{"id":"b"}]}`))
+		w.Write([]byte(body))
 	}))
 	t.Cleanup(up.Close)
 	return up

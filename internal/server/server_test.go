@@ -2234,6 +2234,61 @@ func TestAFormInputTakesItsDefaultBeforeComplainingAboutTheEnvironment(t *testin
 // included. The anchor branch never wrote the attribute, so klyft demanded a
 // confirmation and then never asked it: the author reads their config as
 // guarded and one click tears the thing down.
+// A confirm reads row fields, and a row is whatever the API sent. When one item
+// is missing a field the question cannot be worded, and the question is the only
+// thing between a click and a delete.
+//
+// It used to be dropped, per row: the item with the field got a guarded button
+// and the item without got one that fired on a single click, both drawn
+// identically. `verify` cannot catch it, because the field arrives at run time.
+func TestARowMissingAFieldStillAsksBeforeItFires(t *testing.T) {
+	// One row carries `owner`, the next does not.
+	up := newUpstreamWith(t, `{"data":[{"service":"web","owner":"platform"},{"service":"api"}]}`)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+
+  [[widget.column]]
+  label = "Delete"
+  type = "button"
+  style = "destructive"
+  request = "write"
+  confirm = "{{ 'Delete ' + service + ', owned by ' + owner + '?' }}"
+
+    [widget.column.input]
+    target = "{{ service }}"
+`
+	s := newServer(t, up, files)
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+
+	// Both rows ask. The count is what matters: one popover per button.
+	if got := strings.Count(body, ` popover class="k-confirm`); got != 2 {
+		t.Errorf("%d of 2 rows ask before firing:\n%s", got, body)
+	}
+	// The row that could be worded says so in full.
+	if !strings.Contains(body, "Delete web, owned by platform?") {
+		t.Error("the complete row lost its question")
+	}
+	// The row that could not still names itself and the action, and says which
+	// part klyft could not fill in.
+	if !strings.Contains(body, "Delete api, owned by undefined?") {
+		t.Errorf("the incomplete row does not name what is missing:\n%s", body)
+	}
+	// The action lives inside the popover, so a loose one is a button that fires
+	// without asking. Two rows, two actions, both behind a question.
+	if got := strings.Count(body, `hx-post="/actions/write`); got != 2 {
+		t.Errorf("%d actions for 2 rows", got)
+	}
+}
+
 func TestAKlyftButtonAsksItsConfirmLikeAnyOther(t *testing.T) {
 	up := newUpstream(t)
 

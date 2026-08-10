@@ -363,7 +363,10 @@ func (s *Server) actionView(a config.Action, label string, scope eval.Scope) web
 		ButtonClass: web.ButtonClassFor(a.Style),
 		Confirm:     s.confirmText(a, scope),
 	}
-	if out.Confirm != "" {
+	// Whether the config declared one, not whether it rendered. The two differ
+	// only when klyft could not word the question, and that is exactly when the
+	// button must still ask rather than quietly become a plain one.
+	if !a.Confirm.IsZero() {
 		out.ConfirmID = s.nextElementID("confirm")
 	}
 	switch {
@@ -490,8 +493,66 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string
 // A question klyft was not given is not asked. `style` says how to draw a
 // button, not what pressing it does, and inventing a sentence from it puts
 // words on the screen that appear in no file.
+// confirmText renders the question a button asks before it fires.
+//
+// A declared confirm is never dropped. It used to be: the render swallowed its
+// error and returned empty, and an empty question drew a button with no
+// question at all. That failed per row. A table where the API omitted one
+// field on one item drew nine guarded buttons and one that deleted on a single
+// click, with nothing on screen telling them apart, and `verify` could not
+// catch it because row fields are values that arrive at run time.
+//
+// So the question degrades instead. First as written; then with `undefined`
+// standing in for whatever was missing, which still names the row and the
+// action; and failing that the expression's own source, which is at least
+// something the reader can go and look up. Every one of those asks.
 func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
-	return s.text(a.Confirm, scope)
+	if a.Confirm.IsZero() {
+		return ""
+	}
+	if text := s.text(a.Confirm, scope); text != "" {
+		return text
+	}
+	if !a.Confirm.IsExpr() {
+		return ""
+	}
+	src := string(a.Confirm.Expr)
+	if text := s.renderUndefined(src, scope); text != "" {
+		return text
+	}
+	return src
+}
+
+// undefinedValue is what stands in for a name the row did not carry. Spelled
+// out rather than left blank, because "owned by undefined" says a value is
+// missing and "owned by " reads like the value is empty.
+const undefinedValue = "undefined"
+
+// renderUndefined retries an expression with its missing names filled in.
+//
+// Only the names it reads, and only those the scope does not already hold, so
+// nothing that did resolve is disturbed. A name reached through a member access
+// is not covered, since the dependency is the root: the caller falls back again
+// when this comes out empty.
+func (s *Server) renderUndefined(src string, scope eval.Scope) string {
+	t, err := s.exprCache().Get(src)
+	if err != nil {
+		return ""
+	}
+
+	filled := make(eval.Scope, len(scope)+len(t.Deps()))
+	maps.Copy(filled, scope)
+	for _, dep := range t.Deps() {
+		if v, ok := filled[dep]; !ok || v == nil {
+			filled[dep] = undefinedValue
+		}
+	}
+
+	out, err := s.exprCache().EvalString(src, filled)
+	if err != nil {
+		return ""
+	}
+	return out
 }
 
 // render evaluates an expression to display text, swallowing errors.

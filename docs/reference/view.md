@@ -315,10 +315,7 @@ klyft does not treat the method as a claim about what a request does. A `GET` de
 
     That refusal is klyft's, not the cookie's. On an instance whose credentials are `input = true` a stranger stops at the unlock screen anyway; on one using `env` credentials there is nothing to unlock, which is the case the check exists for.
 
-!!! danger "The refusal needs TLS, or loopback"
-    klyft decides from the `Sec-Fetch-*` headers, and a browser sends those only to an origin it considers potentially trustworthy: any `https` address, and plain `http` on `localhost` or `127.0.0.1`. Plain `http` at a LAN address is not one, and an `<img>` carries no `Origin` either, so klyft is handed nothing and cannot tell that request from a command line.
-
-    So on `bind = "0.0.0.0"` over plain HTTP the paragraph above does not hold: a page anyone on the network visits can draw a view, with the credentials this instance holds. Put TLS in front and the headers come back, and with them the refusal.
+    It needs TLS, or loopback. klyft decides from the `Sec-Fetch-*` headers, and a browser sends those only to an origin it considers potentially trustworthy: any `https` address, and plain `http` on `localhost` or `127.0.0.1`. A LAN address over plain `http` is not one, and an `<img>` carries no `Origin` either, so klyft is handed nothing and cannot tell that request from a command line. Put TLS in front, which is a job for whoever runs the box, and both come back.
 
     Still put anything you would not want fired by a page load behind a button, or in a klyft's `[[submit]]`. A view's blocks run whenever the view is opened, by you as much as by anyone.
 

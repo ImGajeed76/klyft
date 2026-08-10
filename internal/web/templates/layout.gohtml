@@ -16,21 +16,18 @@
 {{if .ThemeCSS}}<style>{{.ThemeCSS}}</style>{{end}}
 <script src="{{asset "htmx.min.js"}}" defer></script>
 <script src="{{asset "app.js"}}" defer></script>
-{{/* Runs before first paint so a dark-mode user never sees a white flash.
-     Inline because an external file would arrive too late. */}}
+{{/* Runs before first paint so a dark-mode user never sees a white flash, and
+     only on the first visit: after that the cookie above has already said, and
+     the server rendered the class into the tag.
+
+     Inline because an external file would arrive too late, and script because
+     what it reads is the operating system's preference, which the server
+     cannot see and no config can carry. */}}
 <script{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>
 (function () {
   var el = document.documentElement;
   if (el.dataset.themeKnown === "1") return;
-  try {
-    var saved = localStorage.getItem("klyft-theme");
-    var dark = saved ? saved === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    el.classList.toggle("dark", dark);
-  } catch (e) {
-    /* private mode blocks localStorage; the media query alone still works */
-    el.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
-  }
+  el.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
 })();
 </script>
 </head>{{end}}

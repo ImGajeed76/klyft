@@ -9,7 +9,6 @@
 (function () {
   "use strict";
 
-  var THEME_KEY = "klyft-theme";
   var RUNS_KEY = "klyft-runs";
   var RUNS_MAX = 100;
 
@@ -19,15 +18,14 @@
     return document.documentElement.classList.contains("dark") ? "dark" : "light";
   }
 
+  // Scripted rather than posted as a form, because klyft's in-progress state
+  // lives in the browser: a klyft half filled in is a page of form fields, and
+  // navigating to change a colour would throw the answers away.
+  //
+  // The cookie is the only store. It is what the server renders the next page
+  // from, so a second copy in localStorage could only ever disagree with it.
   function applyTheme(theme) {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch (e) {
-      // Private mode. The cookie below still carries the preference.
-    }
-    // Tell the server too, so the next page renders the right theme directly
-    // rather than flashing while this script corrects it.
     fetch("/theme", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

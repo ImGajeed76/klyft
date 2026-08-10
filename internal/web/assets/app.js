@@ -113,11 +113,13 @@
     if (form && window.htmx) window.htmx.trigger(form, "klyft:refresh");
   }
 
-  // Whether a run's details are open. An open popover is in the top layer but
-  // still sits where it was written, so the panel's own are found from the form.
+  // Whether something is open that a redraw would take away mid-sentence.
+  //
+  // Declared by the markup rather than found by where it sits. The two that
+  // count are in different parts of the panel, and the drawer and a widget's
+  // confirmation are popovers in it too, so position answers this wrong.
   function panelPopoverOpen() {
-    var form = panelForm();
-    return !!(form && form.querySelector("[popover]:popover-open"));
+    return !!document.querySelector("[data-runs-hold]:popover-open");
   }
 
   function initRunPanel() {
@@ -132,6 +134,17 @@
           (location.protocol === "https:" ? "; secure" : "");
       });
     }
+
+    // Clearing what this browser remembers. Forget drops it too, but only along
+    // with the credentials, and wanting one is not wanting the other.
+    //
+    // Delegated because the button arrives with an out-of-band swap. It only
+    // stores: the popover closing already asks for the redraw, and doing it
+    // here as well would race that, since this runs before the popover hides.
+    document.body.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-clear-runs]")) return;
+      saveRuns("[]");
+    });
 
     // What this browser remembers, on every request the panel makes. Read here
     // rather than written into the field ahead of time, so a run recorded a
@@ -149,11 +162,8 @@
       if (field) saveRuns(field.value);
     });
 
-    // A swap while someone has a run's details open would take the details away
-    // mid-sentence. HTML has no way to say "not while I am reading this".
-    //
-    // The panel's own popovers only. The navigation drawer and a widget's
-    // confirmation are popovers too, and neither is somebody reading a run.
+    // A swap would take whatever is open away mid-sentence, and HTML has no way
+    // to say "not while I am reading this".
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       var elt = e.detail && e.detail.elt;
       if (elt && elt.matches("[data-runpanel-form]") && panelPopoverOpen()) {

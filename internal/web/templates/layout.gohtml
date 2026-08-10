@@ -170,7 +170,7 @@
      worth reaching directly. Open or shut before first paint, from the cookie
      the panel writes: a panel that opens itself afterwards shrinks the region
      above it. */}}
-<section class="flex-none border-t border-border bg-card" aria-label="Recent runs">
+<section class="relative flex-none border-t border-border bg-card" aria-label="Recent runs">
   <details id="runs" class="group" {{if .RunsOpen}}open{{end}} data-runpanel>
     <summary class="k-summary flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted md:px-6">
       <span class="flex-none text-muted-foreground transition-transform group-open:rotate-90">
@@ -182,7 +182,46 @@
 
     {{template "runpanel-body" .Runs}}
   </details>
+  {{template "runs-clear" .Runs}}
 </section>
+{{end}}
+
+
+{{/* Clearing the history this browser keeps, which Forget also does but only
+     along with the credentials. Two different things to want.
+
+     Laid over the header rather than written into it: the summary is the
+     disclosure's own control, so a button inside it would clear the runs and
+     toggle the panel on one click. HTML has no way to nest one control in
+     another, which is the same wall the run rows hit.
+
+     Swapped out of band like the count, because the first paint has no rows
+     yet: the server cannot know what this browser stored until it posts. */}}
+{{define "runs-clear"}}
+<div id="runs-clear" {{if .Swapped}}hx-swap-oob="true"{{end}}>
+  {{if .Rows}}
+    <button type="button" popovertarget="runs-clear-ask" aria-label="Clear runs"
+            class="absolute right-3 top-1.5 inline-flex h-7 w-7 items-center justify-center
+                   rounded text-muted-foreground hover:bg-muted hover:text-foreground
+                   md:right-5">
+      {{icon "trash-2" 14}}
+    </button>
+
+    <div id="runs-clear-ask" popover data-runs-hold class="k-confirm k-overlay">
+      <p class="text-sm">Clear the runs this browser remembers?</p>
+      {{/* What is lost and what is not, because "clear" reads like it might
+           reach the work itself. */}}
+      <p class="k-help mt-2">Anything still running carries on. This only drops
+        the list, and klyft keeps its own for fifteen minutes.</p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" class="k-btn k-btn-quiet" autofocus
+                popovertarget="runs-clear-ask" popovertargetaction="hide">Cancel</button>
+        <button type="button" class="k-btn k-btn-destructive" data-clear-runs
+                popovertarget="runs-clear-ask" popovertargetaction="hide">Clear</button>
+      </div>
+    </div>
+  {{end}}
+</div>
 {{end}}
 
 
@@ -204,6 +243,7 @@
 {{define "runpanel-swap"}}
 {{template "runpanel-body" .}}
 {{template "runs-count" .}}
+{{template "runs-clear" .}}
 {{end}}
 
 
@@ -356,7 +396,7 @@
      bottom of the viewport, so expanding arbitrary pairs there pushes the list
      around and leaves a couple of hundred pixels to read in. */}}
 {{define "run-details"}}
-<div id="{{.PopoverID}}" popover class="k-confirm k-overlay">
+<div id="{{.PopoverID}}" popover data-runs-hold class="k-confirm k-overlay">
   <div class="mb-4 flex items-start gap-3">
     {{template "run-badge" .}}
     <span class="min-w-0 flex-1{{if not .Titled}} k-ident{{end}}">{{.Label}}</span>

@@ -521,6 +521,27 @@ var scriptHooks = []struct{ hook, breaks string }{
 	{"data-theme-toggle", "the theme button does nothing"},
 	{"scroller", "every swap loses the reader's place"},
 	{"data-scroll-top", "a new surface arrives already scrolled"},
+	{"data-clear-runs", "the trash button stops clearing the stored runs"},
+	{"data-runs-hold", "a redraw takes an open run's details, or the clearing confirmation, away mid-sentence"},
+}
+
+// A panel with something in it. The page render carries no rows on purpose,
+// since only the browser knows what it stored, so the hooks that only exist
+// once there are runs are not in that markup at all.
+func samplePanel() RunPanelView {
+	return RunPanelView{
+		Swapped: true,
+		Count:   "1 run",
+		Rows: []RunRowView{{
+			ID:        "run-1",
+			Label:     "Redeploy web",
+			Outcome:   string(run.OutcomeOK),
+			Elapsed:   "2s",
+			Message:   "done",
+			PopoverID: "run-details-run-1",
+			StepsID:   "run-steps-run-1",
+		}},
+	}
 }
 
 func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
@@ -531,8 +552,11 @@ func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
 
 	page := samplePage()
 	page.CanForget = true
-	// The klyft screen owns data-scroll-top, so both templates are searched.
-	markup := renderSample(t, page) + templateSource(t, "templates/klyft.gohtml")
+	// The klyft screen owns data-scroll-top, and the panel's own hooks only
+	// appear once it has rows, so all three renders are searched.
+	markup := renderSample(t, page) +
+		templateSource(t, "templates/klyft.gohtml") +
+		renderPanel(t, samplePanel())
 
 	for _, h := range scriptHooks {
 		if !strings.Contains(markup, h.hook) {
@@ -547,6 +571,63 @@ func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
 	if !strings.Contains(string(script), "RUNS_KEY") {
 		t.Error("app.js no longer names RUNS_KEY, which is what Forget removes")
 	}
+}
+
+// Which popovers hold the panel still, and which must not.
+//
+// The panel redraws once a second while anything runs, and a redraw replaces
+// what a reader may be part way through, so the script freezes it while one of
+// these is open. Marking too few loses whatever is open mid-sentence; marking
+// too many stops the panel every time somebody opens the navigation.
+//
+// Containment answered this before and answered it wrong: the two that hold
+// live in different parts of the panel.
+func TestOnlyThePanelsOwnPopoversHoldItStill(t *testing.T) {
+	markup := renderSample(t, samplePage()) + renderPanel(t, samplePanel())
+
+	for _, c := range []struct {
+		id, why string
+		holds   bool
+	}{
+		{id: "runs-clear-ask", holds: true, why: "the clearing confirmation is taken away while it is being read"},
+		{id: "run-details-run-1", holds: true, why: "a run's details close under the reader once a second"},
+		{id: "sidebar", holds: false, why: "the panel stops refreshing whenever the navigation is open"},
+		{id: "confirm-docs-01", holds: false, why: "the panel stops refreshing whenever a widget asks to confirm"},
+	} {
+		tag, ok := openingTag(markup, c.id)
+		if !ok {
+			t.Errorf("nothing renders a popover with id %q, so this pins nothing", c.id)
+			continue
+		}
+		if got := strings.Contains(tag, "data-runs-hold"); got != c.holds {
+			t.Errorf("%s: data-runs-hold is %v, want %v, so %s", c.id, got, c.holds, c.why)
+		}
+	}
+}
+
+// openingTag returns the tag carrying the given id, so an attribute can be
+// asked about on one element rather than on the whole page.
+func openingTag(markup, id string) (string, bool) {
+	at := strings.Index(markup, `id="`+id+`"`)
+	if at < 0 {
+		return "", false
+	}
+	start := strings.LastIndex(markup[:at], "<")
+	end := strings.Index(markup[at:], ">")
+	if start < 0 || end < 0 {
+		return "", false
+	}
+	return markup[start : at+end], true
+}
+
+func renderPanel(t *testing.T, view RunPanelView) string {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	if err := NewTemplates().Render(rec, http.StatusOK, "runpanel-swap", view); err != nil {
+		t.Fatalf("Render runpanel-swap: %v", err)
+	}
+	return rec.Body.String()
 }
 
 func templateSource(t *testing.T, name string) string {

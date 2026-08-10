@@ -258,7 +258,7 @@ Task = "{{ response.data.task }}"   # (2)!
 Meta is rendered twice, once from the request's inputs before anything is sent and once with the response in scope, so a title built from inputs alone is on screen while the run is still going. A pair that will not evaluate, or that renders empty, is dropped rather than failing the run.
 
 !!! danger "Meta may not read a credential"
-    It leaves the server, travels in the run JSON, and is kept in the browser's storage. A credential named here would outlive the run, so klyft refuses at load.
+    It leaves the server, travels to the browser, and is kept in its storage. A credential named here would outlive the run, so klyft refuses at load.
 
 ## `disabled`
 

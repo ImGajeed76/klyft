@@ -101,8 +101,8 @@ func (v *validator) metaExpr(file, name string, expr Expr) *eval.Template {
 		Severity: SeverityError,
 		File:     file,
 		Summary:  where + " reads a credential",
-		Detail: "Meta is sent in the run JSON and kept in the browser's storage, so a\n" +
-			"credential named here would outlive the run.",
+		Detail: "Meta is sent to the browser and kept in its storage, so a credential\n" +
+			"named here would outlive the run.",
 		Hint: "Describe what happened, not what it authenticated with.",
 	})
 	return nil

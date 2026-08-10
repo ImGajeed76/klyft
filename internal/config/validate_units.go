@@ -80,9 +80,8 @@ func (v *validator) checkKlyft(k *Klyft) {
 // refuseSecretInMeta refuses a meta entry that reads a secret element's value.
 //
 // The same channel and the same reason [meta] refuses a credential: meta is
-// rendered into the run JSON and kept in the browser's storage, so a token
-// named here outlives the run, survives Forget, and prints in full on the
-// result screen.
+// sent to the browser and kept in its storage, so a token named here outlives
+// the run and prints in full on the result screen.
 func (v *validator) refuseSecretInMeta(file, name string, t *eval.Template, secret map[string]bool) {
 	if len(secret) == 0 {
 		return
@@ -95,8 +94,8 @@ func (v *validator) refuseSecretInMeta(file, name string, t *eval.Template, secr
 			Severity: SeverityError,
 			File:     file,
 			Summary:  fmt.Sprintf("%s reads %q, which carries a secret element", metaWhere(name), f),
-			Detail: "Meta is sent in the run JSON and kept in the browser's storage, so a\n" +
-				"secret named here outlives the run and prints in full on the result\nscreen.",
+			Detail: "Meta is sent to the browser and kept in its storage, so a secret named\n" +
+				"here outlives the run and prints in full on the result screen.",
 			Hint: "Describe what happened, not what it authenticated with.",
 		})
 		return

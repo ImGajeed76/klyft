@@ -216,7 +216,7 @@ So a `title` may read only what the steps collected, while the pairs may read th
     ```
 
 !!! danger "No credential here"
-    A result is sent in the run's JSON and kept in the browser's storage, where it outlives the run. Naming a credential in `[meta]` is refused at load. Describe what the klyft produced, not what it authenticated with.
+    A result is sent to the browser and kept in its storage, where it outlives the run. Naming a credential in `[meta]` is refused at load. Describe what the klyft produced, not what it authenticated with.
 
 ### The result screen
 

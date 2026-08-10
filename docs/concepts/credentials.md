@@ -52,7 +52,7 @@ value = "Bearer {{ credential.token }}" # (4)!
 4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
 !!! info "klyft does not hand a credential back"
-    Every message klyft records, in the run panel, the run JSON, a request's outputs and the log, has the credential values klyft is holding replaced with `[redacted]` first, including their percent-encoded forms. An upstream that echoes a rejected token back is covered by the same pass.
+    Every message klyft records, in the run panel, a request's outputs and the log, has the credential values klyft is holding replaced with `[redacted]` first, including their percent-encoded forms. An upstream that echoes a rejected token back is covered by the same pass.
 
     A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
 
@@ -78,7 +78,7 @@ value = "Bearer {{ credential.token }}" # (4)!
     The visitor is asked on first use. The value goes into a cookie that is:
 
     - **`HttpOnly`**, so page JavaScript can never read it. klyft attaches it server-side.
-    - **`SameSite=Strict`**, so another site cannot cause your browser to use it.
+    - **`SameSite=Strict`**, so another site cannot cause your browser to send it. A cookie is shared across a whole registrable domain though, so a neighbouring subdomain is not another site by that rule. klyft's own refusal counts `same-site` as foreign for exactly that reason.
     - **`Secure`** whenever klyft is served over TLS.
 
     No credential is written to disk. klyft has no database, so the server holds one only for as long as it is handling a request, and a restart leaves nothing behind on the server.
@@ -154,8 +154,8 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
       ✗ requests/deploy.toml
         meta "title" reads a credential
 
-          Meta is sent in the run JSON and kept in the browser's storage, so a
-          credential named here would outlive the run.
+          Meta is sent to the browser and kept in its storage, so a credential
+          named here would outlive the run.
 
         → Describe what happened, not what it authenticated with.
     ```

@@ -62,6 +62,9 @@ A klyft's row is marked with a stacked icon and opens in place; a request's row 
 
 The split between `failed` and `error` is the one worth internalising. A 500 from the API is `failed`: klyft asked, and the answer was no. A DNS failure is `error`: klyft never got to ask. Confusing the two sends you debugging the wrong system.
 
+!!! note "`lost` is not a sixth one"
+    The panel has one more badge, and it is not an outcome: it is klyft saying it does not have one. Your browser remembers starting a run the server no longer holds, so whether it finished is unknown. A restart does this, and so does a run outliving the fifteen minutes below.
+
 ## Waiting for slow operations
 
 Many APIs answer immediately with a task id and do the work afterwards. A request handles that with a [poll block](../reference/request.md#sendpoll), which names another request to check with and the condition that means "finished".
@@ -114,7 +117,9 @@ A klyft declares the same block for itself, and gets a [result screen](../refere
       In memory only, never on disk. A finished run is dropped once it is over 15 minutes old and another run starts, and a restart forgets everything.
 
     - **Your browser keeps the history**{ type=note icon=history }
-      The panel's list lives in your own browser, so the durable record is yours and klyft still has no database. **Forget** clears it along with your credentials, since a locked instance should not still be showing what the last person did.
+      The panel's list lives in your own browser, so the durable record is yours and klyft still has no database. It holds the most recent hundred; older rows fall off the end.
+
+Two ways to clear it, because wanting one is not wanting the other. The **trash button** in the panel header drops the list and nothing else. **Forget** drops it along with your credentials, since a locked instance should not still be showing what the last person did, and it only appears on an instance that asked you for credentials at all: where those come from the environment, the trash button is the only one.
 
 The id of a run is 128 random bits, and **the id is the capability**: whoever holds it can fetch that run's result. That is what lets klyft have no accounts, no sessions and no way for one visitor's runs to reach another.
 

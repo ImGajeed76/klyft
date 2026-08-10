@@ -110,7 +110,7 @@ The exceptions are the expressions evaluated per row: a column's `value`, `tone`
 !!! tip "Put it in CI"
     `verify` needs no network and no credentials. It is the cheapest possible guard against a config that would fail to start at three in the morning.
 
-Errors stop a config loading. Warnings do not, and name things that are legal but usually mistakes, such as a write request wired to run on view load. That one is also skipped when the view draws: a view runs only requests whose own method is a read.
+Errors stop a config loading. Warnings do not, and name things that are legal but usually mistakes, such as a `[theme]` preset asking for something klyft cannot draw, or a config with no sidebar entries, which starts and reaches nothing.
 
 ## `klyft apply`
 

@@ -204,7 +204,6 @@ Common fields, whatever the type:
     - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
     - an expression in a `label` or a `placeholder`
     - a literal `pattern` that will not compile
-    - a `[[request]]` block naming anything but a read
 
 ## `validate`
 

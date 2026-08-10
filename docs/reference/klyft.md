@@ -103,8 +103,10 @@ The progress indicator follows the same answers. Change something that rules a l
 
 Requests may be interleaved with steps to fetch data the steps need, and they follow the same top-to-bottom rule as everywhere else: a request placed above a step can feed it, and one placed below cannot. A block below the step on screen does not run until the reader reaches the step it feeds.
 
-!!! danger "Only reads go here"
-    A step is drawn again as someone types, so a write between steps would fire on every keystroke. klyft refuses one at load rather than skipping it quietly and leaving whatever it declared unset. Writes belong in `[[submit]]`.
+!!! danger "Put only reads here"
+    A step is drawn again as someone types, so a request between steps fires on every keystroke. Writes belong in `[[submit]]`, which runs once.
+
+    klyft does not check this and cannot: the method is no guide to what a request does, and a `GET` deletes things in plenty of APIs. A block written here is one you told klyft to run whenever the step draws.
 
 ```toml
 [[request]]

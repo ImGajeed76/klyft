@@ -90,7 +90,7 @@ They are also the one place scope-checked more narrowly than the rest of the fil
 
 Setting both `env` and `value` on one input is a load error: a fixed value can never be overridden, so the environment would be read and discarded.
 
-An input may not take a name a request's own scope already holds. `credential`, `response` and `poll` are reserved, because an input holding one shadows the thing itself: an input called `credential` breaks the credential's own `value` expression, and one called `response` hides the body an `[output]` reads. `row` and `index` exist only inside a table's columns, so a request may declare either, which is what lets a row button wire `index = "{{ index }}"` into one.
+An input may not take a name a request's own scope already holds. `credential`, `response`, `poll` and `http_status` are reserved, because an input holding one shadows the thing itself: an input called `credential` breaks the credential's own `value` expression, and one called `response` hides the body an `[output]` reads. `row` and `index` exist only inside a table's columns, so a request may declare either, which is what lets a row button wire `index = "{{ index }}"` into one.
 
 !!! warning "Precedence when more than one applies"
     A fixed `value` always wins, then whatever the caller wired, then `env`, then `default`. An input none of those reaches is undefined; nothing is taken from the caller's scope by name.
@@ -160,8 +160,8 @@ What the run panel shows when `success` is false. It sees the same scope, so it 
 error = "{{ join(response.errors, '; ') }}"
 ```
 
-!!! warning "Without it, klyft guesses"
-    It looks for `message`, `error`, `errors` and `detail`, in that order, and falls back to the whole body. That is a guess about your API, and it is wrong for one that answers a failure with `{"message": "ok", "errors": [...]}`: klyft reports `ok`. If your failures are shaped like that, say so here.
+!!! warning "Without it, the run panel shows the whole body"
+    Which part of a failure is worth reading is knowable only from your API, so klyft does not go looking: it shows what came back, shortened to fit. For a body that is one clear sentence that is usually right, and for a page of HTML from a gateway it is a wall of markup. Say here which part means something and that is what a reader sees.
 
 ### `credential`
 
@@ -190,14 +190,14 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 | `success` | expression | | Whether the finished operation worked. |
 | `error` | expression | | The message shown when `success` is false. |
 
-!!! danger "The polled request must be a read"
-    Polling asks whether an operation has finished, over and over, so a request that changes something would do it on every attempt. There is no config for which that is right, so `use` naming anything but a `GET`, `HEAD` or `OPTIONS` is refused at load.
+!!! danger "Point it at a read"
+    Polling asks whether an operation has finished, over and over, so a request that changes something does it on every attempt, at `interval` until `timeout`.
 
-    It also rides through the checks that keep writes out of a view and out of a form redrawn on every keystroke, which is why the rule lives on the poll block rather than on each of those.
+    klyft does not check this and cannot: the method is no guide to what a request does, since a `GET` deletes things in plenty of APIs. What `use` names is yours to get right.
 
-    A `use` naming the request it sits in is refused too: it would never terminate.
+    A `use` naming the request it sits in *is* refused, because that never terminates whatever it does.
 
-Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.status` for the HTTP status. An output named `status` shadows the latter, so name the output something else if you want both.
+Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.http_status` for the HTTP status of that attempt.
 
 ??? note "Why one mechanism covers every async API"
     Asynchronous APIs look different but differ only in *where* you poll and *how* you know it finished:

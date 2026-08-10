@@ -176,8 +176,8 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 // ends, a reload has to bring it back, and there is nothing to go back to.
 //
 // No unlock: unlock is what lets klyft call the upstream, and this reads a run
-// addressed by an unguessable id without calling anything. The run screen and
-// /runs/{id} answer without one for the same reason.
+// addressed by an unguessable id without calling anything. The run screen
+// answers without one for the same reason.
 func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	k, ok := s.conf().Klyft[r.PathValue("id")]
 	if !ok {

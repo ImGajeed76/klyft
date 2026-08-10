@@ -62,7 +62,8 @@
     try {
       return localStorage.getItem(RUNS_KEY) || "[]";
     } catch (e) {
-      // Private mode. The panel still shows whatever the server holds.
+      // Private mode. The panel asks about the ids it posts and posts none, so
+      // it stays empty rather than showing anything it should not.
       return "[]";
     }
   }
@@ -209,6 +210,9 @@
     recordRun({
       id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
       request: (cfg && cfg.path) || "request",
+      // run.OutcomeError. The server never sees this run, so it never corrects
+      // the word, and a spelling it does not know draws in the neutral badge:
+      // a request that failed would look like one that did nothing.
       outcome: "error",
       done: true,
       message: message.slice(0, 300),

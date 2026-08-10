@@ -8,6 +8,7 @@ import (
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/run"
+	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // handleAction fires one request and returns its run id immediately.
@@ -61,15 +62,6 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	writeRunStarted(w, id, name)
 }
 
-// The keys klyft answers a started run with, and repeats in the htmx event that
-// tells the panel to record it. Spelled once, because the browser reads the two
-// as one shape: see recordRun in app.js.
-const (
-	fieldID      = "id"
-	fieldRequest = "request"
-	fieldKind    = "kind"
-)
-
 // writeRunStarted answers a started run.
 //
 // The id goes back before the work finishes, so the browser can record it and
@@ -79,16 +71,19 @@ func writeRunStarted(w http.ResponseWriter, id, name string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("HX-Trigger", runStartedTrigger(id, name, KindRequest))
 	w.WriteHeader(http.StatusAccepted)
-	writeJSON(w, map[string]any{fieldID: id, fieldRequest: name})
+	writeJSON(w, map[string]any{web.RunFieldID: id, web.RunFieldRequest: name})
 }
 
 // runStartedTrigger tells the panel what has begun, kind included: the row is
 // drawn from this before any poll answers, and a klyft that arrives looking
 // like a request draws the wrong icon and offers the wrong click.
+//
+// Built by hand rather than marshalled: htmx reads this header as JSON, and the
+// shape is three fixed keys whose names are the contract with app.js.
 func runStartedTrigger(id, name, kind string) string {
-	return `{"klyft:run-started":{"` + fieldID + `":"` + id +
-		`","` + fieldRequest + `":"` + name +
-		`","` + fieldKind + `":"` + kind + `"}}`
+	return `{"` + web.RunStartedEvent + `":{"` + web.RunFieldID + `":"` + id +
+		`","` + web.RunFieldRequest + `":"` + name +
+		`","` + web.RunFieldKind + `":"` + kind + `"}}`
 }
 
 // scopeFromQuery turns a button's wired inputs into a scope.

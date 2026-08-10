@@ -129,7 +129,13 @@ func (s *Server) runPanelView(history string, open []string) web.RunPanelView {
 // The server cannot know what this browser has stored, so the first render
 // carries no rows and the answer to that one request fills them in.
 func seedRunPanel() web.RunPanelView {
-	return web.RunPanelView{Count: "none yet", History: "[]", Trigger: "load"}
+	// Through the same two functions a redraw uses, so first paint and one
+	// second later cannot word the empty panel differently.
+	return web.RunPanelView{
+		Count:   runCount(0, false, 0),
+		History: encodeHistory(nil),
+		Trigger: "load",
+	}
 }
 
 // countRunning is how many of the merged runs have not finished.

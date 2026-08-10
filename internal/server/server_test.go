@@ -471,6 +471,50 @@ func TestACrossSiteSubresourceCannotDrawAPage(t *testing.T) {
 	}
 }
 
+// A prefetch sends exactly the headers a real navigation does, so the exception
+// for "a person following a link" readmits the thing it excludes unless the
+// speculation header is read. A page can list a klyft in its speculation rules
+// and have the browser draw it with no click and nothing on screen.
+func TestASpeculativeNavigationIsNotAPerson(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, tc := range []struct {
+		name, header, value string
+		wantStatus          int
+		wantUpstream        bool
+	}{
+		{"a prefetch", "Sec-Purpose", "prefetch", http.StatusForbidden, false},
+		{"a prerender", "Sec-Purpose", "prerender", http.StatusForbidden, false},
+		{"a word klyft has not heard of", "Sec-Purpose", "whatever", http.StatusForbidden, false},
+		{"the header Chrome sent before", "Purpose", "prefetch", http.StatusForbidden, false},
+		{"a person, same headers otherwise", "", "", http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(up.calls())
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/views/dash", nil)
+			r.Host = localHost
+			r.AddCookie(unlocked())
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			r.Header.Set("Sec-Fetch-Mode", fetchNavigate)
+			r.Header.Set("Sec-Fetch-Dest", fetchDocument)
+			if tc.header != "" {
+				r.Header.Set(tc.header, tc.value)
+			}
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("got %d, want %d", w.Code, tc.wantStatus)
+			}
+			if reached := len(up.calls()) > before; reached != tc.wantUpstream {
+				t.Errorf("reached the upstream = %v, want %v", reached, tc.wantUpstream)
+			}
+		})
+	}
+}
+
 // A browser too old to send Sec-Fetch-Site still sends Origin on a cross-origin
 // subresource: Safari up to 16.3 and Firefox before 90 both do. Reading only
 // Sec-Fetch-Site and taking its absence for consent makes the guard a no-op on

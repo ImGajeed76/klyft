@@ -8,17 +8,30 @@ import "github.com/ImGajeed76/klyft/internal/run"
 // A run the browser remembers and the server cannot confirm is drawn as lost.
 // That is the only place the two sources are told apart on screen.
 
-// The names the panel posts under, declared here because three things spell
-// them: this package renders them into the markup, the server parses them, and
-// app.js fills the history in on its way out.
+// The names the panel posts under. Three things spell them and only the server
+// can use the constant: the template writes the markup and app.js fills the
+// history in on its way out, so a test pins each of those instead.
 //
-// That last one is the reason they are constants at all. A rename in Go alone
-// leaves the browser posting the old name, so the server parses nothing, echoes
-// an empty merge back, and the script saves that over everything this browser
-// remembered. Both ends are pinned by tests, one per package.
+// That is why they are constants at all. A rename in Go alone leaves the
+// browser posting the old name, so the server parses nothing, echoes an empty
+// merge back, and the script saves that over everything this browser
+// remembered.
 const (
 	HistoryField = "history"
 	OpenField    = "open"
+)
+
+// The event that tells the panel a run has begun, and the keys it carries.
+//
+// Here for the same reason and with the same risk: the server writes them into
+// an HX-Trigger header, app.js reads them off e.detail, and a rename in Go
+// alone leaves the listener's guard bailing on an undefined id. Nothing errors;
+// runs simply stop appearing.
+const (
+	RunStartedEvent = "klyft:run-started"
+	RunFieldID      = "id"
+	RunFieldRequest = "request"
+	RunFieldKind    = "kind"
 )
 
 // RunPanelView is the whole panel.

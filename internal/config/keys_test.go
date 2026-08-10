@@ -61,3 +61,16 @@ func TestNoSelfDecodingTypeAlsoHasKeys(t *testing.T) {
 		}
 	}
 }
+
+// The options are every key the type tree holds at any depth, so a name valid
+// deeper down matches itself exactly. Answering an unknown `label` on a view
+// with "Did you mean label?" tells the reader the key is both wrong and right.
+func TestAHintNeverOffersBackTheNameItRejected(t *testing.T) {
+	if got := hintNearest("label", viewKeys()); got != "" {
+		t.Errorf("hint for a name that is valid elsewhere: %q", got)
+	}
+	// A genuine typo still gets its correction.
+	if got := hintNearest("labl", viewKeys()); got != `Did you mean "label"?` {
+		t.Errorf("hint for a typo: %q", got)
+	}
+}

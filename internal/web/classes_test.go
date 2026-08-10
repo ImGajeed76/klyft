@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/run"
 )
 
 // A class nothing defines is the quietest failure in the whole UI: the browser
@@ -128,20 +130,24 @@ func isNameByte(b byte) bool {
 		(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
-// The panel posts its history under a name app.js writes by hand, on its way
-// out, so nothing in Go can see that end of the contract.
-//
-// Rename the constant alone and the browser keeps posting the old field: the
-// server parses nothing, echoes an empty merge back, and the script saves that
-// over every run this browser remembered. The template's end is pinned in the
-// server package, where the rendered markup is.
-func TestTheScriptFillsInTheFieldThePanelPostsUnder(t *testing.T) {
+// The names klyft and the browser have to agree on, checked at the two ends
+// nothing in Go can see: the script, which spells them by hand, and the
+// template source. Why each matters is on the constants.
+func TestTheScriptAndTheMarkupUseTheDeclaredNames(t *testing.T) {
 	script, err := assetFS.ReadFile("assets/app.js")
 	if err != nil {
 		t.Fatalf("reading app.js: %v", err)
 	}
-	if want := "parameters." + HistoryField; !strings.Contains(string(script), want) {
-		t.Errorf("app.js does not set %s", want)
+	for _, want := range []string{
+		"parameters." + HistoryField,
+		`"` + RunStartedEvent + `"`,
+		"detail." + RunFieldID,
+		"detail." + RunFieldRequest,
+		"detail." + RunFieldKind,
+	} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("app.js does not use %s", want)
+		}
 	}
 
 	markup, err := templateFS.ReadFile("templates/layout.gohtml")
@@ -152,5 +158,23 @@ func TestTheScriptFillsInTheFieldThePanelPostsUnder(t *testing.T) {
 		if want := `name="` + field + `"`; !strings.Contains(string(markup), want) {
 			t.Errorf("the panel markup has no %s", want)
 		}
+	}
+}
+
+// A request that never reached klyft is recorded by the browser alone, so the
+// outcome word it writes is never corrected by the server. A spelling the panel
+// does not know draws in the neutral badge, and a failure would look like a run
+// that did nothing.
+func TestTheScriptSpellsTheOutcomeThePanelDraws(t *testing.T) {
+	script, err := assetFS.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatalf("reading app.js: %v", err)
+	}
+	want := `outcome: "` + string(run.OutcomeError) + `"`
+	if !strings.Contains(string(script), want) {
+		t.Errorf("app.js does not record %s", want)
+	}
+	if BadgeClassForOutcome(string(run.OutcomeError)) == BadgeIdle {
+		t.Error("the panel draws that outcome as neutral")
 	}
 }

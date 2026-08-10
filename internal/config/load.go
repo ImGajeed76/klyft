@@ -348,7 +348,12 @@ func hintNearest(got string, options []string) string {
 		}
 	}
 	// Beyond a small edit distance the suggestion is noise rather than help.
-	if bestDist < 0 || bestDist > 3 {
+	//
+	// And nothing at all at zero: the options are every key the type tree holds
+	// at any depth, so a name that is valid deeper down matches itself exactly.
+	// An unknown `label` on a view answering "Did you mean label?" tells the
+	// reader the key is both wrong and right.
+	if bestDist <= 0 || bestDist > 3 {
 		return ""
 	}
 	return fmt.Sprintf("Did you mean %q?", best)

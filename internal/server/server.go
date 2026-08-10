@@ -159,6 +159,22 @@ func fetchSiteIsOwn(site string) bool {
 	return site == fetchSameOrigin || site == fetchNone
 }
 
+// isSpeculative reports whether the browser is guessing rather than being told.
+//
+// A prefetch sends the same Mode and Dest as a real navigation, so without this
+// the navigation exception readmits the thing it was written to exclude: a page
+// can list a klyft in its speculation rules and have the browser draw it, with
+// no click and nothing on screen. The header is the only thing that separates
+// the two.
+//
+// Any value, not just "prefetch": prerender is the same argument, and a word
+// klyft has not heard of is not a reason to treat a guess as a person.
+func isSpeculative(r *http.Request) bool {
+	return r.Header.Get("Sec-Purpose") != "" ||
+		// What Chrome sent before Sec-Purpose, still emitted by some clients.
+		strings.EqualFold(r.Header.Get("Purpose"), "prefetch")
+}
+
 // originMatchesHost is the fallback for a browser that sends no Sec-Fetch-Site.
 //
 // Origin is absent on a same-origin form post from some of them, so only a
@@ -204,7 +220,8 @@ func pageOnly(h http.HandlerFunc) http.HandlerFunc {
 		case fetchSiteIsOwn(site):
 			// klyft's own page, or a typed address.
 		case r.Header.Get("Sec-Fetch-Mode") == fetchNavigate &&
-			r.Header.Get("Sec-Fetch-Dest") == fetchDocument:
+			r.Header.Get("Sec-Fetch-Dest") == fetchDocument &&
+			!isSpeculative(r):
 			// A person following a link, who will see the page it draws.
 		default:
 			http.Error(w, refusedCrossSite, http.StatusForbidden)

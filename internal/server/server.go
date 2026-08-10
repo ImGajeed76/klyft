@@ -106,7 +106,7 @@ func (s *Server) routes() {
 	s.router.HandleFunc("GET /unlock", s.handleUnlockForm)
 	s.router.HandleFunc("POST /unlock", sameSiteOnly(s.handleUnlockSubmit))
 	s.router.HandleFunc("POST /forget", sameSiteOnly(s.handleForget))
-	s.router.HandleFunc("POST /theme", sameSiteOnly(s.handleTheme))
+	s.router.HandleFunc("POST "+themePath, sameSiteOnly(s.handleTheme))
 	s.router.HandleFunc("POST /runs", sameSiteOnly(s.handleRunPanel))
 	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
 }
@@ -525,7 +525,7 @@ func themeFromCookie(r *http.Request) string {
 // handleTheme stores a theme preference so the server can render it next time
 // without the client having to correct a guess.
 func (s *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
-	value := r.FormValue("theme")
+	value := r.FormValue(themeField)
 	if value != web.ThemeDark && value != web.ThemeLight {
 		http.Error(w, "unknown theme", http.StatusBadRequest)
 		return

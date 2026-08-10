@@ -88,7 +88,10 @@ const (
 // a request declaring either shadows nothing, and refusing them would break the
 // ordinary case of a row button wiring `index = "{{ index }}"` into a request
 // that declares it.
-var RequestBuiltins = []string{BuiltinCredential, BuiltinResponse, BuiltinPoll, BuiltinStatus}
+// Built from the list below rather than spelled out, so a name added there is
+// reserved here without anyone remembering to. Adding http_status meant editing
+// both, which is how a name ends up supplied and not refused.
+var RequestBuiltins = slices.Concat([]string{BuiltinCredential}, PollBuiltins)
 
 // ResponseBuiltins are what a finished response puts in scope. One list rather
 // than the pair written out at each check, because anything that can read the

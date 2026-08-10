@@ -13,9 +13,9 @@ import (
 func postPanel(t *testing.T, s *Server, history string, open ...string) string {
 	t.Helper()
 
-	form := url.Values{historyField: {history}}
+	form := url.Values{web.HistoryField: {history}}
 	for _, id := range open {
-		form.Add(openField, id)
+		form.Add(web.OpenField, id)
 	}
 	w := post(t, s, "/runs", form, unlocked())
 	if w.Code != 200 {
@@ -153,6 +153,26 @@ func TestARubbishHistoryDrawsAnEmptyPanel(t *testing.T) {
 		body := postPanel(t, s, history)
 		if !strings.Contains(body, "data-runpanel-form") {
 			t.Errorf("history %q did not draw a panel:\n%s", history, body)
+		}
+	}
+}
+
+// The panel posts under the names the script fills in. See
+// TestTheScriptFillsInTheFieldThePanelPostsUnder for the other end.
+func TestThePanelPostsUnderTheDeclaredNames(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	body := postPanel(t, s,
+		`[{"id":"k1","request":"flow","kind":"klyft","done":true,"outcome":"ok",
+		   "steps":[{"request":"write","outcome":"ok"}]}]`)
+
+	for _, want := range []string{
+		`name="` + web.HistoryField + `"`,
+		`name="` + web.OpenField + `"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the panel does not post %s:\n%s", want, body)
 		}
 	}
 }

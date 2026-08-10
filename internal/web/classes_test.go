@@ -127,3 +127,30 @@ func isNameByte(b byte) bool {
 	return b == '-' || b == '_' ||
 		(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
+
+// The panel posts its history under a name app.js writes by hand, on its way
+// out, so nothing in Go can see that end of the contract.
+//
+// Rename the constant alone and the browser keeps posting the old field: the
+// server parses nothing, echoes an empty merge back, and the script saves that
+// over every run this browser remembered. The template's end is pinned in the
+// server package, where the rendered markup is.
+func TestTheScriptFillsInTheFieldThePanelPostsUnder(t *testing.T) {
+	script, err := assetFS.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatalf("reading app.js: %v", err)
+	}
+	if want := "parameters." + HistoryField; !strings.Contains(string(script), want) {
+		t.Errorf("app.js does not set %s", want)
+	}
+
+	markup, err := templateFS.ReadFile("templates/layout.gohtml")
+	if err != nil {
+		t.Fatalf("reading layout.gohtml: %v", err)
+	}
+	for _, field := range []string{HistoryField, OpenField} {
+		if want := `name="` + field + `"`; !strings.Contains(string(markup), want) {
+			t.Errorf("the panel markup has no %s", want)
+		}
+	}
+}

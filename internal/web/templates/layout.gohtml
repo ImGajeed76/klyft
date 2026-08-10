@@ -177,10 +177,7 @@
         {{icon "chevron-right" 14}}
       </span>
       <span class="font-medium">Runs</span>
-      {{/* The panel rewrites itself on a poll, so without this a run going from
-           running to failed is announced nowhere. The count only, not the list:
-           re-reading every row once a second is worse than silence. */}}
-      <span id="runs-count" class="k-help" role="status" aria-live="polite">{{.Runs.Count}}</span>
+      {{template "runs-count" .Runs}}
     </summary>
 
     {{template "runpanel-body" .Runs}}
@@ -189,12 +186,24 @@
 {{end}}
 
 
+{{/* The panel rewrites itself on a poll, so without this a run going from
+     running to failed is announced nowhere. The count only, not the list:
+     re-reading every row once a second is worse than silence.
+
+     One definition, drawn on the page and again in every redraw. Two copies
+     could differ in their ARIA, and the live region would then behave one way
+     before the first poll and another after it. */}}
+{{define "runs-count"}}
+<span id="runs-count" class="k-help" role="status" aria-live="polite"
+      {{if .Swapped}}hx-swap-oob="true"{{end}}>{{.Count}}</span>
+{{end}}
+
+
 {{/* What a redraw returns: the form, plus the count, which sits up in the
      summary and so is not inside what the form replaces. */}}
 {{define "runpanel-swap"}}
 {{template "runpanel-body" .}}
-<span id="runs-count" class="k-help" role="status" aria-live="polite"
-      hx-swap-oob="true">{{.Count}}</span>
+{{template "runs-count" .}}
 {{end}}
 
 

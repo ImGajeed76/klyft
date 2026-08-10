@@ -12,6 +12,9 @@
   "use strict";
 
   var RUNS_KEY = "klyft-runs";
+
+  // How many runs this browser keeps. The retention policy lives here, not on
+  // the server, which only bounds what it will parse out of one post.
   var RUNS_MAX = 100;
 
   // --- Theme ---------------------------------------------------------------

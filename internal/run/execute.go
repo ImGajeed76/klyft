@@ -213,8 +213,7 @@ func (e *Executor) execute(
 	}
 	res.Status = status
 
-	local[config.BuiltinResponse] = responseValue(body)
-	local[config.BuiltinStatus] = status
+	putResponse(local, body, status)
 
 	// Described again now the response is in scope, and before the failure
 	// paths below: a run that went wrong is the one somebody most wants named.

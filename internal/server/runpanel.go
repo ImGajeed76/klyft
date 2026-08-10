@@ -45,10 +45,13 @@ type storedStep struct {
 
 // maxStoredRuns is how many the panel will read out of one post.
 //
-// The same ceiling the browser keeps. It is a bound on work klyft does for
-// whatever arrives in a field, not a guard against the visitor, who can already
-// reach everything this instance can.
-const maxStoredRuns = 100
+// A bound on the work klyft does for whatever arrives in a field, not a guard
+// against the visitor, who can already reach everything this instance can.
+//
+// Deliberately above whatever the browser keeps, so it never silently deletes:
+// the merged list is echoed back and saved, and a server that trimmed it below
+// the browser's own ceiling would throw runs away on every poll.
+const maxStoredRuns = 500
 
 // maxHistoryBytes bounds the field itself, since the cap above is only known
 // after parsing.
@@ -62,17 +65,12 @@ func (s *Server) handleRunPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := s.runPanelView(r.PostForm.Get(historyField), r.PostForm[openField])
+	view := s.runPanelView(r.PostForm.Get(web.HistoryField), r.PostForm[web.OpenField])
+	view.Swapped = true
 	if err := s.tmpl.Render(w, http.StatusOK, "runpanel-swap", view); err != nil {
 		s.log.Error("run panel", "error", err)
 	}
 }
-
-// The fields the panel posts back to itself.
-const (
-	historyField = "history"
-	openField    = "open"
-)
 
 // runPanelView answers about the ids the browser posted, and no others.
 //
@@ -110,10 +108,6 @@ func (s *Server) runPanelView(history string, open []string) web.RunPanelView {
 			item.Message = web.LostMessage
 		}
 		merged = append(merged, item)
-	}
-
-	if len(merged) > maxStoredRuns {
-		merged = merged[:maxStoredRuns]
 	}
 
 	for i := range merged {

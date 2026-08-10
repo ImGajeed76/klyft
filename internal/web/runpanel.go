@@ -8,12 +8,30 @@ import "github.com/ImGajeed76/klyft/internal/run"
 // A run the browser remembers and the server cannot confirm is drawn as lost.
 // That is the only place the two sources are told apart on screen.
 
+// The names the panel posts under, declared here because three things spell
+// them: this package renders them into the markup, the server parses them, and
+// app.js fills the history in on its way out.
+//
+// That last one is the reason they are constants at all. A rename in Go alone
+// leaves the browser posting the old name, so the server parses nothing, echoes
+// an empty merge back, and the script saves that over everything this browser
+// remembered. Both ends are pinned by tests, one per package.
+const (
+	HistoryField = "history"
+	OpenField    = "open"
+)
+
 // RunPanelView is the whole panel.
 type RunPanelView struct {
 	Rows []RunRowView
 
 	// Count is the summary beside the word Runs, already worded.
 	Count string
+
+	// Swapped marks the copy a redraw returns. The count sits in the summary,
+	// outside what the form replaces, so it only reaches the page as an
+	// out-of-band swap, and only then.
+	Swapped bool
 
 	// Polling is whether anything is still going.
 	Polling bool

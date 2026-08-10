@@ -124,6 +124,17 @@ func (e *Executor) defaultTimeout() time.Duration {
 //
 // A body that is not JSON is exposed as text rather than being an error, since
 // plenty of APIs answer errors in HTML and a config should be able to say so.
+// putResponse puts a finished response into a scope.
+//
+// Every place that does this goes through here, so the runtime cannot drift
+// from config.ResponseBuiltins, which is the list the load-time scope check
+// answers from. A name supplied at run time and not permitted at load, or the
+// reverse, is a config that verifies clean and fails in the browser.
+func putResponse(scope map[string]any, body []byte, status int) {
+	scope[config.BuiltinResponse] = responseValue(body)
+	scope[config.BuiltinStatus] = status
+}
+
 func responseValue(body []byte) any {
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err == nil {

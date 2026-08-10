@@ -127,12 +127,11 @@ func backoffFor(interval time.Duration, fails int) time.Duration {
 func pollValue(
 	target *config.Request, inputs eval.Scope, body []byte, status int, cache *eval.Cache,
 ) map[string]any {
-	resp := responseValue(body)
+	out := map[string]any{}
+	putResponse(out, body, status)
 
-	out := map[string]any{config.BuiltinResponse: resp, config.BuiltinStatus: status}
 	inner := withInputs(nil, inputs)
-	inner[config.BuiltinResponse] = resp
-	inner[config.BuiltinStatus] = status
+	putResponse(inner, body, status)
 	for _, name := range sortedKeys(target.Output) {
 		expr := target.Output[name]
 		v, err := cache.Eval(string(expr), inner)

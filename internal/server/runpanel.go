@@ -78,13 +78,16 @@ const (
 	openField    = "open"
 )
 
-// runPanelView merges what the browser remembers with what the server still
-// holds, newest first.
+// runPanelView answers about the ids the browser posted, and no others.
 //
 // The server wins wherever both have a run: it is the one that watched the work.
 // A run only the browser has is either finished and swept, which it already
 // recorded in full, or unfinished and lost, which is a state rather than a
 // failure because klyft cannot say how it ended.
+//
+// Never what the store happens to hold. A run id is the capability, which is
+// why the run routes ask for no credential; listing them here would hand every
+// id to anyone who can reach the port, along with the [meta] each one carries.
 func (s *Server) runPanelView(history string, open []string) web.RunPanelView {
 	stored := parseHistory(history)
 
@@ -111,14 +114,6 @@ func (s *Server) runPanelView(history string, open []string) web.RunPanelView {
 			item.Message = web.LostMessage
 		}
 		merged = append(merged, item)
-	}
-
-	// A run this browser has not recorded yet, started in another tab or by the
-	// page that is posting right now. Newest first, so it goes on top.
-	for _, rec := range s.runs.List() {
-		if !seen[rec.ID] {
-			merged = append([]storedRun{s.storedFromRun(rec)}, merged...)
-		}
 	}
 
 	if len(merged) > maxStoredRuns {

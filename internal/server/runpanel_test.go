@@ -101,9 +101,13 @@ func TestTheServersOwnRecordWinsOverTheStoredCopy(t *testing.T) {
 	}
 }
 
-// A run started in another tab reaches this one, because the server lists what
-// it holds rather than answering only about ids it was handed.
-func TestARunThisBrowserNeverSawStillAppears(t *testing.T) {
+// The panel answers about the ids it was handed and no others.
+//
+// A run id is the capability: it is 128 bits, whoever holds it may fetch the
+// result, and that is why the run routes ask for no credential. A panel that
+// listed what the server held would hand those ids to anyone who can reach the
+// port, and with them the run's own [meta] and every route that trusts an id.
+func TestThePanelDoesNotHandOutRunsItWasNotAskedAbout(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())
 
@@ -116,9 +120,20 @@ func TestARunThisBrowserNeverSawStillAppears(t *testing.T) {
 	}
 	awaitRun(t, s, started.ID)
 
+	// Another browser, which has never seen that id.
 	body := postPanel(t, s, "[]")
-	if !strings.Contains(body, "read") {
-		t.Errorf("a run the server holds was left out of an empty history:\n%s", body)
+	if strings.Contains(body, started.ID) {
+		t.Errorf("the panel volunteered a run id nobody asked for:\n%s", body)
+	}
+	if !strings.Contains(body, "Nothing has run from this browser yet") {
+		t.Errorf("an empty history should draw the empty state:\n%s", body)
+	}
+
+	// The browser that does hold the id still gets it, which is the whole point
+	// of posting the history up.
+	mine := postPanel(t, s, `[{"id":"`+started.ID+`","request":"read","kind":"request","done":true,"outcome":"ok"}]`)
+	if !strings.Contains(mine, started.ID) {
+		t.Errorf("a run this browser stored was left out:\n%s", mine)
 	}
 }
 

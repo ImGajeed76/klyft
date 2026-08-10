@@ -289,23 +289,6 @@ func (s *RunStore) Get(id string) (*Run, bool) {
 	return copyRun(r), true
 }
 
-// List returns every run still held, newest first.
-//
-// The panel merges this with what the browser posted, so it is how a run
-// started in another tab reaches this one.
-func (s *RunStore) List() []*Run {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	out := make([]*Run, 0, len(s.runs))
-	for _, r := range s.runs {
-		out = append(out, copyRun(r))
-	}
-	// Ranging a map shuffles, and the panel is redrawn every second.
-	slices.SortFunc(out, func(a, b *Run) int { return b.Started.Compare(a.Started) })
-	return out
-}
-
 // copyRun deep-copies the slices a reader would otherwise share with the
 // goroutine still writing them.
 func copyRun(r *Run) *Run {

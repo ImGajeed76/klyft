@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint prose static test race test-root lint-docs \
+.PHONY: check check-fast fmt lint dead prose static test race test-root lint-docs \
         build clean tools css css-watch icons
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
@@ -93,8 +93,12 @@ fmt: $(STAMP)
 lint: $(STAMP)
 	$(LINT) run ./...
 
-# Code nothing reaches, which is how klyft debug left ten orphans behind: they
-# were exported, so `unused` saw a package that might call them and said nothing.
+# Code nothing reaches. `unused` cannot answer this: it works within a package,
+# so an exported orphan reads as used.
+#
+# Functions only. A method with no callers is not reported, because satisfying
+# an interface is a call this analysis cannot rule out, so an orphaned method
+# still has to be found by reading.
 #
 # Tests count as entry points, or every helper written for one reads as dead.
 # deadcode reports and still exits 0, so the gate is what judges the output.

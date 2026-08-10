@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 
@@ -78,12 +79,25 @@ func writeRunStarted(w http.ResponseWriter, id, name string) {
 // drawn from this before any poll answers, and a klyft that arrives looking
 // like a request draws the wrong icon and offers the wrong click.
 //
-// Built by hand rather than marshalled: htmx reads this header as JSON, and the
-// shape is three fixed keys whose names are the contract with app.js.
+// Marshalled, because a request id is a file's basename and a filename may
+// carry a quote. Concatenated, `we"ird.toml` produced a header htmx could not
+// parse, so the event never fired and the run never appeared, with nothing
+// logged and `verify` reporting no errors.
 func runStartedTrigger(id, name, kind string) string {
-	return `{"` + web.RunStartedEvent + `":{"` + web.RunFieldID + `":"` + id +
-		`","` + web.RunFieldRequest + `":"` + name +
-		`","` + web.RunFieldKind + `":"` + kind + `"}}`
+	out, err := json.Marshal(map[string]any{
+		web.RunStartedEvent: map[string]string{
+			web.RunFieldID:      id,
+			web.RunFieldRequest: name,
+			web.RunFieldKind:    kind,
+		},
+	})
+	if err != nil {
+		// Three strings into a map of strings. Unreachable, and an empty header
+		// is better than a malformed one: htmx ignores it and the panel picks
+		// the run up on its next draw.
+		return ""
+	}
+	return string(out)
 }
 
 // scopeFromQuery turns a button's wired inputs into a scope.

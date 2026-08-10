@@ -867,10 +867,10 @@ request = "r"
 	wantError(t, ds, "has no label")
 }
 
-// A destructive action's confirm is the one thing standing between a misclick
-// and something irreversible, so it has to compile like any other expression.
-// An uncompiled one fails at render, where the failure is swallowed and the
-// button simply draws without a question.
+// A confirm names row fields, so it is checked for syntax and no further. That
+// leaves the syntax check as the only thing load can say about it, and a
+// question that will not compile can then only be found by clicking the button
+// it guards.
 func TestADestructiveColumnConfirmIsCompiled(t *testing.T) {
 	ds := loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,

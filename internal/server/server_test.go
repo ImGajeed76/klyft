@@ -2274,19 +2274,10 @@ func TestAFormInputTakesItsDefaultBeforeComplainingAboutTheEnvironment(t *testin
 	}
 }
 
-// A destructive action without a confirm is a load error, klyft-opening buttons
-// included. The anchor branch never wrote the attribute, so klyft demanded a
-// confirmation and then never asked it: the author reads their config as
-// guarded and one click tears the thing down.
-// A confirm reads row fields, and a row is whatever the API sent. When one item
-// is missing a field the question cannot be worded, and the question is the only
-// thing between a click and a delete.
-//
-// It used to be dropped, per row: the item with the field got a guarded button
-// and the item without got one that fired on a single click, both drawn
-// identically. `verify` cannot catch it, because the field arrives at run time.
+// A confirm reads row fields, and a row is whatever the API sent. A row missing
+// one cannot word its question, and the question is the only thing between a
+// click and a delete, so the button asks anyway.
 func TestARowMissingAFieldStillAsksBeforeItFires(t *testing.T) {
-	// One row carries `owner`, the next does not.
 	up := newUpstreamWith(t, `{"data":[{"service":"web","owner":"platform"},{"service":"api"}]}`)
 
 	files := fixture()
@@ -2333,6 +2324,9 @@ source = "{{ items }}"
 	}
 }
 
+// A button that opens a klyft draws as an anchor, and an anchor once carried no
+// confirmation at all: the config declared one and klyft never asked it. Both
+// shapes go through the same popover now, so this pins the anchor branch.
 func TestAKlyftButtonAsksItsConfirmLikeAnyOther(t *testing.T) {
 	up := newUpstream(t)
 

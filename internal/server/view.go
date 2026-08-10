@@ -490,22 +490,13 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string
 
 // confirmText renders the question a button asks before it fires.
 //
-// A question klyft was not given is not asked. `style` says how to draw a
-// button, not what pressing it does, and inventing a sentence from it puts
-// words on the screen that appear in no file.
-// confirmText renders the question a button asks before it fires.
+// A declared confirm always renders something, because an empty question draws
+// a button that asks nothing. The text as written; then with `undefined` where
+// a name was missing; failing that the expression's own source. Every one of
+// those asks.
 //
-// A declared confirm is never dropped. It used to be: the render swallowed its
-// error and returned empty, and an empty question drew a button with no
-// question at all. That failed per row. A table where the API omitted one
-// field on one item drew nine guarded buttons and one that deleted on a single
-// click, with nothing on screen telling them apart, and `verify` could not
-// catch it because row fields are values that arrive at run time.
-//
-// So the question degrades instead. First as written; then with `undefined`
-// standing in for whatever was missing, which still names the row and the
-// action; and failing that the expression's own source, which is at least
-// something the reader can go and look up. Every one of those asks.
+// `style` is not consulted. It says how to draw a button, not what pressing it
+// does, and a sentence built from it would appear in no file.
 func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
 	if a.Confirm.IsZero() {
 		return ""

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -133,4 +134,28 @@ func TestRunStoreGetIsSafeWhileTheRunIsWrittenTo(t *testing.T) {
 		}
 	}
 	<-done
+}
+
+// The trigger is a header htmx parses as JSON, and the request name in it is a
+// file's basename, which may carry a quote. Concatenated, `we"ird.toml` made a
+// header no parser accepts: the event never fired, the run never appeared, and
+// nothing was logged.
+func TestTheRunStartedTriggerIsAlwaysParseable(t *testing.T) {
+	for _, name := range []string{
+		"redeploy",
+		`we"ird`,
+		`back\slash`,
+		"new\nline",
+		"emoji-\U0001F680",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got map[string]map[string]string
+			if err := json.Unmarshal([]byte(runStartedTrigger("abc123", name, KindRequest)), &got); err != nil {
+				t.Fatalf("header is not JSON: %v", err)
+			}
+			if back := got[web.RunStartedEvent][web.RunFieldRequest]; back != name {
+				t.Errorf("request came back as %q, want %q", back, name)
+			}
+		})
+	}
 }

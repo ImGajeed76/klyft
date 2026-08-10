@@ -158,7 +158,7 @@ Inside a column, the row's own fields are also readable by name, so `{{ name }}`
 
     That is a table's columns and its `row_name`, and it is also a `bar`'s and a `sparkline`'s `value` and `row_name`, and a `bar`'s `tone`. Those three widgets read one item of a source the same way a column reads one row.
 
-    A button column's own wiring is still checked in full: which request or klyft it names, its style, its label, a confirmation on a destructive action, and the control names it prefills when it opens a klyft. Only what reads the row is exempt.
+    A button column's own wiring is still checked in full: which request or klyft it names, its style, its label, and the control names it prefills when it opens a klyft. Only what reads the row is exempt, and its `confirm` is one of those: it names row fields like everything else per row, so it is checked for syntax and no further.
 
 ## See also
 

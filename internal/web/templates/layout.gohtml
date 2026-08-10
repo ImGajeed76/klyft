@@ -91,11 +91,11 @@
      reliable signal of where a link goes.
      --------------------------------------------------------------------- */}}
 {{define "sidebar"}}
-<aside id="sidebar"
-       class="fixed inset-y-0 left-0 z-30 w-60 -translate-x-full border-r border-border
-              bg-card transition-transform duration-200 md:static md:translate-x-0
-              md:transition-none"
-       data-drawer>
+{{/* A popover below the breakpoint. That is what makes Escape, the backdrop,
+     returning focus to the button, and keeping a shut drawer out of the tab
+     order the browser's job rather than ours. Above the breakpoint .k-drawer
+     puts it back into normal flow, where it is the permanent column. */}}
+<aside id="sidebar" popover class="k-drawer">
   <div class="flex h-full flex-col">
 
     <div class="flex h-14 items-center gap-2 border-b border-border px-4">
@@ -142,19 +142,17 @@
 
   </div>
 </aside>
-
-{{/* Scrim, so tapping outside the drawer closes it. Inert above the
-     breakpoint where the sidebar is permanent. */}}
-<div class="fixed inset-0 z-20 hidden bg-black/40 md:!hidden" data-drawer-scrim></div>
 {{end}}
 
 
 {{define "topbar"}}
 <header class="flex h-14 flex-none items-center gap-3 border-b border-border px-4 md:px-6">
+  {{/* popovertarget carries its own aria-expanded and aria-controls, so
+       neither is written here and neither can go stale. */}}
   <button type="button"
           class="k-btn k-btn-quiet k-btn-sm md:hidden"
-          aria-label="Open navigation"
-          data-drawer-open>
+          popovertarget="sidebar"
+          aria-label="Open navigation">
     {{icon "menu" 16}}
   </button>
 
@@ -175,42 +173,37 @@
      rather than leaving them to hunt for it.
      --------------------------------------------------------------------- */}}
 {{define "runpanel"}}
-<section id="runs"
-         class="flex-none border-t border-border bg-card"
-         aria-label="Recent runs"
-         data-runpanel>
-  <button type="button"
-          class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted md:px-6"
-          aria-expanded="{{if .RunsOpen}}true{{else}}false{{end}}"
-          aria-controls="runs-body"
-          data-runpanel-toggle>
-    <span class="flex-none text-muted-foreground transition-transform"
-          {{if .RunsOpen}}style="transform: rotate(90deg)"{{end}}
-          data-runpanel-chevron>
-      {{icon "chevron-right" 14}}
-    </span>
-    <span class="font-medium">Runs</span>
-    {{/* The panel rewrites itself on a poll, so without this a run going from
-         running to failed is announced nowhere. The count only, not the list:
-         re-reading every row once a second is worse than silence. */}}
-    <span class="k-help" role="status" aria-live="polite" data-runpanel-count>none yet</span>
-  </button>
+{{/* A section around it, because details is not a landmark and this one is
+     worth reaching directly. Open or shut before first paint, from the cookie
+     the panel writes: a panel that opens itself afterwards shrinks the region
+     above it. */}}
+<section class="flex-none border-t border-border bg-card" aria-label="Recent runs">
+  <details id="runs" class="group" {{if .RunsOpen}}open{{end}} data-runpanel>
+    <summary class="k-summary flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted md:px-6">
+      <span class="flex-none text-muted-foreground transition-transform group-open:rotate-90">
+        {{icon "chevron-right" 14}}
+      </span>
+      <span class="font-medium">Runs</span>
+      {{/* The panel rewrites itself on a poll, so without this a run going from
+           running to failed is announced nowhere. The count only, not the list:
+           re-reading every row once a second is worse than silence. */}}
+      <span class="k-help" role="status" aria-live="polite" data-runpanel-count>none yet</span>
+    </summary>
 
-  {{/* Open or shut before first paint, from the cookie the panel writes. A
-       panel that opens itself afterwards shrinks the region above it. */}}
-  <div id="runs-body" class="{{if not .RunsOpen}}hidden {{end}}max-h-64 overflow-y-auto border-t border-border" data-runpanel-body>
-    <div class="k-empty" data-runpanel-empty>
-      {{icon "info" 18}}
-      <p>Nothing has run from this browser yet.</p>
+    <div class="max-h-64 overflow-y-auto border-t border-border">
+      <div class="k-empty" data-runpanel-empty>
+        {{icon "info" 18}}
+        <p>Nothing has run from this browser yet.</p>
+      </div>
+      <ul class="divide-y divide-border" data-runpanel-list></ul>
     </div>
-    <ul class="divide-y divide-border" data-runpanel-list></ul>
-  </div>
 
-  {{/* The panel builds its rows in JavaScript, which clones these. */}}
-  <template data-runpanel-icons>
-    <span data-icon="klyft">{{icon "layers" 15}}</span>
-    <span data-icon="chevron">{{icon "chevron-right" 14}}</span>
-    <span data-icon="result">{{icon "arrow-up-right" 15}}</span>
-  </template>
+    {{/* The panel builds its rows in JavaScript, which clones these. */}}
+    <template data-runpanel-icons>
+      <span data-icon="klyft">{{icon "layers" 15}}</span>
+      <span data-icon="chevron">{{icon "chevron-right" 14}}</span>
+      <span data-icon="result">{{icon "arrow-up-right" 15}}</span>
+    </template>
+  </details>
 </section>
 {{end}}

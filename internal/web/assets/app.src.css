@@ -967,6 +967,82 @@
     translate: 0 0;
   }
 
+  /* Sidebar ----------------------------------------------------------------- */
+  /* One element with two roles: a drawer below the breakpoint, the permanent
+     column above it. The popover attribute cannot be put behind a media query,
+     but the display it implies can: author rules beat the UA sheet whatever
+     their specificity, so the query below simply puts the element back into
+     normal flow.
+
+     The popover UA style centres a shrink-wrapped box. This is a full-height
+     panel against the left edge instead. */
+  .k-drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 15rem;
+    max-width: 85vw;
+    /* Both explicit, because the popover UA style shrink-wraps on both axes
+       and a height of fit-content beats the top and bottom pair above. */
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--color-border);
+    background-color: var(--color-card);
+    color: var(--color-foreground);
+    /* translate rather than transform, so the two do not fight: the drawer is
+       only ever moved on this axis. overlay and display have to be listed for
+       the outgoing slide to be seen at all, since both change discretely. */
+    translate: -100% 0;
+    transition:
+      translate 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+
+  .k-drawer:popover-open {
+    translate: 0 0;
+  }
+
+  /* Where it slides in from. Without this it is already in place on the first
+     frame and only the outgoing direction animates. */
+  @starting-style {
+    .k-drawer:popover-open {
+      translate: -100% 0;
+    }
+  }
+
+  .k-drawer::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  @media (width >= 48rem) {
+    .k-drawer {
+      display: block;
+      position: static;
+      max-width: none;
+      /* Back to stretching with the flex row it sits in, which is what puts
+         the theme and forget buttons against the bottom. */
+      height: auto;
+      translate: 0 0;
+      /* It never moves up here, and a column that slid on load would be motion
+         for its own sake. */
+      transition: none;
+    }
+  }
+
+  /* A summary klyft draws the marker for itself, with a chevron that turns.
+     The element keeps its own click, Enter, Space and expanded state, which is
+     the whole reason for using it over a button and a class. */
+  .k-summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .k-summary::-webkit-details-marker {
+    display: none;
+  }
+
   .k-dialog {
     width: min(26rem, calc(100vw - 2rem));
     /* A run with several steps overflows, and the Close button is at the

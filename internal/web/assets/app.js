@@ -45,65 +45,6 @@
     });
   }
 
-  // --- Navigation drawer ---------------------------------------------------
-
-  function initDrawer() {
-    var drawer = document.querySelector("[data-drawer]");
-    var scrim = document.querySelector("[data-drawer-scrim]");
-    if (!drawer) return;
-
-    var triggers = document.querySelectorAll("[data-drawer-open]");
-
-    // A closed drawer is off screen by a transform, so it keeps its place in
-    // the tab order: without inert, a keyboard user below the breakpoint tabs
-    // through navigation they cannot see. Above it the drawer is the real
-    // sidebar and must stay reachable, which is what the trigger tests.
-    function offCanvas() {
-      return triggers.length > 0 && triggers[0].offsetParent !== null;
-    }
-
-    function setOpen(open) {
-      drawer.classList.toggle("-translate-x-full", !open);
-      if (scrim) scrim.classList.toggle("hidden", !open);
-      drawer.inert = offCanvas() && !open;
-      triggers.forEach(function (btn) {
-        btn.setAttribute("aria-expanded", open ? "true" : "false");
-      });
-    }
-
-    function open() {
-      setOpen(true);
-      var first = drawer.querySelector("a, button");
-      if (first) first.focus();
-    }
-
-    function close() {
-      var wasOpen = !drawer.classList.contains("-translate-x-full");
-      setOpen(false);
-      // Back where it came from, or the next Tab starts from the top of the
-      // document instead of where the reader was.
-      if (wasOpen && triggers.length > 0 && offCanvas()) triggers[0].focus();
-    }
-
-    triggers.forEach(function (btn) {
-      btn.setAttribute("aria-controls", drawer.id || "sidebar");
-      btn.addEventListener("click", open);
-    });
-    if (scrim) scrim.addEventListener("click", close);
-
-    // Escape closes, because every overlay should. AGENTS.md 10.4.
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") close();
-    });
-
-    setOpen(false);
-    // The breakpoint decides whether the drawer is off canvas at all, and it
-    // moves when the window does.
-    window.addEventListener("resize", function () {
-      drawer.inert = offCanvas() && drawer.classList.contains("-translate-x-full");
-    });
-  }
-
   // --- Dialogs ---------------------------------------------------------------
 
   // openDialog creates a modal and dismisses it on Escape or a backdrop click.
@@ -139,37 +80,33 @@
 
   // --- Run panel -----------------------------------------------------------
 
+  // The panel is a details element, so opening and closing it, the expanded
+  // state and the keyboard are the browser's. What is left is remembering the
+  // choice, and opening it when something happens that is worth looking at.
+
   function panelParts() {
     return {
-      toggle: document.querySelector("[data-runpanel-toggle]"),
-      body: document.querySelector("[data-runpanel-body]"),
       list: document.querySelector("[data-runpanel-list]"),
       empty: document.querySelector("[data-runpanel-empty]"),
       count: document.querySelector("[data-runpanel-count]"),
-      chevron: document.querySelector("[data-runpanel-chevron]"),
     };
   }
 
   function setPanelOpen(open) {
-    var p = panelParts();
-    if (!p.body || !p.toggle) return;
-    p.body.classList.toggle("hidden", !open);
-    p.toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (p.chevron) p.chevron.style.transform = open ? "rotate(90deg)" : "";
-
-    // Told to the server so the next page renders at this height already. A
-    // panel that opens itself after first paint moves what is above it.
-    document.cookie =
-      "klyft-runs-open=" + (open ? "1" : "0") +
-      "; path=/; max-age=31536000; samesite=strict" +
-      (location.protocol === "https:" ? "; secure" : "");
+    var panel = document.querySelector("[data-runpanel]");
+    if (panel) panel.open = open;
   }
 
   function initRunPanel() {
-    var p = panelParts();
-    if (!p.toggle) return;
-    p.toggle.addEventListener("click", function () {
-      setPanelOpen(p.body.classList.contains("hidden"));
+    var panel = document.querySelector("[data-runpanel]");
+    if (!panel) return;
+    // Told to the server so the next page renders at this height already. A
+    // panel that opens itself after first paint moves what is above it.
+    panel.addEventListener("toggle", function () {
+      document.cookie =
+        "klyft-runs-open=" + (panel.open ? "1" : "0") +
+        "; path=/; max-age=31536000; samesite=strict" +
+        (location.protocol === "https:" ? "; secure" : "");
     });
   }
 
@@ -859,7 +796,6 @@
   function init() {
     initScroll();
     initTheme();
-    initDrawer();
     initRunPanel();
     initForget();
     initConfirm();

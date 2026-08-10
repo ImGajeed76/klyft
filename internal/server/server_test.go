@@ -1666,11 +1666,14 @@ target = "{{ row.missing_field }}"
 	s := newServer(t, up, files)
 
 	body := get(t, s, "/views/dash", unlocked()).Body.String()
-	if strings.Contains(body, "target=") {
-		t.Error("a wiring that rendered to nothing was sent as an empty value")
-	}
 	if !strings.Contains(body, "/klyfts/flow") {
 		t.Fatal("the button did not render at all")
+	}
+	// The link itself, not the page: this klyft wires one input, so dropping it
+	// leaves no query at all. Searching the whole document for the field name
+	// matches any attribute that happens to end in the same letters.
+	if strings.Contains(body, "/klyfts/flow?") {
+		t.Error("a wiring that rendered to nothing was sent as an empty value")
 	}
 }
 

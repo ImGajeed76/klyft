@@ -1098,6 +1098,59 @@ func TestAWrappedCredentialIsRedactedInTheFormItIsSent(t *testing.T) {
 	}
 }
 
+// `error` names which part of a failure is worth reading, and klyft falls back
+// when the expression cannot produce one. Silently, the author sees the default
+// they wrote the expression to replace and has nothing to go on.
+//
+// Both places that resolve it, a request's and a poll's, since the same
+// fallback is the same surprise either way.
+func TestAnErrorExpressionThatProducesNothingSaysSo(t *testing.T) {
+	for _, tc := range []struct{ name, request string }{
+		{"on a request", `
+[send]
+path = "/fail"
+error = "{{ '' }}"
+`},
+		{"on a poll", `
+[send]
+method = "POST"
+path = "/start"
+
+[send.poll]
+use = "task-status"
+interval = "1ms"
+until = "{{ true }}"
+success = "{{ false }}"
+error = "{{ '' }}"
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Only /fail answers an error, so the poll case gets past its own
+			// send and reaches the block whose message is under test.
+			up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/fail" {
+					writeJSON(w, http.StatusInternalServerError,
+						map[string]any{upstreamFieldMessage: "storage is full"})
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"done": true})
+			})
+
+			target := decodeRequest(t, "[send]\npath = \"/t\"\n")
+			e := newExecutor(t, up.URL, map[string]*config.Request{"task-status": target})
+
+			var warned []string
+			e.Warn = func(msg string, _ ...any) { warned = append(warned, msg) }
+
+			e.Do(t.Context(), decodeRequest(t, tc.request), nil, nil)
+
+			if len(warned) == 0 {
+				t.Error("klyft fell back to its own wording without saying why")
+			}
+		})
+	}
+}
+
 // An upstream that redirects to itself, which is the shape the cap exists for.
 func TestARedirectLoopIsBounded(t *testing.T) {
 	from, err := url.Parse("https://api.example/a")

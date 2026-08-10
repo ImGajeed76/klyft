@@ -255,25 +255,35 @@ func (e *Executor) execute(
 // failureMessage is what the run panel shows for a failed request.
 //
 // The config's own `error` wins, because only it knows which part of a failure
-// body means something. An expression that fails or comes out empty falls back
-// rather than replacing a real message with nothing.
+// body means something. Without one, the whole body.
 func (e *Executor) failureMessage(
 	r *config.Request, scope eval.Scope, body []byte, status int,
 ) string {
-	if !r.Send.Error.IsZero() {
-		text, err := e.cache.EvalString(string(r.Send.Error), scope)
-		switch {
-		case err != nil:
-			e.warn("error message could not be evaluated, falling back",
-				"expr", string(r.Send.Error), "error", err)
-		case text == "":
-			e.warn("error message came out empty, falling back",
-				"expr", string(r.Send.Error))
-		default:
-			return statusMessage(status, text)
-		}
+	if text := e.configMessage(r.Send.Error, scope); text != "" {
+		return statusMessage(status, text)
 	}
 	return statusMessage(status, string(body))
+}
+
+// configMessage resolves an `error` expression, or returns empty and says why.
+//
+// Both places that have one resolve it here. An expression that fails or comes
+// out empty falls back rather than replacing a real message with nothing, and
+// the author is told: otherwise they see the wording they wrote the expression
+// to replace, with nothing to go on.
+func (e *Executor) configMessage(expr config.Expr, scope eval.Scope) string {
+	if expr.IsZero() {
+		return ""
+	}
+	text, err := e.cache.EvalString(string(expr), scope)
+	switch {
+	case err != nil:
+		e.warn("error message could not be evaluated, falling back",
+			"expr", string(expr), "error", err)
+	case text == "":
+		e.warn("error message came out empty, falling back", "expr", string(expr))
+	}
+	return text
 }
 
 func (e *Executor) warn(msg string, args ...any) {

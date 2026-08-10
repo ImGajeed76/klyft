@@ -6,7 +6,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/BurntSushi/toml"
 )
+
+var tomlUnmarshaler = reflect.TypeOf((*toml.Unmarshaler)(nil)).Elem()
 
 // knownKeys returns every TOML key name reachable in a type, used to suggest a
 // correction when a config mistypes one.
@@ -33,6 +37,13 @@ func collectKeys(t reflect.Type, set map[string]bool, visited map[reflect.Type]b
 		// Map keys are author-chosen names, not schema, so only the value type
 		// contributes.
 		collectKeys(t.Elem(), set, visited)
+		return
+	}
+	// A type that decodes itself from a scalar has no keys inside it, whatever
+	// its Go fields look like. Value's are how klyft tells an expression from a
+	// literal, and offering `expr` as the correction for a mistyped key names
+	// something no config can write.
+	if reflect.PointerTo(t).Implements(tomlUnmarshaler) {
 		return
 	}
 	if t.Kind() != reflect.Struct || visited[t] {

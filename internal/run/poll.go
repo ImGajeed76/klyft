@@ -98,12 +98,8 @@ func (e *Executor) pollFinished(p *config.Poll, scope eval.Scope, res *Result) e
 
 	res.Outcome = OutcomeFailed
 	res.Message = "the operation finished unsuccessfully"
-	// Prefer the config author's message. Keep the default when the expression
-	// fails or yields nothing.
-	if !p.Error.IsZero() {
-		if msg, err := e.cache.EvalString(string(p.Error), scope); err == nil && msg != "" {
-			res.Message = msg
-		}
+	if msg := e.configMessage(p.Error, scope); msg != "" {
+		res.Message = msg
 	}
 	return nil
 }

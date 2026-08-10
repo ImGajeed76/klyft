@@ -250,7 +250,7 @@ func (v *validator) checkAttach(file string, c *Credential) {
 			Severity: SeverityError,
 			File:     file,
 			Summary:  fmt.Sprintf("credential %q has unknown attach %q", c.Name, c.Attach),
-			Hint:     hintNearest(string(c.Attach), []string{"header", "cookie", "query"}),
+			Hint:     hintNearest(string(c.Attach), attachNames()),
 		})
 	}
 }

@@ -17,6 +17,9 @@ const DefaultPort = 55938
 // default would hand the API to anyone who can reach the port.
 const DefaultBind = "127.0.0.1"
 
+// ProductName is what an instance calls itself when its config does not.
+const ProductName = "klyft"
+
 // AttachMode says where a credential is placed on an outgoing request.
 type AttachMode string
 
@@ -26,6 +29,12 @@ const (
 	AttachCookie AttachMode = "cookie"
 	AttachQuery  AttachMode = "query"
 )
+
+// attachNames is the vocabulary a diagnostic offers, from the constants above
+// rather than a second copy of them.
+func attachNames() []string {
+	return []string{string(AttachHeader), string(AttachCookie), string(AttachQuery)}
+}
 
 // Credential is a secret attached to outgoing requests.
 //
@@ -188,7 +197,7 @@ func (g *Global) TLSVerifyOrDefault() bool {
 // TitleOrDefault returns the instance title, defaulting to the product name.
 func (g *Global) TitleOrDefault() string {
 	if g.Title == "" {
-		return "klyft"
+		return ProductName
 	}
 	return g.Title
 }

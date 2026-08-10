@@ -53,12 +53,11 @@ func (f *foreignHost) carried(value string) bool {
 }
 
 // A credential's value is an expression over the whole credential map, so
-// naming one on an off-base request sends whatever its wrapper reads. klyft
-// says so at load and then does what the file says, rather than rendering
-// something other than what is written there.
+// naming one on an off-base request sends whatever its wrapper reads.
 //
-// Pinned so nobody quietly blocks it again: the diagnostic is the contract,
-// not the behaviour.
+// Pinned so nobody quietly blocks it again. klyft sends what the file says
+// rather than rendering something other than what is written there, and which
+// credentials a request carries is the config's decision to make.
 func TestANamedCredentialCarriesWhatItsValueReads(t *testing.T) {
 	up := newUpstream(t)
 	away := newForeignHost(t)

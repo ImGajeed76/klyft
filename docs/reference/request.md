@@ -172,7 +172,7 @@ Omit it and the default rule applies: credentials attach only to requests resolv
 
     Without a credential list the same path is only a warning: klyft still withholds the token, so what is at stake is which host it fetches from rather than what it hands over.
 
-    Naming one can send two. A credential's `value` is rendered with every credential in scope, so a named credential carries whatever its wrapper reads. `klyft verify` warns when that happens on a request leaving the base URL, and then sends what the file says: klyft does not quietly render something other than what you wrote.
+    Naming one can send two. A credential's `value` is rendered with every credential in scope, so a named credential carries whatever its wrapper reads. klyft sends what the file says and does not report it: which credentials a request carries is decided here, and klyft does not render something other than what you wrote.
 
     A credential klyft holds no value for still attaches whatever its `value` renders to. An unset `env` variable does not stop the header being sent, it only empties the part of it that came from that variable, so a wrapper reading something else still sends that something else. Only a value that renders to nothing at all is dropped.
 

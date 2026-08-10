@@ -2322,6 +2322,56 @@ source = "{{ items }}"
 	}
 }
 
+// A row field the API sent as null is a value, not a missing name.
+//
+// klyft fills in what the row never carried, which is what stops a question
+// asserting a number it does not have. A null is different: the API answered,
+// and an expression written to handle that answer has to see it. Filling first
+// would beat a config that was already right.
+//
+// The same expression in a cell renders the author's fallback, so the two paths
+// have to agree about what the file says.
+func TestANullRowFieldIsLeftForTheConfigToHandle(t *testing.T) {
+	up := newUpstreamWith(t, `{"data":[{"service":"web","note":null}]}`)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+
+  [[widget.column]]
+  label = "Note"
+  value = "{{ note ?? 'no note attached' }}"
+
+  [[widget.column]]
+  label = "Delete"
+  type = "button"
+  style = "destructive"
+  request = "write"
+  confirm = "{{ note ?? 'no note attached' }}"
+
+    [widget.column.input]
+    target = "{{ service }}"
+`
+	s := newServer(t, up, files)
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+
+	// Twice: once in the cell, once in the question. Both are the same
+	// expression over the same row.
+	if got := strings.Count(body, "no note attached"); got != 2 {
+		t.Errorf("the config's own answer for a null appears %d times, want 2:\n%s", got, body)
+	}
+	if strings.Contains(body, undefinedValue) {
+		t.Errorf("klyft wrote %q over a value the API actually sent:\n%s", undefinedValue, body)
+	}
+}
+
 // The same missing field, written as interpolation instead of concatenation.
 //
 // This is the shape that reads as a lie rather than as a gap. Concatenating a

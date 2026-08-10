@@ -536,7 +536,11 @@ func (s *Server) renderUndefined(src string, scope eval.Scope) string {
 	filled := make(eval.Scope, len(scope)+len(t.Deps()))
 	maps.Copy(filled, scope)
 	for _, dep := range t.Deps() {
-		if v, ok := filled[dep]; !ok || v == nil {
+		// Absent names only. A nil is a value the upstream sent, and an
+		// expression written to handle one, `{{ note ?? 'none' }}`, must still
+		// see it: klyft filling it in first would beat a config that was
+		// already right, with a word that appears in no file.
+		if _, ok := filled[dep]; !ok {
 			filled[dep] = undefinedValue
 		}
 	}

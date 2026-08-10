@@ -340,6 +340,7 @@ func TestBadgeClassForOutcome(t *testing.T) {
 		{string(run.OutcomeTimedOut), BadgeWarn},
 		{string(run.OutcomeSkipped), BadgeIdle},
 		{OutcomeRunning, BadgeWarn},
+		{OutcomeLost, BadgeWarn},
 		{OutcomePending, BadgeIdle},
 		{"", BadgeIdle},
 	}

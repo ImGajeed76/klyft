@@ -184,23 +184,200 @@
       {{/* The panel rewrites itself on a poll, so without this a run going from
            running to failed is announced nowhere. The count only, not the list:
            re-reading every row once a second is worse than silence. */}}
-      <span class="k-help" role="status" aria-live="polite" data-runpanel-count>none yet</span>
+      <span id="runs-count" class="k-help" role="status" aria-live="polite">{{.Runs.Count}}</span>
     </summary>
 
-    <div class="max-h-64 overflow-y-auto border-t border-border">
-      <div class="k-empty" data-runpanel-empty>
-        {{icon "info" 18}}
-        <p>Nothing has run from this browser yet.</p>
-      </div>
-      <ul class="divide-y divide-border" data-runpanel-list></ul>
-    </div>
-
-    {{/* The panel builds its rows in JavaScript, which clones these. */}}
-    <template data-runpanel-icons>
-      <span data-icon="klyft">{{icon "layers" 15}}</span>
-      <span data-icon="chevron">{{icon "chevron-right" 14}}</span>
-      <span data-icon="result">{{icon "arrow-up-right" 15}}</span>
-    </template>
+    {{template "runpanel-body" .Runs}}
   </details>
 </section>
+{{end}}
+
+
+{{/* What a redraw returns: the form, plus the count, which sits up in the
+     summary and so is not inside what the form replaces. */}}
+{{define "runpanel-swap"}}
+{{template "runpanel-body" .}}
+<span id="runs-count" class="k-help" role="status" aria-live="polite"
+      hx-swap-oob="true">{{.Count}}</span>
+{{end}}
+
+
+{{/* The panel posts what this browser remembers and swaps in the rows the
+     server drew from it, so one request does the polling and the drawing. The
+     form replaces itself, which is why the trigger and the fields are on it
+     rather than around it.
+
+     The poll attribute is written only while something is going. A panel that
+     asked forever would be a background job, and klyft has none. */}}
+{{define "runpanel-body"}}
+<form class="max-h-64 overflow-y-auto border-t border-border"
+      hx-post="/runs" hx-target="this" hx-swap="outerHTML"
+      hx-trigger="klyft:refresh{{if .Trigger}}, {{.Trigger}}{{end}}"
+      data-runpanel-form>
+
+  {{/* Posted up and echoed back, so this is both what the panel sends and what
+       the browser stores. */}}
+  <input type="hidden" name="history" value="{{.History}}" data-runpanel-history>
+
+  {{if .Rows}}
+    <ul class="divide-y divide-border">
+      {{range .Rows}}{{template "runpanel-row" .}}{{end}}
+    </ul>
+  {{else}}
+    <div class="k-empty">
+      {{icon "info" 18}}
+      <p>Nothing has run from this browser yet.</p>
+    </div>
+  {{end}}
+</form>
+{{end}}
+
+
+{{/* One run. A klyft expands to the requests it ran; a request opens its own
+     details, which is the only thing that has any.
+
+     The expander is a checkbox rather than a script: it posts, so a swap
+     mid-poll redraws it open rather than collapsing under the reader. */}}
+{{define "runpanel-row"}}
+<li>
+  <div class="relative{{if .Opens}} hover:bg-muted{{end}}">
+    {{if .IsKlyft}}
+      <input type="checkbox" id="{{.StepsID}}-toggle" class="k-run-open sr-only"
+             name="open" value="{{.ID}}" {{if .Expanded}}checked{{end}}
+             aria-controls="{{.StepsID}}">
+      {{/* Stretched behind the cells rather than wrapped around them: a klyft's
+           result link sits among them, and HTML has no way to put one control
+           inside another. */}}
+      <label for="{{.StepsID}}-toggle" class="absolute inset-0 cursor-pointer">
+        <span class="sr-only">{{.Label}}</span>
+      </label>
+    {{else if .PopoverID}}
+      <button type="button" class="absolute inset-0 w-full" popovertarget="{{.PopoverID}}">
+        <span class="sr-only">{{.Label}}</span>
+      </button>
+    {{end}}
+
+    {{/* Over the control and inert, so a click anywhere but the result link
+         reaches the row. */}}
+    <div class="k-run-row pointer-events-none relative flex items-center gap-3 px-4 py-2 text-sm md:px-6">
+      {{template "run-badge" .}}
+      {{/* What kind of row this is, before anything is read: nothing else on
+           the row says which. */}}
+      <span class="w-4 flex-none text-muted-foreground">
+        {{if .IsKlyft}}{{icon "layers" 15}}{{end}}
+      </span>
+      <span class="min-w-0 flex-1 truncate{{if not .Titled}} k-ident{{end}}">{{.Label}}</span>
+      <span class="w-7 flex-none text-muted-foreground">
+        {{if .ResultHref}}
+          {{/* A sized box rather than padding: an inline anchor takes its height
+               from the line and would reach into the rows either side, where its
+               click target has no business being. */}}
+          <a href="{{.ResultHref}}" aria-label="See results for {{.Label}}"
+             class="pointer-events-auto inline-flex h-7 w-7 items-center justify-center
+                    rounded text-muted-foreground hover:bg-muted hover:text-foreground">
+            {{icon "arrow-up-right" 15}}
+          </a>
+        {{end}}
+      </span>
+      {{template "run-time" .Elapsed}}
+      <span class="k-run-chevron w-3.5 flex-none text-muted-foreground transition-transform">
+        {{if .Opens}}{{icon "chevron-right" 14}}{{end}}
+      </span>
+    </div>
+
+    {{if .IsKlyft}}
+      <ul id="{{.StepsID}}" class="k-run-steps border-t border-border">
+        {{/* A klyft's own message has nowhere else to go: its row expands
+             rather than opening details, because a klyft's meta belongs on its
+             result screen and not in a dialog here. */}}
+        {{if .Message}}
+          <li class="k-help py-1.5 pl-10 pr-4 md:pl-14 md:pr-6">{{.Message}}</li>
+        {{end}}
+        {{range .Steps}}{{template "runpanel-step" .}}{{end}}
+      </ul>
+    {{end}}
+  </div>
+
+  {{if .PopoverID}}{{template "run-details" .}}{{end}}
+</li>
+{{end}}
+
+
+{{define "runpanel-step"}}
+<li class="relative">
+  {{if .PopoverID}}
+    <button type="button" class="absolute inset-0 w-full hover:bg-muted"
+            popovertarget="{{.PopoverID}}">
+      <span class="sr-only">{{.Label}}</span>
+    </button>
+  {{end}}
+  <div class="pointer-events-none relative flex items-center gap-3 py-1.5 pl-10 pr-4 text-sm md:pl-14 md:pr-6">
+    {{template "run-badge" .}}
+    {{/* Empty, same width: a request's name sits the same distance from its
+         badge whether it is nested or not. */}}
+    <span class="w-4 flex-none"></span>
+    <div class="min-w-0 flex-1 truncate{{if not .Titled}} k-ident{{end}}">{{.Label}}</div>
+    {{template "run-time" .Elapsed}}
+    <span class="w-3.5 flex-none text-muted-foreground">
+      {{if .PopoverID}}{{icon "chevron-right" 14}}{{end}}
+    </span>
+  </div>
+  {{if .PopoverID}}{{template "run-details" .}}{{end}}
+</li>
+{{end}}
+
+
+{{/* A fixed-width slot rather than a pill sized to its text: outcome words run
+     from "ok" to "timed out", and a pill that grows puts every title in a
+     different place. */}}
+{{define "run-badge"}}
+<span class="w-20 flex-none"><span class="k-badge {{.Badge}}">{{.Outcome}}</span></span>
+{{end}}
+
+
+{{/* A fixed-width tabular column so every row's time lands in the same place:
+     the whole point of showing them is comparing them.
+
+     Deliberately not a start time. "Started at 18:04:11" makes a reader do the
+     arithmetic against a clock they cannot see. */}}
+{{define "run-time"}}
+<span class="k-help w-14 flex-none text-right tabular-nums">{{.}}</span>
+{{end}}
+
+
+{{/* What the config chose to record about one request.
+
+     A popover rather than an inline disclosure: the panel is a strip at the
+     bottom of the viewport, so expanding arbitrary pairs there pushes the list
+     around and leaves a couple of hundred pixels to read in. */}}
+{{define "run-details"}}
+<div id="{{.PopoverID}}" popover class="k-confirm k-overlay">
+  <div class="mb-4 flex items-start gap-3">
+    {{template "run-badge" .}}
+    <span class="min-w-0 flex-1{{if not .Titled}} k-ident{{end}}">{{.Label}}</span>
+  </div>
+  {{if .Details}}
+    <dl class="divide-y divide-border text-sm">
+      {{range .Details}}
+        <div class="flex items-start justify-between gap-4 py-2">
+          <dt class="k-label flex-none text-muted-foreground">{{.Name}}</dt>
+          {{/* wrap-anywhere, because these are upstream identifiers: a task id
+               runs past the edge otherwise, and its end is the part that tells
+               one run from another. */}}
+          <dd class="k-ident min-w-0 text-right wrap-anywhere">{{.Value}}</dd>
+        </div>
+      {{end}}
+    </dl>
+  {{end}}
+
+  {{/* Not one of the pairs above. Those are named values an API returned and
+       are set in the identifier face; this is a sentence, and reads as one. */}}
+  {{if .Message}}
+    <p class="mt-3 text-sm leading-normal">{{.Message}}</p>
+  {{end}}
+  <div class="mt-5 flex justify-end">
+    <button type="button" class="k-btn k-btn-quiet" autofocus
+            popovertarget="{{.PopoverID}}" popovertargetaction="hide">Close</button>
+  </div>
+</div>
 {{end}}

@@ -1,0 +1,178 @@
+package server
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/ImGajeed76/klyft/internal/web"
+)
+
+// postPanel asks for a redraw with the given stored history.
+func postPanel(t *testing.T, s *Server, history string, open ...string) string {
+	t.Helper()
+
+	form := url.Values{historyField: {history}}
+	for _, id := range open {
+		form.Add(openField, id)
+	}
+	w := post(t, s, "/runs", form, unlocked())
+	if w.Code != 200 {
+		t.Fatalf("panel: got %d", w.Code)
+	}
+	return w.Body.String()
+}
+
+// A run the browser remembers starting and the server has no record of is the
+// case the whole merge exists for. It cannot be reported as finished, because
+// klyft does not know that, and it must stop claiming to be running, because a
+// spinner that never resolves invites someone to keep waiting for it.
+func TestARunTheServerForgotIsLostRatherThanRunning(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	history := `[{"id":"gone","request":"deploy","kind":"request","done":false,"outcome":"running"}]`
+	body := postPanel(t, s, history)
+
+	if !strings.Contains(body, web.LostMessage) {
+		t.Error("a run the server never knew about is still reported as running")
+	}
+	if !strings.Contains(body, ">"+web.OutcomeLost+"<") {
+		t.Errorf("the row does not say it was lost:\n%s", body)
+	}
+	// Lost is not a failure. klyft cannot say the work went wrong, only that it
+	// stopped being able to say anything.
+	if strings.Contains(body, web.BadgeBad) {
+		t.Error("a lost run is drawn as a failure")
+	}
+}
+
+// A finished run the browser stored is redrawn from what it stored, because the
+// server drops one after its TTL and this is the only remaining copy.
+func TestAFinishedRunSurvivesOnlyInThePostedHistory(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	history := `[{"id":"old","request":"deploy","kind":"request","title":"Deploy web",
+	              "done":true,"outcome":"ok","elapsed":"4.2s"}]`
+	body := postPanel(t, s, history)
+
+	for _, want := range []string{"Deploy web", "4.2s"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the stored run lost %q on the way through", want)
+		}
+	}
+	if strings.Contains(body, web.LostMessage) {
+		t.Error("a run that finished before the server forgot it was marked lost")
+	}
+}
+
+// The server watched the work, so where both have a run its answer is the one
+// that counts.
+func TestTheServersOwnRecordWinsOverTheStoredCopy(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/actions/read", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	// The browser's copy is from the moment it fired, before any outcome.
+	history := `[{"id":"` + started.ID + `","request":"read","kind":"request",
+	              "done":false,"outcome":"running"}]`
+	body := postPanel(t, s, history)
+
+	if strings.Contains(body, web.LostMessage) {
+		t.Error("a run the server still holds was reported lost")
+	}
+	if !strings.Contains(body, ">ok<") {
+		t.Errorf("the stale stored outcome was drawn instead of the server's:\n%s", body)
+	}
+	// Nothing is running, so the panel must not ask again: a redraw that always
+	// re-armed would be a background job, which klyft does not have.
+	if strings.Contains(body, "hx-trigger=\"klyft:refresh, load delay") {
+		t.Error("the panel kept polling with nothing left to poll for")
+	}
+}
+
+// A run started in another tab reaches this one, because the server lists what
+// it holds rather than answering only about ids it was handed.
+func TestARunThisBrowserNeverSawStillAppears(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	w := post(t, s, "/actions/read", nil, unlocked())
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatalf("the action did not answer with a run: %v", err)
+	}
+	awaitRun(t, s, started.ID)
+
+	body := postPanel(t, s, "[]")
+	if !strings.Contains(body, "read") {
+		t.Errorf("a run the server holds was left out of an empty history:\n%s", body)
+	}
+}
+
+// The field is whatever a browser sends. A history that is not the shape klyft
+// expects has to leave the panel drawable rather than take the page down.
+func TestARubbishHistoryDrawsAnEmptyPanel(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, history := range []string{
+		"not json at all",
+		`{"id":"not an array"}`,
+		`[{"id":123}]`,
+		`[null]`,
+		"",
+	} {
+		body := postPanel(t, s, history)
+		if !strings.Contains(body, "data-runpanel-form") {
+			t.Errorf("history %q did not draw a panel:\n%s", history, body)
+		}
+	}
+}
+
+// The expander posts, so the server has to render it back open: otherwise every
+// tick of a running klyft would collapse the rows under whoever opened them.
+func TestAnExpandedRowStaysExpandedAcrossARedraw(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	history := `[{"id":"k1","request":"flow","kind":"klyft","done":true,"outcome":"ok",
+	              "steps":[{"request":"write","outcome":"ok"}]}]`
+
+	if body := postPanel(t, s, history); strings.Contains(body, "checked") {
+		t.Error("a row nobody opened was drawn expanded")
+	}
+	if body := postPanel(t, s, history, "k1"); !strings.Contains(body, "checked") {
+		t.Error("an expanded row collapsed on the next redraw")
+	}
+}
+
+// A stored run carries whatever was in it. It is rendered as markup, so a value
+// that looks like markup must arrive as text.
+func TestAStoredRunCannotCarryMarkupIntoThePanel(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	history := `[{"id":"x","request":"<script>alert(1)</script>","kind":"request",
+	              "done":true,"outcome":"ok"}]`
+	body := postPanel(t, s, history)
+
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Errorf("a stored value was written into the page as markup:\n%s", body)
+	}
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Error("the value did not arrive at all, so this proves nothing")
+	}
+}

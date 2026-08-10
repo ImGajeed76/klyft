@@ -1,9 +1,11 @@
 // klyft's client behaviour.
 //
 // Deliberately small. The server owns every expression, every validation and
-// every decision about what to render; this file only handles things that are
-// genuinely local to a browser tab: which theme you prefer, whether a drawer is
-// open, and the history of runs this browser started.
+// every decision about what to render, including the run panel: the browser
+// posts what it has stored and swaps in the rows that come back.
+//
+// What is left is what only a browser tab can answer: which theme you prefer,
+// where you had scrolled to, and which runs this browser remembers.
 //
 // No framework. htmx posts and swaps; everything below is plain DOM.
 (function () {
@@ -43,51 +45,57 @@
     });
   }
 
-  // --- Dialogs ---------------------------------------------------------------
-
-  // openDialog creates a modal and dismisses it on Escape or a backdrop click.
+  // --- Run history ---------------------------------------------------------
   //
-  // One helper rather than a dialog per caller: every way out has to agree on
-  // what dismissal does, and a second hand-wired copy is where they stop
-  // agreeing.
+  // klyft has no database, so a finished run leaves the server after its TTL
+  // and this is the only thing that still remembers it. Metadata only: no
+  // inputs and no response bodies, since nothing declares what in a response is
+  // sensitive.
   //
-  // onDismiss gets false for a dismissal and true only when a caller closes
-  // deliberately, so a question dialog treats every escape hatch as the safe
-  // answer.
-  function openDialog(onDismiss) {
-    var dlg = document.createElement("dialog");
-    dlg.className = "k-dialog k-overlay";
+  // The panel itself is drawn by the server. All that happens here is handing
+  // the stored list over on the way out and keeping what comes back.
 
-    function close(answer) {
-      dlg.close();
-      dlg.remove();
-      if (onDismiss) onDismiss(answer === true);
+  function loadRuns() {
+    try {
+      return localStorage.getItem(RUNS_KEY) || "[]";
+    } catch (e) {
+      // Private mode. The panel still shows whatever the server holds.
+      return "[]";
     }
-
-    dlg.addEventListener("cancel", function (e) {
-      e.preventDefault();
-      close(false);
-    });
-    dlg.addEventListener("click", function (e) {
-      if (e.target === dlg) close(false);
-    });
-
-    document.body.appendChild(dlg);
-    return { el: dlg, close: close };
   }
 
-  // --- Run panel -----------------------------------------------------------
+  function saveRuns(json) {
+    try {
+      localStorage.setItem(RUNS_KEY, json);
+    } catch (e) {
+      // Storage full or blocked. The panel still works for this page load.
+    }
+  }
 
-  // The panel is a details element, so opening and closing it, the expanded
-  // state and the keyboard are the browser's. What is left is remembering the
-  // choice, and opening it when something happens that is worth looking at.
+  // recordRun puts one run at the top of the stored list, replacing any entry
+  // already there under the same id.
+  //
+  // Only two things reach this: a run the server has just acknowledged, and a
+  // request that never got that far. Everything else about a run arrives
+  // already merged, from the server.
+  function recordRun(run) {
+    var runs;
+    try {
+      runs = JSON.parse(loadRuns());
+    } catch (e) {
+      runs = [];
+    }
+    if (!Array.isArray(runs)) runs = [];
 
-  function panelParts() {
-    return {
-      list: document.querySelector("[data-runpanel-list]"),
-      empty: document.querySelector("[data-runpanel-empty]"),
-      count: document.querySelector("[data-runpanel-count]"),
-    };
+    runs = runs.filter(function (r) {
+      return r && r.id !== run.id;
+    });
+    runs.unshift(run);
+    saveRuns(JSON.stringify(runs.slice(0, RUNS_MAX)));
+  }
+
+  function panelForm() {
+    return document.querySelector("[data-runpanel-form]");
   }
 
   function setPanelOpen(open) {
@@ -95,529 +103,50 @@
     if (panel) panel.open = open;
   }
 
+  // refreshPanel asks the server to redraw it now rather than on the next tick.
+  function refreshPanel() {
+    var form = panelForm();
+    if (form && window.htmx) window.htmx.trigger(form, "klyft:refresh");
+  }
+
   function initRunPanel() {
     var panel = document.querySelector("[data-runpanel]");
-    if (!panel) return;
-    // Told to the server so the next page renders at this height already. A
-    // panel that opens itself after first paint moves what is above it.
-    panel.addEventListener("toggle", function () {
-      document.cookie =
-        "klyft-runs-open=" + (panel.open ? "1" : "0") +
-        "; path=/; max-age=31536000; samesite=strict" +
-        (location.protocol === "https:" ? "; secure" : "");
-    });
-  }
-
-  // --- Run history ---------------------------------------------------------
-  //
-  // Stored in this browser, keyed by run id and upserted, because an
-  // acknowledgement can be lost and the same run refetched. Metadata only: no
-  // inputs and no response bodies, since nothing declares what in a response is
-  // sensitive.
-
-  function loadRuns() {
-    try {
-      var raw = localStorage.getItem(RUNS_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function saveRuns(runs) {
-    try {
-      localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, RUNS_MAX)));
-    } catch (e) {
-      // Storage full or blocked. The panel still works for this page load.
-    }
-  }
-
-  function upsertRun(run) {
-    var runs = loadRuns();
-    var i = runs.findIndex(function (r) {
-      return r.id === run.id;
-    });
-    if (i >= 0) {
-      runs[i] = Object.assign(runs[i], run);
-    } else {
-      runs.unshift(run);
-    }
-    saveRuns(runs);
-    renderRuns();
-  }
-
-
-  function renderRuns() {
-    var p = panelParts();
-    if (!p.list) return;
-
-    var runs = loadRuns();
-    var active = runs.filter(function (r) {
-      return !r.done;
-    }).length;
-
-    if (p.count) {
-      p.count.textContent = runs.length === 0
-        ? "none yet"
-        : active > 0
-          ? active + " running"
-          : runs.length + (runs.length === 1 ? " run" : " runs");
-    }
-    if (p.empty) p.empty.classList.toggle("hidden", runs.length > 0);
-
-    p.list.textContent = "";
-    runs.forEach(function (r) {
-      p.list.appendChild(runRow(r));
-    });
-    startTicking();
-  }
-
-  function icon(name) {
-    var tpl = document.querySelector("[data-runpanel-icons]");
-    var found = tpl && tpl.content.querySelector('[data-icon="' + name + '"] svg');
-    return found ? found.cloneNode(true) : null;
-  }
-
-  // Fixed width whether or not it is filled, so the column does not shift as
-  // runs come and go.
-  function slot(width, el) {
-    var span = document.createElement("span");
-    span.className = width + " flex-none text-muted-foreground";
-    if (el) span.appendChild(el);
-    return span;
-  }
-
-  // A server run's class arrives with its outcome; the browser picks one only
-  // for the runs it records itself. An empty class is the neutral badge, which
-  // k-badge alone already carries.
-  function badgeFor(item) {
-    // A fixed-width slot rather than a fixed-width pill. Outcome words run from
-    // "ok" to "timed out", so a pill sized to its text puts every title in a
-    // different place, and widening the pill leaves "ok" floating in a box.
-    var slot = document.createElement("span");
-    slot.className = "w-20 flex-none";
-
-    var el = document.createElement("span");
-    el.className = item.badge ? "k-badge " + item.badge : "k-badge";
-    el.textContent = item.outcome || "running";
-
-    slot.appendChild(el);
-    return slot;
-  }
-
-  // What to call a run or one of its steps: what its config named it, or the
-  // request id when it named nothing. Applies to both, which is why it takes
-  // neither.
-  function runLabel(item) {
-    return item.title || item.request;
-  }
-
-  // Not stored: which row is open is where someone is looking now, not state to
-  // restore days later.
-  var expanded = {};
-
-  // Whether a single request recorded anything worth opening. The elapsed time
-  // is deliberately not counted: the row already shows it, so a button that
-  // opened a dialog to repeat it would be a button that leads nowhere.
-  function hasRunDetails(r) {
-    return (r.details || []).length > 0 || !!r.message;
-  }
-
-  // isKlyft asks the server rather than guessing from the plan: a klyft has no
-  // plan yet between starting and its first poll, and an empty plan is valid.
-  // The fallback covers a run recorded before the field existed.
-  function isKlyft(r) {
-    return r.kind ? r.kind === "klyft" : (r.steps || []).length > 0;
-  }
-
-  // runRow draws one row. A klyft expands to the requests it ran; a request
-  // opens its own details, which is the only thing that has any.
-  //
-  // The row's click target is a button stretched behind the cells rather than
-  // wrapped around them. A klyft's result link has to sit among the cells, and
-  // HTML has no way to put one control inside another.
-  function runRow(r) {
-    var li = document.createElement("li");
-    var klyft = isKlyft(r);
-    var steps = r.steps || [];
-    var open = !!expanded[r.id];
-    var opens = klyft || hasRunDetails(r);
-    var nameID = "run-name-" + r.id;
-
-    // The button fills this, not the whole li: the requests a klyft expands to
-    // sit below, and a click target stretched over them would eat their clicks.
-    var band = document.createElement("div");
-    band.className = "relative" + (opens ? " hover:bg-muted" : "");
-    if (opens) band.appendChild(runHead(r, klyft, open, nameID));
-
-    // Over the button, and inert, so a click anywhere but the result link
-    // reaches the row.
-    var row = document.createElement("div");
-    row.className =
-      "pointer-events-none relative flex items-center gap-3 px-4 py-2 text-sm md:px-6";
-
-    row.appendChild(badgeFor(r));
-
-    // What kind of row this is, before anything is read: nothing else on the
-    // row says which.
-    row.appendChild(slot("w-4", klyft ? icon("klyft") : null));
-
-    var name = document.createElement("span");
-    name.id = nameID;
-    name.className = "min-w-0 flex-1 truncate " + (r.title ? "" : "k-ident");
-    name.textContent = runLabel(r);
-    row.appendChild(name);
-
-    row.appendChild(slot("w-7", r.result ? resultLink(r) : null));
-    row.appendChild(timeCell(r));
-
-    var chev = null;
-    if (opens) {
-      chev = icon("chevron");
-      // Down while the requests are showing, right while they are not.
-      if (chev && klyft && open) chev.style.transform = "rotate(90deg)";
-    }
-    row.appendChild(slot("w-3.5", chev));
-    band.appendChild(row);
-    li.appendChild(band);
-
-    // A failure is the reason someone looked, so it stays on the row rather
-    // than only behind a click.
-    if (r.message) {
-      var msg = document.createElement("div");
-      msg.className = "k-help px-4 pb-2 md:px-6";
-      msg.textContent = r.message;
-      li.appendChild(msg);
-    }
-
-    if (open && klyft) li.appendChild(stepList(steps, stepListID(r.id)));
-    return li;
-  }
-
-  // runHead is the row's click target, filling it from behind. It shows no text
-  // of its own, so it borrows the row's name for one.
-  function runHead(r, klyft, open, nameID) {
-    var head = document.createElement("button");
-    head.type = "button";
-    head.className = "absolute inset-0 w-full";
-    head.dataset.runHead = r.id;
-    head.setAttribute("aria-labelledby", nameID);
-
-    if (klyft) {
-      head.setAttribute("aria-expanded", open ? "true" : "false");
-      head.setAttribute("aria-controls", stepListID(r.id));
-      head.addEventListener("click", function () {
-        expanded[r.id] = !expanded[r.id];
-        // Re-rendering replaces this button, so focus has to be put back.
-        renderRuns();
-        refocusRun(r.id);
-      });
-    } else {
-      head.setAttribute("aria-haspopup", "dialog");
-      head.addEventListener("click", function () {
-        showRunDetails(r);
+    if (panel) {
+      // Told to the server so the next page renders at this height already. A
+      // panel that opens itself after first paint moves what is above it.
+      panel.addEventListener("toggle", function () {
+        document.cookie =
+          "klyft-runs-open=" + (panel.open ? "1" : "0") +
+          "; path=/; max-age=31536000; samesite=strict" +
+          (location.protocol === "https:" ? "; secure" : "");
       });
     }
-    return head;
-  }
 
-  // resultLink leaves the panel for what the klyft's meta recorded. The only
-  // thing on a row that is not the row.
-  function resultLink(r) {
-    var ic = icon("result");
-    if (!ic) return null;
-
-    // A sized box rather than padding: an inline anchor takes its height from
-    // the line and would reach into the rows above and below, where its click
-    // target has no business being.
-    var a = document.createElement("a");
-    a.href = r.result;
-    a.className =
-      "pointer-events-auto inline-flex h-7 w-7 items-center justify-center rounded " +
-      "text-muted-foreground hover:bg-muted hover:text-foreground";
-    // Named after the run, the way the row button beside it is. Every link
-    // saying only "See results" gives a screen reader a list of identical
-    // controls with nothing to tell them apart.
-    a.setAttribute("aria-label", "See results for " + runLabel(r));
-    a.appendChild(ic);
-    return a;
-  }
-
-  // stepListID is built at both ends of the aria-controls reference, so it lives
-  // in one place or the reference dangles.
-  function stepListID(runID) {
-    return "run-steps-" + runID;
-  }
-
-  // refocusRun puts focus back on a row that a re-render replaced.
-  function refocusRun(id) {
-    var head = document.querySelector('[data-run-head="' + id + '"]');
-    if (head && head.tagName === "BUTTON") head.focus();
-  }
-
-  // The requests a klyft ran, is running, or has still to run.
-  function stepList(steps, id) {
-    var ul = document.createElement("ul");
-    ul.className = "border-t border-border";
-    ul.id = id;
-
-    steps.forEach(function (s) {
-      var item = document.createElement("li");
-      var opens = hasRunDetails(s);
-
-      var row = document.createElement(opens ? "button" : "div");
-      row.className =
-        "flex w-full items-start gap-3 py-1.5 pl-10 pr-4 text-left text-sm md:pl-14 md:pr-6";
-      if (opens) {
-        row.type = "button";
-        row.className += " hover:bg-muted";
-        row.setAttribute("aria-haspopup", "dialog");
-        row.addEventListener("click", function () {
-          showRunDetails(s);
-        });
+    // What this browser remembers, on every request the panel makes. Read here
+    // rather than written into the field ahead of time, so a run recorded a
+    // moment ago is always included.
+    document.body.addEventListener("htmx:configRequest", function (e) {
+      var elt = e.detail && e.detail.elt;
+      if (elt && elt.matches("[data-runpanel-form]")) {
+        e.detail.parameters.history = loadRuns();
       }
+    });
 
-      row.appendChild(badgeFor(s));
-      // Empty, same width: a request's name sits the same distance from its
-      // badge whether it is nested or not.
-      row.appendChild(slot("w-4", null));
+    // The server echoes the merged list back into the same field it read.
+    document.body.addEventListener("htmx:afterSwap", function () {
+      var field = document.querySelector("[data-runpanel-history]");
+      if (field) saveRuns(field.value);
+    });
 
-      var body = document.createElement("div");
-      body.className = "min-w-0 flex-1";
-
-      var name = document.createElement("div");
-      name.className = "truncate " + (s.title ? "" : "k-ident");
-      name.textContent = runLabel(s);
-      body.appendChild(name);
-
-      if (s.message) {
-        var msg = document.createElement("div");
-        msg.className = "k-help mt-0.5";
-        msg.textContent = s.message;
-        body.appendChild(msg);
+    // A swap while someone has a run's details open would take the details away
+    // mid-sentence. HTML has no way to say "not while I am reading this".
+    document.body.addEventListener("htmx:beforeRequest", function (e) {
+      var elt = e.detail && e.detail.elt;
+      if (elt && elt.matches("[data-runpanel-form]") &&
+          document.querySelector("[popover]:popover-open")) {
+        e.preventDefault();
       }
-      row.appendChild(body);
-      row.appendChild(timeCell(s));
-
-      row.appendChild(slot("w-3.5", opens ? icon("chevron") : null));
-
-      item.appendChild(row);
-      ul.appendChild(item);
     });
-    return ul;
-  }
-
-
-
-  // timeCell renders how long something took, or how long it has been going.
-  //
-  // A fixed-width tabular column so every row's time lands in the same place:
-  // ragged times at the end of variable-width names are unreadable as a set,
-  // and the whole point of showing them is comparing them.
-  //
-  // Deliberately not a start time. "Started at 18:04:11" makes a reader do the
-  // arithmetic against a clock they cannot see; a counter answers the actual
-  // question, which is how long this has been going.
-  function timeCell(r) {
-    var el = document.createElement("span");
-    el.className = "k-help w-14 flex-none text-right tabular-nums";
-
-    if (r.elapsed) {
-      // Finished: the server's own measurement, to the millisecond.
-      el.textContent = r.elapsed;
-      return el;
-    }
-    if (r.started) {
-      el.dataset.since = r.started;
-      el.textContent = secondsSince(r.started);
-    }
-    return el;
-  }
-
-  // detailPairs is what one request did.
-  //
-  // The message joins the config's own pairs rather than getting a shape of its
-  // own: to a reader they are all just facts about what happened.
-  function detailPairs(item) {
-    var pairs = (item.details || []).slice();
-    if (item.message) pairs.push({ name: "message", value: item.message });
-    return pairs;
-  }
-
-  function pairList(pairs) {
-    var list = document.createElement("dl");
-    list.className = "divide-y divide-border text-sm";
-
-    pairs.forEach(function (d) {
-      var row = document.createElement("div");
-      row.className = "flex items-start justify-between gap-4 py-2";
-
-      var dt = document.createElement("dt");
-      dt.className = "k-label flex-none text-muted-foreground";
-      dt.textContent = d.name;
-
-      // wrap-anywhere, because these are upstream identifiers. A task id runs
-      // past the dialog's edge and gets clipped otherwise, and the end of it is
-      // the part that distinguishes one run from another.
-      var dd = document.createElement("dd");
-      dd.className = "k-ident min-w-0 text-right wrap-anywhere";
-      dd.textContent = d.value;
-
-      row.appendChild(dt);
-      row.appendChild(dd);
-      list.appendChild(row);
-    });
-    return list;
-  }
-
-  // showRunDetails opens what the config chose to record about one request,
-  // whether it ran on its own or inside a klyft.
-  //
-  // A dialog rather than an inline disclosure: the panel is a strip at the
-  // bottom of the viewport, so expanding arbitrary pairs there pushes the list
-  // around and leaves a couple of hundred pixels to read in.
-  //
-  // Built with DOM calls, never innerHTML: every value here came from an
-  // upstream response and is not trusted markup.
-  function showRunDetails(r) {
-    var modal = openDialog();
-    var dlg = modal.el;
-
-    var head = document.createElement("div");
-    head.className = "mb-4 flex items-start gap-3";
-    head.appendChild(badgeFor(r));
-
-    var name = document.createElement("div");
-    name.className = "min-w-0 flex-1";
-    var title = document.createElement("div");
-    title.className = "font-medium";
-    title.textContent = runLabel(r);
-    name.appendChild(title);
-    // The request id stays visible even when a title replaced it in the row:
-    // when something fails, which definition to open is what a reader needs.
-    if (r.title) {
-      var id = document.createElement("div");
-      id.className = "k-ident k-help";
-      id.textContent = r.request;
-      name.appendChild(id);
-    }
-    head.appendChild(name);
-    dlg.appendChild(head);
-
-    var pairs = detailPairs(r);
-    if (r.elapsed) pairs.push({ name: "took", value: r.elapsed });
-    if (pairs.length) dlg.appendChild(pairList(pairs));
-
-    var actions = document.createElement("div");
-    actions.className = "mt-5 flex justify-end";
-    var close = document.createElement("button");
-    close.type = "button";
-    close.className = "k-btn k-btn-quiet";
-    close.textContent = "Close";
-    close.addEventListener("click", function () {
-      modal.close();
-    });
-    actions.appendChild(close);
-    dlg.appendChild(actions);
-
-    dlg.showModal();
-    close.focus();
-  }
-
-  // markLost closes out a run whose outcome the server can no longer supply.
-  //
-  // Only when it was still running: a run that already finished has its answer
-  // recorded here, and the later 404 is just the server forgetting a thing it
-  // no longer owes anyone.
-  function markLost(id) {
-    var runs = loadRuns();
-    var i = runs.findIndex(function (r) {
-      return r.id === id;
-    });
-    if (i < 0 || runs[i].done) return;
-
-    runs[i].done = true;
-    runs[i].outcome = "lost";
-    runs[i].badge = "k-badge-warn";
-    runs[i].message = "The server restarted or forgot this run; whether it finished is unknown.";
-    saveRuns(runs);
-    renderRuns();
-  }
-
-  // secondsSince renders whole seconds, which is all a running counter needs.
-  // Milliseconds ticking here would be movement without information.
-  function secondsSince(iso) {
-    var start = new Date(iso).getTime();
-    if (isNaN(start)) return "";
-    return Math.max(0, Math.round((Date.now() - start) / 1000)) + "s";
-  }
-
-  // One timer for the whole panel rather than one per row, so the counters stay
-  // in step with each other and nothing has to be cancelled when a row is
-  // replaced: re-rendering simply drops the old elements and this finds the new
-  // ones.
-  //
-  var ticker = null;
-
-  function tick() {
-    var counting = document.querySelectorAll("[data-since]");
-    counting.forEach(function (el) {
-      el.textContent = secondsSince(el.dataset.since);
-    });
-    if (counting.length === 0) {
-      clearInterval(ticker);
-      ticker = null;
-    }
-  }
-
-  function startTicking() {
-    if (ticker === null && document.querySelector("[data-since]")) {
-      ticker = setInterval(tick, 1000);
-    }
-  }
-
-  // Poll a run until it finishes. The id is the capability: holding it is what
-  // permits fetching the result, so nothing else needs to be sent.
-  // started is written only when the run is new. Resuming one after a reload
-  // must not stamp it again: upsertRun merges over the stored record, so
-  // rewriting the field throws away when the run actually began and the counter
-  // starts from zero every time the page is refreshed.
-  function trackRun(id, request, started, kind) {
-    var seed = {
-      id: id, request: request, kind: kind, outcome: "running", done: false,
-    };
-    if (started) seed.started = started;
-    upsertRun(seed);
-    setPanelOpen(true);
-
-    var attempts = 0;
-    (function poll() {
-      attempts++;
-      fetch("/runs/" + encodeURIComponent(id))
-        .then(function (res) {
-          return res.ok ? res.json() : null;
-        })
-        .then(function (run) {
-          if (!run) {
-            // The server has no record of it. Either it was collected after
-            // finishing, which is ordinary, or the process restarted mid-run
-            // and the outcome is simply gone: runs live in memory, by design.
-            //
-            // Either way the row must stop claiming to be running. A spinner
-            // that never resolves is worse than saying the answer was lost,
-            // because it invites someone to keep waiting for it.
-            markLost(id);
-            return;
-          }
-          upsertRun(run);
-          if (!run.done && attempts < 600) {
-            setTimeout(poll, 1000);
-          }
-        })
-        .catch(function () {
-          if (attempts < 600) setTimeout(poll, 2000);
-        });
-    })();
   }
 
   // --- Scroll ----------------------------------------------------------------
@@ -643,21 +172,34 @@
     });
   }
 
+  // Whether a failed request was the panel asking to redraw itself.
+  //
+  // Its own refresh is not a run. It retries every second while anything is
+  // going, so recording each attempt would fill the history with rows about the
+  // history, and an unreachable server would write one per second.
+  function isPanelRequest(e) {
+    var elt = e.detail && e.detail.requestConfig && e.detail.requestConfig.elt;
+    return !!(elt && elt.closest && elt.closest("[data-runpanel-form]"));
+  }
+
   // Recorded as a run, because that is where a reader already looks for what
-  // happened. Marked local so it is never confused with one the server knows.
+  // happened. It never reached the server, so this browser is the only place it
+  // can be recorded at all.
   function reportFailure(e, message) {
+    if (isPanelRequest(e)) return;
+
     var cfg = e.detail && e.detail.requestConfig;
-    upsertRun({
+    recordRun({
       id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
       request: (cfg && cfg.path) || "request",
       outcome: "error",
-      badge: "k-badge-bad",
       done: true,
       message: message.slice(0, 300),
       started: new Date().toISOString(),
       elapsed: "",
     });
     setPanelOpen(true);
+    refreshPanel();
   }
 
   function initScroll() {
@@ -717,25 +259,23 @@
     initRunPanel();
     initForget();
     initRequestErrors();
-    renderRuns();
 
-    // The server answers an action with the run id before the work finishes,
-    // so the browser can record it and still find the run after a reload.
+    // The server answers an action with the run id before the work finishes, so
+    // the browser can record it and still find the run after a reload. Stored
+    // with only what is known now; the rest arrives merged on the next draw.
     document.body.addEventListener("klyft:run-started", function (e) {
-      if (e.detail && e.detail.id) {
-        trackRun(e.detail.id, e.detail.request, new Date().toISOString(), e.detail.kind);
-      }
-    });
-
-    // Resume anything that was still running when the page was last closed.
-    loadRuns()
-      .filter(function (r) {
-        return !r.done;
-      })
-      .forEach(function (r) {
-        // No timestamp and no kind: keep what is already stored.
-        trackRun(r.id, r.request, undefined, r.kind);
+      if (!e.detail || !e.detail.id) return;
+      recordRun({
+        id: e.detail.id,
+        request: e.detail.request,
+        kind: e.detail.kind,
+        outcome: "running",
+        done: false,
+        started: new Date().toISOString(),
       });
+      setPanelOpen(true);
+      refreshPanel();
+    });
   }
 
   if (document.readyState === "loading") {

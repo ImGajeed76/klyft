@@ -1031,6 +1031,29 @@
     }
   }
 
+  /* A klyft's row expands to the requests it ran.
+     The expander is a checkbox because a checkbox posts: the panel redraws
+     itself while a run is going, and the server has to be told which rows were
+     open or every tick would collapse them under the reader.
+
+     Written out rather than using Tailwind's peer variant, which reaches only
+     the checkbox's own siblings. The chevron sits inside the row, so one of
+     these two rules would have had to be a different mechanism. */
+  /* Shut by default here rather than with the hidden utility: utilities sit in
+     a later cascade layer than components, so the utility would win over the
+     rule below however specific that rule was. */
+  .k-run-steps {
+    display: none;
+  }
+
+  .k-run-open:checked ~ .k-run-steps {
+    display: block;
+  }
+
+  .k-run-open:checked ~ .k-run-row .k-run-chevron {
+    rotate: 90deg;
+  }
+
   /* A summary klyft draws the marker for itself, with a chevron that turns.
      The element keeps its own click, Enter, Space and expanded state, which is
      the whole reason for using it over a button and a class. */

@@ -49,6 +49,11 @@ type Page struct {
 	// nothing of the visitor's to forget.
 	CanForget bool
 
+	// Runs is the run panel. On a page render it carries no rows: what this
+	// browser remembers is in its own storage, so the panel asks for itself once
+	// the page is up.
+	Runs RunPanelView
+
 	// RunsOpen is whether the run panel is drawn open.
 	//
 	// Server-rendered from a cookie the page writes, because a panel that opens
@@ -177,9 +182,10 @@ func BadgeClassForOutcome(outcome string) string {
 		return BadgeGood
 	case string(run.OutcomeFailed), string(run.OutcomeError):
 		return BadgeBad
-	// Warm for both: timed out because klyft stopped waiting on work that may
-	// still be going, running because something is happening.
-	case string(run.OutcomeTimedOut), OutcomeRunning:
+	// Warm for all three: klyft cannot say the work went wrong, only that it
+	// stopped watching. Timed out is having given up waiting, running is having
+	// not finished, lost is no longer having a record.
+	case string(run.OutcomeTimedOut), OutcomeRunning, OutcomeLost:
 		return BadgeWarn
 	default:
 		return BadgeIdle

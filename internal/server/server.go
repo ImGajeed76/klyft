@@ -112,6 +112,7 @@ func (s *Server) routes() {
 	s.router.HandleFunc("POST /forget", sameSiteOnly(s.handleForget))
 	s.router.HandleFunc("POST /theme", sameSiteOnly(s.handleTheme))
 	s.router.HandleFunc("GET /runs/{id}", s.handleRun)
+	s.router.HandleFunc("POST /runs", sameSiteOnly(s.handleRunPanel))
 	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
 }
 
@@ -342,6 +343,7 @@ func (s *Server) page(r *http.Request, title, current string) web.Page {
 		Sidebar:   s.sidebarFor(current),
 		CanForget: len(s.inputCredentials()) > 0 && s.hasCredentials(r),
 		RunsOpen:  cookieIsSet(r, runPanelCookie),
+		Runs:      seedRunPanel(),
 	}
 }
 

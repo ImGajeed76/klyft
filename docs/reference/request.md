@@ -131,7 +131,9 @@ name = "{{ subdomain }}"  # (2)!
 1. A plain TOML value keeps its type. This reaches the API as a JSON boolean.
 2. A lone expression keeps whatever type it evaluated to. See [Expressions](../concepts/expressions.md#a-lone-expression-keeps-its-type).
 
-A body is always sent as JSON, with `Content-Type: application/json`. There is no form-encoded option. An API that wants form encoding takes it in `[send.query]` instead.
+A body is always encoded as JSON. There is no form-encoded option; an API that wants form encoding takes it in `[send.query]` instead.
+
+The media type defaults to `application/json` and is yours to change: name `Content-Type` in `[send.header]` and that is what goes on the wire. Which JSON media type a body is belongs to the API, so `application/merge-patch+json`, `application/json-patch+json` and any `application/vnd.*+json` all reach it as written. The encoding is the same either way.
 
 !!! note "What an expression in a path may become"
     Each expression result is escaped for where it lands: as a path segment before the `?`, and as a query value after it. So a value with a slash or a space in it addresses the resource you named rather than a different one.
@@ -182,7 +184,7 @@ Present it and the request is asynchronous; absent and it is not. There is no se
 
 | Field | Type | Default | Meaning |
 | ---------- | ---------- | ------- | ------- |
-| `use` | request id | required | The request to poll with. It has to be a read; see below. |
+| `use` | request id | required | The request to poll with. Make it a read; see below. |
 | `input` | table | | Wires that request's inputs, with the outer response in scope. |
 | `interval` | duration | 2s | The wait between polls. Anything under a millisecond is raised to one. |
 | `timeout` | duration | 5m | How long klyft keeps waiting. |

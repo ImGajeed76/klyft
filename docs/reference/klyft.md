@@ -1,6 +1,6 @@
 ---
 title: klyft files
-description: "A task that changes something: steps that collect, a generated review, then a submit that is the only place a klyft writes anything."
+description: "A task that changes something: steps that collect, a generated review, then a submit where the writing belongs."
 authors:
   - handle: imgajeed
   - name: Claude

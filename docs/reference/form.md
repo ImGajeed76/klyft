@@ -31,7 +31,7 @@ docolin:
 !!! info "In one line"
     An ordered sequence of controls and requests, where every block can read what the blocks above it produced.
 
-A form lives in `forms/<id>.toml`. It collects values and hands named ones back to the klyft that used it. A form on its own does not change anything: it is used by a [klyft](./klyft.md), and writes happen in that klyft's submit.
+A form lives in `forms/<id>.toml`. It collects values and hands named ones back to the klyft that used it. It is used by a [klyft](./klyft.md), and the writing belongs in that klyft's submit.
 
 ```toml title="forms/pick-environment.toml"
 [input]
@@ -257,6 +257,11 @@ A call site, identical to one in a view or a klyft.
 | `use` | request id | Which request to call. |
 | `input` | table | Wires the request's declared inputs from this form's scope. |
 | `disabled` | expression | Skip this call when true. |
+
+!!! danger "Put only reads here"
+    A form is drawn again as someone types, so a request in it fires on every keystroke. Writes belong in the klyft's `[[submit]]`, which runs once.
+
+    klyft does not check this and cannot: the method is no guide to what a request does, and a `GET` deletes things in plenty of APIs. A block written here is one you told klyft to run whenever the form draws.
 
 ```toml
 [[request]]

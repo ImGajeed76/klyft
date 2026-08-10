@@ -120,11 +120,13 @@ graph LR
     S1["step: pick target"] --> S2["step: choose size"]
     S2 --> R["review"]
     R --> T["meta title: names the run"]
-    T --> SUB["submit: the only writes"]
+    T --> SUB["submit: where writes belong"]
     SUB --> M["the rest of meta: the result"]
 ```
 
-That separation is the safety model. Submit is the only place in a klyft where a write happens, so there is exactly one path that changes anything and one place that records what it did.
+That separation is the shape a klyft is meant to have: submit is where the writing belongs, so there is one path that changes something and one place that records what it did.
+
+It is a convention, not a guarantee. klyft cannot tell a read from a write, because the method is no guide to what a request does, so a `[[request]]` between steps is a request klyft will run whenever the step draws. Putting one there is telling klyft to fire it on every keystroke.
 
 ## See also
 

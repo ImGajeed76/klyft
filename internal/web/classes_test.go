@@ -144,6 +144,7 @@ func TestTheScriptAndTheMarkupUseTheDeclaredNames(t *testing.T) {
 		"detail." + RunFieldID,
 		"detail." + RunFieldRequest,
 		"detail." + RunFieldKind,
+		`"` + RunsOpenCookie + `=`,
 	} {
 		if !strings.Contains(string(script), want) {
 			t.Errorf("app.js does not use %s", want)

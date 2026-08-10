@@ -21,6 +21,15 @@ const (
 	OpenField    = "open"
 )
 
+// RunsOpenCookie records whether the panel is open, so the shell renders at its
+// final height instead of growing one once the script runs.
+//
+// Declared here for the same reason as the field names: the script writes it,
+// the server reads it, and a rename in Go alone leaves the browser setting the
+// old name. The server then always renders the panel shut and the script opens
+// it after first paint, which is the layout shift this cookie exists to avoid.
+const RunsOpenCookie = "klyft-runs-open"
+
 // The event that tells the panel a run has begun, and the keys it carries.
 //
 // Here for the same reason and with the same risk: the server writes them into

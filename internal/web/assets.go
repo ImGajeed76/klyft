@@ -26,6 +26,15 @@ var templateFS embed.FS
 // AssetPrefix is where assets are served from.
 const AssetPrefix = "/_/"
 
+// Asset returns an embedded asset's bytes.
+//
+// For the checks that read the script from another package: several names the
+// browser spells by hand have to match a Go constant, and nothing but reading
+// the file can confirm that.
+func Asset(name string) ([]byte, error) {
+	return assetFS.ReadFile(path.Join("assets", name))
+}
+
 // assetVersions maps an asset name to a short content hash, computed once.
 //
 // The hash goes in the URL so a browser can cache assets forever and still pick

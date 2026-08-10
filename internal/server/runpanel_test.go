@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -207,5 +208,34 @@ func TestAStoredRunCannotCarryMarkupIntoThePanel(t *testing.T) {
 	}
 	if !strings.Contains(body, "&lt;script&gt;") {
 		t.Error("the value did not arrive at all, so this proves nothing")
+	}
+}
+
+// The browser writes rows the server never sees: a request that failed before
+// it arrived. Those reach the panel exactly as app.js spelled them, so every
+// key storedRun reads has to be a key app.js writes.
+//
+// Rename json:"done" and a refused request arrives with Done false, which the
+// merge rewrites to lost: klyft would say it does not know how the work ended
+// when it knows the request never left.
+func TestTheScriptWritesTheKeysTheServerReads(t *testing.T) {
+	script, err := web.Asset("app.js")
+	if err != nil {
+		t.Fatalf("reading app.js: %v", err)
+	}
+
+	for _, field := range reflect.VisibleFields(reflect.TypeOf(storedRun{})) {
+		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		// Steps and details are the server's own shape; the browser only ever
+		// authors the flat keys of a run it recorded itself.
+		if tag == "steps" || tag == "details" || tag == "result" || tag == "kind" || tag == "title" {
+			continue
+		}
+		if !strings.Contains(string(script), tag+":") {
+			t.Errorf("app.js writes no %q, so a locally recorded run loses it", tag)
+		}
 	}
 }

@@ -507,28 +507,53 @@ func TestDestructiveButtonLooksDifferent(t *testing.T) {
 	}
 }
 
-// The Forget button clears the server's half by posting, and the browser's half
-// through a listener that finds the form by attribute. Those two live in
-// different files and nothing links them, so a rename in either leaves Forget
-// silently keeping the run history it is supposed to drop.
-func TestForgetIsWiredToTheScriptThatClearsRuns(t *testing.T) {
-	const hook = "data-forget"
+// Every name the markup and the script have to agree on, and what a rename in
+// one of them costs.
+//
+// These live in different files with nothing linking them, so each is a pair
+// that drifts silently: the script goes on querying an attribute nothing
+// carries, finds nothing, and does nothing. No error anywhere.
+var scriptHooks = []struct{ hook, breaks string }{
+	{"data-forget", "Forget keeps the run history it is supposed to drop"},
+	{"data-runpanel", "the panel never records that it was opened"},
+	{"data-runpanel-form", "the panel posts no history, so the server answers empty and the script saves that over everything the browser remembered"},
+	{"data-runpanel-history", "the merged history is never stored"},
+	{"data-theme-toggle", "the theme button does nothing"},
+	{"scroller", "every swap loses the reader's place"},
+	{"data-scroll-top", "a new surface arrives already scrolled"},
+}
 
-	page := samplePage()
-	page.CanForget = true
-	html := renderSample(t, page)
-	if !strings.Contains(html, hook) {
-		t.Errorf("the layout does not carry %s, so the listener finds no form", hook)
-	}
-
+func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
 	script, err := assetFS.ReadFile("assets/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(script), hook) {
-		t.Errorf("app.js does not look for %s, so the run history survives Forget", hook)
+
+	page := samplePage()
+	page.CanForget = true
+	// The klyft screen owns data-scroll-top, so both templates are searched.
+	markup := renderSample(t, page) + templateSource(t, "templates/klyft.gohtml")
+
+	for _, h := range scriptHooks {
+		if !strings.Contains(markup, h.hook) {
+			t.Errorf("no markup carries %s, so %s", h.hook, h.breaks)
+		}
+		if !strings.Contains(string(script), h.hook) {
+			t.Errorf("app.js does not look for %s, so %s", h.hook, h.breaks)
+		}
 	}
+
+	// Forget clears this key, and it is the browser's only copy.
 	if !strings.Contains(string(script), "RUNS_KEY") {
 		t.Error("app.js no longer names RUNS_KEY, which is what Forget removes")
 	}
+}
+
+func templateSource(t *testing.T, name string) string {
+	t.Helper()
+	data, err := templateFS.ReadFile(name)
+	if err != nil {
+		t.Fatalf("reading %s: %v", name, err)
+	}
+	return string(data)
 }

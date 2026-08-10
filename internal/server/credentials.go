@@ -17,9 +17,6 @@ const (
 	credentialCookiePrefix = "klyft-cred-"
 	// themeCookie stores a display preference. Not a secret.
 	themeCookie = "klyft-theme"
-	// runPanelCookie stores whether the run panel is open, so the shell renders
-	// at its final height instead of growing one once the script runs.
-	runPanelCookie = "klyft-runs-open"
 )
 
 // credentials collects what this visitor has supplied.

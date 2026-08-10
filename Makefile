@@ -5,6 +5,7 @@
 # the stamp files below make the next `make` reinstall.
 GOLANGCI_VERSION := v2.12.2
 TAILWIND_VERSION := v4.3.3
+DEADCODE_VERSION := v0.48.0
 GO_IMAGE := 1.26
 
 BIN      := $(CURDIR)/bin
@@ -12,6 +13,8 @@ LINT     := $(BIN)/golangci-lint
 STAMP    := $(BIN)/.golangci-$(GOLANGCI_VERSION)
 TAILWIND := $(BIN)/tailwindcss
 TWSTAMP  := $(BIN)/.tailwind-$(TAILWIND_VERSION)
+DEADCODE := $(BIN)/deadcode
+DCSTAMP  := $(BIN)/.deadcode-$(DEADCODE_VERSION)
 
 CSS_IN  := internal/web/assets/app.src.css
 CSS_OUT := internal/web/assets/app.css
@@ -36,7 +39,16 @@ $(TWSTAMP):
 	@chmod +x $(TAILWIND)
 	@touch $@
 
-tools: $(STAMP) $(TWSTAMP)
+# Reachability, which the linter cannot answer: its `unused` check works within
+# a package, so anything exported stays "used" the moment a sibling package
+# could call it, whether or not one does.
+$(DCSTAMP):
+	@rm -f $(DEADCODE) $(BIN)/.deadcode-*
+	@mkdir -p $(BIN)
+	GOBIN=$(BIN) go install golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
+	@touch $@
+
+tools: $(STAMP) $(TWSTAMP) $(DCSTAMP)
 
 # Regenerate the icon table from upstream Lucide.
 #
@@ -68,7 +80,7 @@ css-watch: $(TWSTAMP)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --watch
 
 # The gate. Run this before every commit.
-check: fmt lint prose static test race
+check: fmt lint dead prose static test race
 
 # While iterating. Skips the slower whole-repo lint pass.
 check-fast: fmt
@@ -80,6 +92,19 @@ fmt: $(STAMP)
 
 lint: $(STAMP)
 	$(LINT) run ./...
+
+# Code nothing reaches, which is how klyft debug left ten orphans behind: they
+# were exported, so `unused` saw a package that might call them and said nothing.
+#
+# Tests count as entry points, or every helper written for one reads as dead.
+# deadcode reports and still exits 0, so the gate is what judges the output.
+dead: $(DCSTAMP)
+	@out=$$($(DEADCODE) -test ./...); \
+	  if [ -n "$$out" ]; then \
+	    echo "$$out"; \
+	    echo "unreachable: delete it, or wire it up"; \
+	    exit 1; \
+	  fi
 
 test:
 	go test ./...

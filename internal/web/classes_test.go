@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,8 +32,13 @@ func TestEveryKlyftClassNamedInSourceIsDefinedInTheStylesheet(t *testing.T) {
 }
 
 // classSources is everywhere a k- class is written by hand: the templates, the
-// Go constants the templates cannot spell because a widget picks them, and the
-// run panel, which is the one place the browser builds its own DOM.
+// script, and every Go file in this package, since a widget whose class is
+// picked in Go names it there rather than in the markup.
+//
+// Every Go file rather than a list of them. quantity.go named eight classes
+// nothing checked, because the list said classes.go and a second file that
+// needed to be on it arrived later. A list is a thing to keep in step; a
+// directory is not.
 func classSources(t *testing.T) map[string]string {
 	t.Helper()
 
@@ -57,11 +63,22 @@ func classSources(t *testing.T) map[string]string {
 		out[name] = string(data)
 	}
 
-	data, err := os.ReadFile("classes.go")
+	goFiles, err := filepath.Glob("*.go")
 	if err != nil {
-		t.Fatalf("reading classes.go: %v", err)
+		t.Fatalf("listing Go files: %v", err)
 	}
-	out["classes.go"] = string(data)
+	for _, name := range goFiles {
+		// A test's own fixtures are not the interface, and one naming a class
+		// on purpose to check it is refused would fail this.
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		data, readErr := os.ReadFile(name)
+		if readErr != nil {
+			t.Fatalf("reading %s: %v", name, readErr)
+		}
+		out[name] = string(data)
+	}
 
 	return out
 }

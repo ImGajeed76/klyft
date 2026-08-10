@@ -12,12 +12,18 @@ use = "list-deployments"
 # Both of these are for the empty case only. Once the project has something in
 # it the page is the table and nothing else, which is why they are gated rather
 # than left as a permanent header above real data.
+#
+# The nil check is the point of the condition, not decoration. A request that
+# failed leaves `deployments` unset, `len` of nothing cannot be read, and klyft
+# shows a widget whose condition it could not read rather than hiding it. So
+# `len(deployments) == 0` on its own says "this project is empty" when the truth
+# is "klyft could not ask", which is the one thing an empty state must not do.
 [[widget]]
 type = "text"
 span = 8
 label = "About"
 value = "Corvus is the newest project, and it has one environment: staging."
-visible = "{{ len(deployments) == 0 }}"
+visible = "{{ deployments != nil && len(deployments) == 0 }}"
 
 # An empty page should say what to do next rather than only that it is empty.
 # Secondary, not primary: nothing here is urgent, and a full-span primary button
@@ -29,12 +35,15 @@ label = "Deploy a service"
 icon = "rocket"
 style = "secondary"
 klyft = "deploy"
-visible = "{{ len(deployments) == 0 }}"
+visible = "{{ deployments != nil && len(deployments) == 0 }}"
 
+# Gated for the same reason: the empty text below states that nothing is
+# deployed, which is only known once the request has answered.
 [[widget]]
 type = "table"
 source = "{{ deployments }}"
 empty = "Nothing deployed to Corvus yet."
+visible = "{{ deployments != nil }}"
 
   [[widget.column]]
   label = "Service"

@@ -223,15 +223,9 @@ func (s *Server) storedFromRun(rec *Run) storedRun {
 
 // ownResultPath keeps a result link only if it is one klyft writes.
 //
-// The row for a run the server no longer holds is whatever the browser posted,
-// which is the design: the browser is the durable record. The link is the one
-// part of it klyft renders as an address rather than as text, so it is the one
-// part worth checking. klyft only ever writes its own result path, and a row in
-// klyft's panel should not send a reader somewhere klyft did not choose.
-//
-// Not a hole being closed. Reaching this needs same-origin control of the
-// browser's storage already, and html/template refuses a javascript: URL on its
-// own. This is about the addresses it would render happily.
+// A row for a swept run is whatever the browser posted, and the link is the
+// only part of it rendered as an address rather than as text, so klyft keeps
+// only its own.
 func ownResultPath(href string) string {
 	if strings.HasPrefix(href, klyftResultPrefix) {
 		return href

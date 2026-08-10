@@ -19,12 +19,8 @@ const (
 	themeCookie = "klyft-theme"
 )
 
-// Where app.js posts a theme change, and under what name.
-//
-// Constants because the script spells both by hand and nothing in Go can see
-// it. Rename either here alone and the post 404s or the field reads empty, so
-// klyft answers 400 and goes on rendering the old theme. The page still looks
-// right until it is reloaded, which is what makes it easy to miss.
+// Where app.js posts a theme change, and under what name. The script spells
+// both by hand, so TestTheScriptPostsTheThemeWhereKlyftListens pins them.
 const (
 	themePath  = "/theme"
 	themeField = "theme"

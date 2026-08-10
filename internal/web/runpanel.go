@@ -24,28 +24,20 @@ const (
 // RunsOpenCookie records whether the panel is open, so the shell renders at its
 // final height instead of growing one once the script runs.
 //
-// Declared here for the same reason as the field names: the script writes it,
-// the server reads it, and a rename in Go alone leaves the browser setting the
-// old name. The server then always renders the panel shut and the script opens
-// it after first paint, which is the layout shift this cookie exists to avoid.
+// Declared here for the same reason as the field names: the script writes it
+// and the server reads it, so a test pins the script's spelling.
 const RunsOpenCookie = "klyft-runs-open"
 
 // RunPanelPath is where the panel posts what this browser stored.
 //
-// Declared for the same reason as the field names, and the quietest of them
-// when it drifts: the route and the template's hx-post are the only two
-// spellings, so a rename on one side 404s. app.js deliberately swallows the
-// panel's own errors, since a failed redraw recording itself as a run would
-// fill the history with rows about the history, so the panel simply sits there
-// saying nothing has run from this browser yet.
+// The route and the template's hx-post are the two spellings, so a rename on
+// one side 404s. A test pins the template's.
 const RunPanelPath = "/runs"
 
 // The event that tells the panel a run has begun, and the keys it carries.
 //
-// Here for the same reason and with the same risk: the server writes them into
-// an HX-Trigger header, app.js reads them off e.detail, and a rename in Go
-// alone leaves the listener's guard bailing on an undefined id. Nothing errors;
-// runs simply stop appearing.
+// The server writes them into an HX-Trigger header and app.js reads them off
+// e.detail, so a test pins each spelling the script uses.
 const (
 	RunStartedEvent = "klyft:run-started"
 	RunFieldID      = "id"

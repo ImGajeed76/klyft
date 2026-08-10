@@ -116,9 +116,10 @@ func (e *Executor) describe(r *config.Request, scope eval.Scope, res *Result) {
 
 // collectOutputs evaluates a request's declared outputs.
 //
-// An output whose expression resolves to nothing leaves the name unset rather
-// than failing the request. The error surfaces where the value is consumed,
-// which is where it means something.
+// An output whose expression resolves to nothing contributes nothing under that
+// name rather than failing the request, so the name is left as it was. The
+// problem surfaces where the value is consumed, which is where it means
+// something.
 func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Result) error {
 	// Assigned only once every expression has evaluated, so a request that fails
 	// partway contributes nothing rather than the outputs before the bad one.

@@ -25,13 +25,7 @@ func postPanel(t *testing.T, s *Server, history string, open ...string) string {
 	return w.Body.String()
 }
 
-// A row for a run the server has swept is whatever the browser posted, which is
-// the design. The link is the one part of it drawn as an address rather than as
-// text, so it is the one part klyft checks before drawing.
-//
-// Not a hole: getting a crafted row into that storage needs same-origin control
-// of the browser already. It is that klyft should not present a link it did not
-// write as its own record of what happened.
+// See ownResultPath for why a posted row's link is checked and its text is not.
 func TestThePanelOnlyLinksWhereKlyftWrites(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())

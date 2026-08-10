@@ -235,10 +235,6 @@
 
 {{define "widget-button"}}
 <div class="flex h-full items-center">
-  {{/* Opening a klyft is navigation, so it is a link: middle click, copy the
-       address and see where it goes all work, and none of them do on a button
-       that assigns to window.location. A disabled one stays a button, because
-       an anchor cannot be disabled and would simply still work. */}}
   {{if and .ConfirmID (not .Disabled)}}
     <button type="button" class="k-btn {{.ButtonClass}} w-full"
             popovertarget="{{.ConfirmID}}">
@@ -246,6 +242,11 @@
     </button>
     {{template "confirm-popover" .ActionView}}
   {{else if and .Href (not .Disabled)}}
+    {{/* Opening a klyft is navigation, so it is a link: middle click, copy the
+         address and see where it goes all work, and none of them do on a
+         button that assigns to window.location. A disabled one falls through
+         to a button, because an anchor cannot be disabled and would still
+         work. */}}
     <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full">
       {{template "widget-button-face" .}}
     </a>

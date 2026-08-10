@@ -471,6 +471,48 @@ func TestACrossSiteSubresourceCannotDrawAPage(t *testing.T) {
 	}
 }
 
+// A browser too old to send Sec-Fetch-Site still sends Origin on a cross-origin
+// subresource: Safari up to 16.3 and Firefox before 90 both do. Reading only
+// Sec-Fetch-Site and taking its absence for consent makes the guard a no-op on
+// exactly the browsers that announce themselves.
+//
+// The POST side has always asked. This is the same question on the GET side.
+func TestAnOldBrowsersCrossOriginGetIsRefused(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, tc := range []struct {
+		name, origin string
+		wantStatus   int
+		wantUpstream bool
+	}{
+		{"another site's origin", "http://evil.example", http.StatusForbidden, false},
+		{"klyft's own origin", "http://" + localHost, http.StatusOK, true},
+		{"no origin at all, a scripted client", "", http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(up.calls())
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/views/dash", nil)
+			r.Host = localHost
+			r.AddCookie(unlocked())
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			// No Sec-Fetch-* at all, which is the whole point.
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("got %d, want %d", w.Code, tc.wantStatus)
+			}
+			if reached := len(up.calls()) > before; reached != tc.wantUpstream {
+				t.Errorf("reached the upstream = %v, want %v", reached, tc.wantUpstream)
+			}
+		})
+	}
+}
+
 // A command-line client sends neither header, and refusing it would break
 // anything scripted against a klyft instance.
 func TestARequestWithNoBrowserHeadersIsAllowed(t *testing.T) {

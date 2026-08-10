@@ -130,27 +130,49 @@ const (
 func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
-			// same-site, not just cross-site: the cookie is shared across a
-			// registrable domain, so a neighbouring subdomain counts as another
-			// site here even though the browser does not call it one.
-			if site != fetchSameOrigin && site != fetchNone {
-				http.Error(w, "refused a cross-site request", http.StatusForbidden)
+			if !fetchSiteIsOwn(site) {
+				http.Error(w, refusedCrossSite, http.StatusForbidden)
 				return
 			}
-		} else if origin := r.Header.Get("Origin"); origin != "" {
-			// Older browsers send no Sec-Fetch-Site. Origin is absent on a
-			// same-origin form post from some of them, so only a mismatch is a
-			// refusal; a missing one leaves a command-line client working.
-			//
-			// Host only, deliberately. klyft serves plain HTTP, so behind a proxy
-			// terminating TLS the browser's origin is https and klyft's is not.
-			if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
-				http.Error(w, "refused a cross-site request", http.StatusForbidden)
-				return
-			}
+		} else if !originMatchesHost(r) {
+			http.Error(w, refusedCrossSite, http.StatusForbidden)
+			return
 		}
 		h(w, r)
 	}
+}
+
+// refusedCrossSite is what both middlewares say, so a reader who sees it in a
+// log or a network pane finds one answer.
+const refusedCrossSite = "refused a cross-site request"
+
+// fetchSiteIsOwn reports whether the browser called this klyft's own request.
+//
+// One predicate, because both middlewares decide from it and one of them says
+// no where the other says yes. Two spellings of that would be two answers to a
+// security question, and nothing would fail.
+//
+// same-site counts as another site: the cookie is shared across a registrable
+// domain, so a neighbouring subdomain reaches it even though the browser does
+// not call that cross-site.
+func fetchSiteIsOwn(site string) bool {
+	return site == fetchSameOrigin || site == fetchNone
+}
+
+// originMatchesHost is the fallback for a browser that sends no Sec-Fetch-Site.
+//
+// Origin is absent on a same-origin form post from some of them, so only a
+// mismatch is a refusal; a missing one leaves a command-line client working.
+//
+// Host only, deliberately. klyft serves plain HTTP, so behind a proxy
+// terminating TLS the browser's origin is https and klyft's is not.
+func originMatchesHost(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host == r.Host
 }
 
 // pageOnly refuses a GET that another site made for a subresource.
@@ -170,13 +192,22 @@ func pageOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		site := r.Header.Get("Sec-Fetch-Site")
 		switch {
-		case site == "" || site == fetchSameOrigin || site == fetchNone:
-			// klyft's own page, a typed address, or a browser too old to say.
+		// A browser too old to send Sec-Fetch-Site still sends Origin on any
+		// cross-origin subresource, so the absence of one is only an answer once
+		// the other has been asked. Without this, the middleware is a no-op on
+		// exactly the browsers that do announce themselves.
+		case site == "":
+			if !originMatchesHost(r) {
+				http.Error(w, refusedCrossSite, http.StatusForbidden)
+				return
+			}
+		case fetchSiteIsOwn(site):
+			// klyft's own page, or a typed address.
 		case r.Header.Get("Sec-Fetch-Mode") == fetchNavigate &&
 			r.Header.Get("Sec-Fetch-Dest") == fetchDocument:
 			// A person following a link, who will see the page it draws.
 		default:
-			http.Error(w, "refused a cross-site request", http.StatusForbidden)
+			http.Error(w, refusedCrossSite, http.StatusForbidden)
 			return
 		}
 		h(w, r)

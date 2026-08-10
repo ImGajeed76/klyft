@@ -531,3 +531,32 @@ func TestAFinishedRunWithNoResultStillOffersAPrimaryAction(t *testing.T) {
 		}
 	})
 }
+
+// A post klyft will not read is refused, on both klyft screens.
+//
+// A klyft keeps no session: every answer collected so far travels in each post.
+// So a body over the limit is not an empty form, it is all of them, and the
+// submit screen is the one place a klyft writes. Reading none of it and going
+// ahead would fire the write with nothing in it.
+func TestAnOversizedKlyftPostIsRefusedRatherThanEmptied(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	big := url.Values{formField(0, "target"): {strings.Repeat("x", maxFormBytes+1)}}
+
+	for _, c := range []struct{ what, path string }{
+		{"a step", "/klyfts/flow"},
+		{"the submit", "/klyfts/flow/submit"},
+	} {
+		w := post(t, s, c.path, big, unlocked())
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s answered %d, want %d, so the answers were dropped silently",
+				c.what, w.Code, http.StatusRequestEntityTooLarge)
+		}
+	}
+
+	// The point of refusing the submit: nothing was started.
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("the submit fired %v on answers klyft never read", calls)
+	}
+}

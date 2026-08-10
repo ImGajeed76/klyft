@@ -89,7 +89,13 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, _, _ := s.formState(w, r)
+	values, _, _, err := s.formState(w, r)
+	if err != nil {
+		// Before anything is started. A submit is the one place a klyft writes,
+		// and firing it on answers klyft could not read would run it with none.
+		s.answersTooLarge(w)
+		return
+	}
 
 	// Every step, not just the last one. Reaching submit means passing each gate
 	// on the way, but nothing forces a caller to have walked the flow at all.

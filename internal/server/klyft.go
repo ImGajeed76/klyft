@@ -31,7 +31,11 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, from, to := s.formState(w, r)
+	values, from, to, err := s.formState(w, r)
+	if err != nil {
+		s.answersTooLarge(w)
+		return
+	}
 
 	// Going forward is the only direction that has to be earned. Back must
 	// always work, or a mistake three steps ago becomes a dead end.
@@ -48,11 +52,18 @@ func (s *Server) handleKlyft(w http.ResponseWriter, r *http.Request) {
 //
 // from is where the browser is, to is where Next or Back is asking to go. The
 // direction of travel is what lets a step be checked before it is left.
-func (s *Server) formState(w http.ResponseWriter, r *http.Request) (values formValues, from, to int) {
+//
+// A body klyft will not read is reported rather than treated as an empty form.
+// A klyft's whole in-progress state travels in this post, so silently reading
+// none of it puts the reader back on step one with every answer gone, and on
+// the submit path it fires the write with nothing in it.
+func (s *Server) formState(
+	w http.ResponseWriter, r *http.Request,
+) (values formValues, from, to int, err error) {
 	values = make(formValues)
 
 	if err := readForm(w, r); err != nil {
-		return values, 0, 0
+		return values, 0, 0, err
 	}
 	// The posted body only. r.Form merges the query into it, and a klyft opened
 	// from a row button carries its prefill there under bare names, which match
@@ -85,7 +96,13 @@ func (s *Server) formState(w http.ResponseWriter, r *http.Request) (values formV
 			values.Set(field, query.Get(name))
 		}
 	}
-	return values, from, to
+	return values, from, to, nil
+}
+
+// answersTooLarge says the post was refused, in the one wording both klyft
+// screens use.
+func (s *Server) answersTooLarge(w http.ResponseWriter) {
+	http.Error(w, "these answers are too large to read", http.StatusRequestEntityTooLarge)
 }
 
 // complaint names one control that is not ready, and why.

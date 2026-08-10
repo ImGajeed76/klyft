@@ -125,10 +125,6 @@ cores = 2
 			wantHeader: map[string]string{"Content-Type": "application/json"},
 		},
 		{
-			// Which JSON media type a body is belongs to the API. klyft encodes
-			// JSON, which is why it names one at all, but merge-patch and every
-			// `application/vnd.*+json` are JSON an upstream reads by its own
-			// name, so a declared one has to survive to the wire.
 			name:   "a declared content type is not replaced",
 			global: baseGlobal,
 			request: `
@@ -146,6 +142,27 @@ path = "/deployments/1"
 			wantURL:    "https://skiff.example.test/v1/deployments/1",
 			wantBody:   `{"replicas":3}`,
 			wantHeader: map[string]string{"Content-Type": "application/merge-patch+json"},
+		},
+		{
+			// Declaring it empty is still declaring it, so klyft has been told
+			// not to name one.
+			name:   "a content type declared empty is not filled in",
+			global: baseGlobal,
+			request: `
+[send]
+method = "POST"
+path = "/deployments"
+
+  [send.header]
+  "Content-Type" = ""
+
+  [send.body]
+  replicas = 3
+`,
+			wantMethod: "POST",
+			wantURL:    "https://skiff.example.test/v1/deployments",
+			wantBody:   `{"replicas":3}`,
+			wantHeader: map[string]string{"Content-Type": ""},
 		},
 		{
 			name:   "query parameters",

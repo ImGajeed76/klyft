@@ -2322,6 +2322,53 @@ source = "{{ items }}"
 	}
 }
 
+// The same missing field, written as interpolation instead of concatenation.
+//
+// This is the shape that reads as a lie rather than as a gap. Concatenating a
+// missing name errors, so the whole question comes out empty and is obviously
+// broken; interpolating one renders nothing in its slot, so the sentence around
+// it survives and goes on asserting. "has  attached volumes" is a claim about a
+// row klyft has no volume count for at all.
+func TestAnInterpolatedMissingFieldDoesNotAssertWhatKlyftDoesNotKnow(t *testing.T) {
+	up := newUpstreamWith(t, `{"data":[{"service":"web","volumes":3},{"service":"api"}]}`)
+
+	files := fixture()
+	files["views/dash.toml"] = `
+title = "Dash"
+
+[[request]]
+use = "read"
+
+[[widget]]
+type = "table"
+source = "{{ items }}"
+
+  [[widget.column]]
+  label = "Delete"
+  type = "button"
+  style = "destructive"
+  request = "write"
+  confirm = "DANGER: {{ service }} has {{ volumes }} attached volumes"
+
+    [widget.column.input]
+    target = "{{ service }}"
+`
+	s := newServer(t, up, files)
+	body := get(t, s, "/views/dash", unlocked()).Body.String()
+
+	if !strings.Contains(body, "DANGER: web has 3 attached volumes") {
+		t.Error("the complete row lost its question")
+	}
+	if !strings.Contains(body, "DANGER: api has undefined attached volumes") {
+		t.Errorf("the incomplete row does not name what is missing:\n%s", body)
+	}
+	// The exact sentence this exists to prevent: the claim with its number
+	// silently removed, which reads as though klyft counted and found none.
+	if strings.Contains(body, "DANGER: api has  attached volumes") {
+		t.Error("the question asserts a volume count klyft never had")
+	}
+}
+
 // A button that opens a klyft draws as an anchor, and an anchor once carried no
 // confirmation at all: the config declared one and klyft never asked it. Both
 // shapes go through the same popover now, so this pins the anchor branch.

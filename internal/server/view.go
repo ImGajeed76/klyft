@@ -490,10 +490,15 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string
 
 // confirmText renders the question a button asks before it fires.
 //
-// A declared confirm always renders something, because an empty question draws
-// a button that asks nothing. The text as written; then with `undefined` where
-// a name was missing; failing that the expression's own source. Every one of
-// those asks.
+// A missing name is filled in before rendering rather than after it comes out
+// empty, because a question is usually part sentence: "DANGER: {{ service }} has
+// {{ volumes }} attached volumes" with no volumes still renders non-empty, and
+// what it renders is the claim with a hole in it. Filling first turns that into
+// "has undefined attached volumes", which is the same warning admitting what it
+// does not know.
+//
+// The expression's own source is the last resort, for when even that comes out
+// empty. It asks something, which is the whole point of the field.
 //
 // `style` is not consulted. It says how to draw a button, not what pressing it
 // does, and a sentence built from it would appear in no file.
@@ -501,11 +506,8 @@ func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
 	if a.Confirm.IsZero() {
 		return ""
 	}
-	if text := s.text(a.Confirm, scope); text != "" {
-		return text
-	}
 	if !a.Confirm.IsExpr() {
-		return ""
+		return s.text(a.Confirm, scope)
 	}
 	src := string(a.Confirm.Expr)
 	if text := s.renderUndefined(src, scope); text != "" {
@@ -519,7 +521,7 @@ func (s *Server) confirmText(a config.Action, scope eval.Scope) string {
 // missing and "owned by " reads like the value is empty.
 const undefinedValue = "undefined"
 
-// renderUndefined retries an expression with its missing names filled in.
+// renderUndefined evaluates an expression with its missing names filled in.
 //
 // Only the names it reads, and only those the scope does not already hold, so
 // nothing that did resolve is disturbed. A name reached through a member access

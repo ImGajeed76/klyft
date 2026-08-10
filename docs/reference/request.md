@@ -239,7 +239,9 @@ The name `response` holds the parsed body. It is available here, in `[meta]`, in
     It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.
 
 !!! note "An output that resolves to nothing is not an error"
-    It leaves the name unset. The problem surfaces where the value is used, which is where it means something.
+    It contributes nothing under that name, so the name is left as it was. Usually that means unset, and the problem surfaces where the value is used, which is where it means something.
+
+    Worth knowing when two blocks declare the same name: the second resolving to nothing does not clear it, it leaves the first one's value standing. Blocks are merged, and a block that produced nothing has nothing to merge.
 
 ## `[meta]`
 

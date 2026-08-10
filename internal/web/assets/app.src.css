@@ -1087,24 +1087,6 @@
     background: rgb(0 0 0 / 0.5);
   }
 
-  .k-dialog {
-    width: min(26rem, calc(100vw - 2rem));
-    /* A run with several steps overflows, and the Close button is at the
-       bottom, so without this there is no way back out of it. */
-    max-height: calc(100vh - 4rem);
-    overflow-y: auto;
-    padding: 1.25rem;
-    color: var(--color-foreground);
-    /* The browser centres a modal dialog with margin: auto, and preflight
-       zeroes margin on everything. Without this the dialog opens in the corner
-       looking like a rendering fault. */
-    margin: auto;
-  }
-
-  .k-dialog::backdrop {
-    background: rgb(0 0 0 / 0.5);
-  }
-
   /* Checkbox and radio ------------------------------------------------------ */
   /* The browser's own marks do not follow the theme and vary by platform, so
      they are replaced. The input keeps its real type, so keyboard behaviour,

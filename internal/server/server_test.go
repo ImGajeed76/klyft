@@ -557,16 +557,6 @@ target = "{{ renamed }}"
 	}
 }
 
-// An id that names no run is a 404, never an empty run.
-func TestUnknownRunIsNotFound(t *testing.T) {
-	up := newUpstream(t)
-	s := newServer(t, up, fixture())
-
-	if w := get(t, s, "/runs/0123456789abcdef", unlocked()); w.Code != http.StatusNotFound {
-		t.Errorf("got %d, want %d", w.Code, http.StatusNotFound)
-	}
-}
-
 // Validation runs before the swap, so a broken edit leaves the running config
 // alone and the server carries on serving it.
 func TestReloadRefusesABrokenConfigAndKeepsServing(t *testing.T) {
@@ -1511,9 +1501,12 @@ func TestARunReportsItsKind(t *testing.T) {
 	_, rest, _ := strings.Cut(w.Body.String(), "/run/")
 	id, _, _ := strings.Cut(rest, `"`)
 
-	got := get(t, s, "/runs/"+strings.TrimSpace(id), unlocked())
-	if !strings.Contains(got.Body.String(), `"kind":"`+KindKlyft+`"`) {
-		t.Errorf("the run does not report its kind: %s", got.Body.String())
+	// The kind decides the row's whole shape, so it is visible as the klyft
+	// icon and the expander rather than as a word.
+	body := postPanel(t, s,
+		`[{"id":"`+strings.TrimSpace(id)+`","request":"flow","kind":"`+KindKlyft+`","done":true,"outcome":"ok"}]`)
+	if !strings.Contains(body, "k-run-open") {
+		t.Errorf("a klyft run did not draw as one: %s", body)
 	}
 }
 

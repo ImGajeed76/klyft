@@ -4,12 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
 	"github.com/ImGajeed76/klyft/internal/run"
-	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // handleAction fires one request and returns its run id immediately.
@@ -63,16 +61,13 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	writeRunStarted(w, id, name)
 }
 
-// Field names in the run JSON, shared by the response body and the htmx event
-// so the browser reads one shape however a run was started.
+// The keys klyft answers a started run with, and repeats in the htmx event that
+// tells the panel to record it. Spelled once, because the browser reads the two
+// as one shape: see recordRun in app.js.
 const (
 	fieldID      = "id"
 	fieldRequest = "request"
 	fieldKind    = "kind"
-	fieldBadge   = "badge"
-	fieldTitle   = "title"
-	fieldDetails = "details"
-	fieldResult  = "result"
 )
 
 // writeRunStarted answers a started run.
@@ -94,75 +89,6 @@ func runStartedTrigger(id, name, kind string) string {
 	return `{"klyft:run-started":{"` + fieldID + `":"` + id +
 		`","` + fieldRequest + `":"` + name +
 		`","` + fieldKind + `":"` + kind + `"}}`
-}
-
-// handleRun reports on a run by its id.
-func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-
-	run, ok := s.runs.Get(id)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	// The badge class travels with the outcome. The run panel is the one place
-	// the browser builds DOM itself, and a second copy of this mapping in
-	// JavaScript is a copy that drifts: it already lacked "pending" and agreed
-	// with the server only by falling through to a default that happened to
-	// match.
-	body := map[string]any{
-		fieldID:      run.ID,
-		fieldRequest: run.Request,
-		fieldKind:    run.Kind,
-		fieldTitle:   run.Title,
-		fieldDetails: run.Details,
-		"outcome":    run.Outcome,
-		fieldBadge:   web.BadgeClassForOutcome(run.Outcome),
-		"done":       run.Done(),
-		"started":    run.Started.UTC().Format(time.RFC3339),
-	}
-	if run.Message != "" {
-		body["message"] = run.Message
-	}
-	if run.Status != 0 {
-		body["status"] = run.Status
-	}
-	if run.Polls > 0 {
-		body["polls"] = run.Polls
-	}
-	if len(run.Steps) > 0 {
-		steps := make([]map[string]any, 0, len(run.Steps))
-		for _, st := range run.Steps {
-			step := map[string]any{
-				fieldRequest: st.Request,
-				fieldTitle:   st.Title,
-				fieldDetails: st.Details,
-				"outcome":    st.Outcome,
-				fieldBadge:   web.BadgeClassForOutcome(st.Outcome),
-			}
-			if st.Message != "" {
-				step["message"] = st.Message
-			}
-			if elapsed := roundElapsed(st.Elapsed); elapsed != "" {
-				step["elapsed"] = elapsed
-			}
-			steps = append(steps, step)
-		}
-		body["steps"] = steps
-	}
-	if run.Done() {
-		body["elapsed"] = roundElapsed(run.Finished.Sub(run.Started))
-
-		// Sent rather than derived in the browser, because the panel cannot see
-		// the config.
-		if href := s.resultHref(run); href != "" {
-			body[fieldResult] = href
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, body)
 }
 
 // scopeFromQuery turns a button's wired inputs into a scope.

@@ -111,7 +111,6 @@ func (s *Server) routes() {
 	s.router.HandleFunc("POST /unlock", sameSiteOnly(s.handleUnlockSubmit))
 	s.router.HandleFunc("POST /forget", sameSiteOnly(s.handleForget))
 	s.router.HandleFunc("POST /theme", sameSiteOnly(s.handleTheme))
-	s.router.HandleFunc("GET /runs/{id}", s.handleRun)
 	s.router.HandleFunc("POST /runs", sameSiteOnly(s.handleRunPanel))
 	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
 }

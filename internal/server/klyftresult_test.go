@@ -325,8 +325,9 @@ target = "{{ target }}"
 
 	want := "/klyfts/flow/result/"
 
+	// Asked through the panel, which is the only thing that draws the link.
 	id := submitFlow(t, s, "web-01")
-	if body := get(t, s, "/runs/"+id, unlocked()).Body.String(); !strings.Contains(body, want) {
+	if body := panelFor(t, s, id, KindKlyft); !strings.Contains(body, want) {
 		t.Errorf("a klyft with meta offers no result href: %s", body)
 	}
 
@@ -334,7 +335,7 @@ target = "{{ target }}"
 	w := post(t, s, "/klyfts/plain/submit",
 		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
 	plain := awaitSubmit(t, s, w.Body.String())
-	if body := get(t, s, "/runs/"+plain, unlocked()).Body.String(); strings.Contains(body, "/result/") {
+	if body := panelFor(t, s, plain, KindKlyft); strings.Contains(body, "/result/") {
 		t.Errorf("a klyft with no meta offers a result href: %s", body)
 	}
 
@@ -346,9 +347,17 @@ target = "{{ target }}"
 	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
 		t.Fatalf("the action did not answer with a run: %v", err)
 	}
-	if body := get(t, s, "/runs/"+started.ID, unlocked()).Body.String(); strings.Contains(body, "/result/") {
+	awaitRun(t, s, started.ID)
+	if body := panelFor(t, s, started.ID, KindRequest); strings.Contains(body, "/result/") {
 		t.Errorf("a request run offers a result href: %s", body)
 	}
+}
+
+// panelFor draws the panel for one run, the way a browser holding that id does.
+func panelFor(t *testing.T, s *Server, id, kind string) string {
+	t.Helper()
+	return postPanel(t, s,
+		`[{"id":"`+id+`","request":"flow","kind":"`+kind+`","done":true,"outcome":"ok"}]`)
 }
 
 // The id is the capability, so this is not about privacy. It is about the page

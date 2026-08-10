@@ -238,7 +238,6 @@ func TestReadingAFinishedRunNeedsNoCredential(t *testing.T) {
 	id := submitFlow(t, s, "web-01")
 
 	for _, path := range []string{
-		"/runs/" + id,
 		"/klyfts/flow/run/" + id,
 		"/klyfts/flow/result/" + id,
 	} {

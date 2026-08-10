@@ -159,7 +159,7 @@ func TestARubbishHistoryDrawsAnEmptyPanel(t *testing.T) {
 }
 
 // The panel posts under the names the script fills in. See
-// TestTheScriptFillsInTheFieldThePanelPostsUnder for the other end.
+// TestTheScriptAndTheMarkupUseTheDeclaredNames for the other end.
 func TestThePanelPostsUnderTheDeclaredNames(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())

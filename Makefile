@@ -1,4 +1,4 @@
-.PHONY: check check-fast fmt lint dead prose static test race test-root lint-docs \
+.PHONY: check check-fast fmt lint dead prose xref static test race test-root lint-docs \
         build clean tools css css-watch icons
 
 # Pinned so every checkout and CI run lints identically. Bump these to upgrade;
@@ -80,7 +80,7 @@ css-watch: $(TWSTAMP)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --watch
 
 # The gate. Run this before every commit.
-check: fmt lint dead prose static test race
+check: fmt lint dead prose xref static test race
 
 # While iterating. Skips the slower whole-repo lint pass.
 check-fast: fmt
@@ -136,6 +136,29 @@ prose:
 	    --exclude=AGENTS.md --exclude-dir=docslint \
 	    '[\x{2013}\x{2014}]' . \
 	  || { echo "an em or en dash is banned; see AGENTS.md"; exit 1; }
+
+# Comments here point at the test that pins the thing being described, about
+# fifty times, and a rename turns one into a name that no longer exists. The
+# comment still reads as though it were true, which is the failure mode: a
+# reader goes looking, finds nothing, and cannot tell whether the test was
+# renamed or the guarantee was dropped.
+#
+# Comment lines only, so a type or variable named TestFoo is not mistaken for a
+# reference. Test with a capital after it, so the plain word Tests is not.
+xref:
+	@defined=$$(grep -rh --include='*_test.go' --exclude-dir=bin --exclude-dir=tmp \
+	     -oE '^func Test[A-Za-z0-9_]+' . | sed 's/^func //' | sort -u); \
+	 missing=$$(grep -rh --include='*.go' --exclude-dir=bin --exclude-dir=tmp \
+	     -E '^[[:space:]]*//' . \
+	   | grep -ohE '\bTest[A-Z][A-Za-z0-9_]*' | sort -u \
+	   | while read -r name; do \
+	       printf '%s\n' "$$defined" | grep -qx "$$name" || echo "$$name"; \
+	     done); \
+	 if [ -n "$$missing" ]; then \
+	   echo "$$missing"; \
+	   echo "a comment names a test that does not exist; rename it or drop it"; \
+	   exit 1; \
+	 fi
 
 # klyft's docs are docomd, and the only way to know a doco parses into the shape
 # its author meant is to parse it the way docolin does. tools/docslint carries a

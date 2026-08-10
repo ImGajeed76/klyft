@@ -262,9 +262,13 @@ func (s *Server) resultHref(rec *Run) string {
 	return klyftResultHref(k, rec.ID)
 }
 
+// klyftResultPrefix begins every result screen's address. Written once because
+// the panel checks for it: a link it draws has to be one klyft wrote.
+const klyftResultPrefix = "/klyfts/"
+
 // klyftResultHref is where a finished run's result screen lives.
 func klyftResultHref(k *config.Klyft, runID string) string {
-	return "/klyfts/" + k.ID + "/result/" + runID
+	return klyftResultPrefix + k.ID + "/result/" + runID
 }
 
 // klyftRun fetches a run and refuses one that belongs to something else.

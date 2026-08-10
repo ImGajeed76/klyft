@@ -25,6 +25,34 @@ func postPanel(t *testing.T, s *Server, history string, open ...string) string {
 	return w.Body.String()
 }
 
+// A row for a run the server has swept is whatever the browser posted, which is
+// the design. The link is the one part of it drawn as an address rather than as
+// text, so it is the one part klyft checks before drawing.
+//
+// Not a hole: getting a crafted row into that storage needs same-origin control
+// of the browser already. It is that klyft should not present a link it did not
+// write as its own record of what happened.
+func TestThePanelOnlyLinksWhereKlyftWrites(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	body := postPanel(t, s, `[
+	  {"id":"a1","request":"flow","kind":"klyft","done":true,"outcome":"ok",
+	   "title":"Mine","result":"/klyfts/flow/result/a1"},
+	  {"id":"a2","request":"flow","kind":"klyft","done":true,"outcome":"ok",
+	   "title":"Theirs","result":"https://evil.example/x"}
+	]`)
+
+	if !strings.Contains(body, `href="/klyfts/flow/result/a1"`) {
+		t.Errorf("klyft's own result link was dropped:\n%s", body)
+	}
+	// Only as an address. The history field echoes the row back for the browser
+	// to store again, which is its own data and stays exactly as it sent it.
+	if strings.Contains(body, `href="https://evil.example/x"`) {
+		t.Errorf("the panel drew a link the browser supplied:\n%s", body)
+	}
+}
+
 // A run the browser remembers starting and the server has no record of is the
 // case the whole merge exists for. It cannot be reported as finished, because
 // klyft does not know that, and it must stop claiming to be running, because a

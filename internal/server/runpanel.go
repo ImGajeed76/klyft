@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/run"
@@ -225,6 +226,24 @@ func (s *Server) storedFromRun(rec *Run) storedRun {
 	return out
 }
 
+// ownResultPath keeps a result link only if it is one klyft writes.
+//
+// The row for a run the server no longer holds is whatever the browser posted,
+// which is the design: the browser is the durable record. The link is the one
+// part of it klyft renders as an address rather than as text, so it is the one
+// part worth checking. klyft only ever writes its own result path, and a row in
+// klyft's panel should not send a reader somewhere klyft did not choose.
+//
+// Not a hole being closed. Reaching this needs same-origin control of the
+// browser's storage already, and html/template refuses a javascript: URL on its
+// own. This is about the addresses it would render happily.
+func ownResultPath(href string) string {
+	if strings.HasPrefix(href, klyftResultPrefix) {
+		return href
+	}
+	return ""
+}
+
 // runRowView renders one merged run.
 func (s *Server) runRowView(item storedRun, expanded map[string]bool) web.RunRowView {
 	row := web.RunRowView{
@@ -236,7 +255,7 @@ func (s *Server) runRowView(item storedRun, expanded map[string]bool) web.RunRow
 		Elapsed:    elapsedOr(item.Elapsed, item.Started, item.Done),
 		Message:    item.Message,
 		IsKlyft:    item.Kind == KindKlyft,
-		ResultHref: item.Result,
+		ResultHref: ownResultPath(item.Result),
 		Details:    item.Details,
 		StepsID:    "run-steps-" + item.ID,
 		Expanded:   expanded[item.ID],

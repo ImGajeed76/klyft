@@ -420,6 +420,57 @@ view = "dash"
 	}
 }
 
+// Drawing a view or a step runs the config's request blocks, and klyft cannot
+// tell a read from a write. So a GET is as good as a POST to another page: an
+// image tag pointed at a klyft fires its blocks with values from the query, no
+// click and nothing to see. A shared link still has to work, so the test is the
+// difference between a navigation and a subresource.
+func TestACrossSiteSubresourceCannotDrawAPage(t *testing.T) {
+	up := newUpstream(t)
+	s := newServer(t, up, fixture())
+
+	for _, tc := range []struct {
+		name             string
+		site, mode, dest string
+		wantStatus       int
+		wantUpstream     bool
+	}{
+		{"an image on a page you visited", "cross-site", "no-cors", "image", http.StatusForbidden, false},
+		{"a script tag", "cross-site", "no-cors", "script", http.StatusForbidden, false},
+		{"an iframe", "cross-site", "navigate", "iframe", http.StatusForbidden, false},
+		{"a sibling subdomain fetching it", "same-site", "cors", "empty", http.StatusForbidden, false},
+		{"a link somebody shared", "cross-site", "navigate", "document", http.StatusOK, true},
+		{"klyft's own page", "same-origin", "cors", "empty", http.StatusOK, true},
+		{"a typed address", "none", "navigate", "document", http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(up.calls())
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/views/dash", nil)
+			r.Host = localHost
+			// Carried deliberately. A Strict cookie would not ride a real
+			// cross-site request, but what is under test is the middleware's
+			// decision, not the cookie policy, and an instance reading its
+			// credentials from `env` has no cookie to withhold.
+			r.AddCookie(unlocked())
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+			r.Header.Set("Sec-Fetch-Mode", tc.mode)
+			r.Header.Set("Sec-Fetch-Dest", tc.dest)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("got %d, want %d", w.Code, tc.wantStatus)
+			}
+			// The status alone would pass if klyft refused after running the
+			// blocks, which is the half that actually matters.
+			if reached := len(up.calls()) > before; reached != tc.wantUpstream {
+				t.Errorf("reached the upstream = %v, want %v", reached, tc.wantUpstream)
+			}
+		})
+	}
+}
+
 // A command-line client sends neither header, and refusing it would break
 // anything scripted against a klyft instance.
 func TestARequestWithNoBrowserHeadersIsAllowed(t *testing.T) {

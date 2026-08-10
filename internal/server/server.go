@@ -101,8 +101,8 @@ func (s *Server) routes() {
 
 	s.router.HandleFunc("GET /favicon.svg", s.handleFavicon)
 	s.router.HandleFunc("GET /{$}", s.handleIndex)
-	s.router.HandleFunc("GET /views/{id}", s.handleView)
-	s.router.HandleFunc("GET /klyfts/{id}", s.handleKlyft)
+	s.router.HandleFunc("GET /views/{id}", pageOnly(s.handleView))
+	s.router.HandleFunc("GET /klyfts/{id}", pageOnly(s.handleKlyft))
 	s.router.HandleFunc("POST /klyfts/{id}", sameSiteOnly(s.handleKlyft))
 	s.router.HandleFunc("POST /klyfts/{id}/submit", sameSiteOnly(s.handleKlyftSubmit))
 	s.router.HandleFunc("GET /klyfts/{id}/run/{run}", s.handleKlyftRun)
@@ -116,6 +116,16 @@ func (s *Server) routes() {
 	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
 }
 
+// The Sec-Fetch-* words klyft reads, spelled once. Two middlewares decide from
+// the same vocabulary, and a browser's answer means nothing if they disagree
+// about how it is written.
+const (
+	fetchSameOrigin = "same-origin"
+	fetchNone       = "none"
+	fetchNavigate   = "navigate"
+	fetchDocument   = "document"
+)
+
 // sameSiteOnly refuses a post that another site caused the browser to make.
 //
 // klyft has no session to hang a CSRF token on, so this reads what the browser
@@ -128,7 +138,7 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 			// same-site, not just cross-site: the cookie is shared across a
 			// registrable domain, so a neighbouring subdomain counts as another
 			// site here even though the browser does not call it one.
-			if site != "same-origin" && site != "none" {
+			if site != fetchSameOrigin && site != fetchNone {
 				http.Error(w, "refused a cross-site request", http.StatusForbidden)
 				return
 			}
@@ -143,6 +153,36 @@ func sameSiteOnly(h http.HandlerFunc) http.HandlerFunc {
 				http.Error(w, "refused a cross-site request", http.StatusForbidden)
 				return
 			}
+		}
+		h(w, r)
+	}
+}
+
+// pageOnly refuses a GET that another site made for a subresource.
+//
+// Drawing a view or a step runs the config's request blocks, and klyft cannot
+// tell a read from a write: a GET deletes things in plenty of APIs, and a klyft
+// takes its step 0 values from the query. So `<img src="http://klyft/klyfts/x
+// ?target=y">` on any page a person visits fires that work, with no click and
+// nothing to see. sameSiteOnly covers the same hole on every POST; this is the
+// GET half of it.
+//
+// A navigation is still allowed from anywhere, because a link to a klyft in a
+// chat window is an ordinary way to reach one and the person following it sees
+// what happens. An image, a script, a stylesheet or an iframe is not that, and
+// no legitimate one of those addresses a view.
+func pageOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		site := r.Header.Get("Sec-Fetch-Site")
+		switch {
+		case site == "" || site == fetchSameOrigin || site == fetchNone:
+			// klyft's own page, a typed address, or a browser too old to say.
+		case r.Header.Get("Sec-Fetch-Mode") == fetchNavigate &&
+			r.Header.Get("Sec-Fetch-Dest") == fetchDocument:
+			// A person following a link, who will see the page it draws.
+		default:
+			http.Error(w, "refused a cross-site request", http.StatusForbidden)
+			return
 		}
 		h(w, r)
 	}

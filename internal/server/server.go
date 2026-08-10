@@ -148,9 +148,8 @@ const refusedCrossSite = "refused a cross-site request"
 
 // fetchSiteIsOwn reports whether the browser called this klyft's own request.
 //
-// One predicate, because both middlewares decide from it and one of them says
-// no where the other says yes. Two spellings of that would be two answers to a
-// security question, and nothing would fail.
+// One predicate, because both middlewares decide from it. Two spellings would
+// be two answers to a security question, and nothing would fail.
 //
 // same-site counts as another site: the cookie is shared across a registrable
 // domain, so a neighbouring subdomain reaches it even though the browser does

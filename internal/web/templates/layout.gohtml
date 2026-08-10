@@ -238,8 +238,9 @@
 {{end}}
 
 
-{{/* What a redraw returns: the form, plus the count, which sits up in the
-     summary and so is not inside what the form replaces. */}}
+{{/* What a redraw returns: the form, plus the two pieces outside it. The count
+     sits in the summary and the clear button over it, so neither is inside what
+     the form replaces. */}}
 {{define "runpanel-swap"}}
 {{template "runpanel-body" .}}
 {{template "runs-count" .}}

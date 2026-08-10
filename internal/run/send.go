@@ -117,13 +117,6 @@ func (e *Executor) defaultTimeout() time.Duration {
 	return DefaultTimeout
 }
 
-// responseValue turns a response body into something expressions can read.
-//
-// The body and nothing else; the status sits beside it as `http_status`. See
-// config.BuiltinStatus.
-//
-// A body that is not JSON is exposed as text rather than being an error, since
-// plenty of APIs answer errors in HTML and a config should be able to say so.
 // putResponse puts a finished response into a scope.
 //
 // Every place that does this goes through here, so the runtime cannot drift
@@ -135,6 +128,13 @@ func putResponse(scope map[string]any, body []byte, status int) {
 	scope[config.BuiltinStatus] = status
 }
 
+// responseValue turns a response body into something expressions can read.
+//
+// The body and nothing else; the status sits beside it as `http_status`. See
+// config.BuiltinStatus.
+//
+// A body that is not JSON is exposed as text rather than being an error, since
+// plenty of APIs answer errors in HTML and a config should be able to say so.
 func responseValue(body []byte) any {
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err == nil {

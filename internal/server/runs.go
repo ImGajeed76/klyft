@@ -93,8 +93,9 @@ func runStartedTrigger(id, name, kind string) string {
 	})
 	if err != nil {
 		// Three strings into a map of strings. Unreachable, and an empty header
-		// is better than a malformed one: htmx ignores it and the panel picks
-		// the run up on its next draw.
+		// is better than a malformed one: htmx ignores it, and the run is
+		// simply never shown. It cannot be recovered from, because the action
+		// asks for no swap and this header is the only route to the id.
 		return ""
 	}
 	return string(out)

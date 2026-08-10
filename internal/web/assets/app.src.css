@@ -1068,7 +1068,9 @@
      because it needs no script to open: the button points at it by id, and
      Escape, a click outside and returning focus come with the element.
 
-     Centred by hand, since a popover is not laid out like a modal dialog. */
+     The margin is what centres it, and it has to be written out: the UA sheet
+     already says margin:auto, and preflight zeroes margin on everything, which
+     beats it. Without this the dialog opens in the corner. */
   .k-confirm {
     position: fixed;
     inset: 0;

@@ -35,10 +35,8 @@ func TestEveryKlyftClassNamedInSourceIsDefinedInTheStylesheet(t *testing.T) {
 // script, and every Go file in this package, since a widget whose class is
 // picked in Go names it there rather than in the markup.
 //
-// Every Go file rather than a list of them. quantity.go named eight classes
-// nothing checked, because the list said classes.go and a second file that
-// needed to be on it arrived later. A list is a thing to keep in step; a
-// directory is not.
+// Every Go file rather than a named list: a list is a thing to keep in step, so
+// a new file naming a class would go unchecked.
 func classSources(t *testing.T) map[string]string {
 	t.Helper()
 

@@ -169,17 +169,11 @@
     }, true);
   }
 
-  // --- Scroll ----------------------------------------------------------------
+  // --- Request errors --------------------------------------------------------
   //
-  // The scroll container is #scroller, which htmx never swaps, so editing a
-  // field leaves the position alone by construction rather than by restoring it
-  // afterwards. What is left is the opposite problem: some swaps really are a
-  // new surface, and arriving at one already scrolled halfway down is wrong.
-  //
-  // Which ones those are is declared by the markup, not guessed at here. A
-  // control carrying data-scroll-top is saying "this changes where you are".
   // htmx swaps nothing on a 4xx or 5xx, and an action button asks for no swap
-  // at all, so a refused action left the page identical to a successful one.
+  // at all, so without this a refused action leaves the page identical to a
+  // successful one.
   function initRequestErrors() {
     document.body.addEventListener("htmx:responseError", function (e) {
       var xhr = e.detail && e.detail.xhr;
@@ -222,6 +216,12 @@
     refreshPanel();
   }
 
+  // --- Scroll ----------------------------------------------------------------
+  //
+  // The scroll container is #scroller, which htmx never swaps, so editing a
+  // field leaves the position alone by construction rather than by restoring it
+  // afterwards. This is the opposite problem: the swaps that really are a new
+  // surface, where arriving already scrolled halfway down is wrong.
   function initScroll() {
     var keep = 0;
 

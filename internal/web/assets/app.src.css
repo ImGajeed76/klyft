@@ -1031,10 +1031,8 @@
     }
   }
 
-  /* A klyft's row expands to the requests it ran.
-     The expander is a checkbox because a checkbox posts: the panel redraws
-     itself while a run is going, and the server has to be told which rows were
-     open or every tick would collapse them under the reader.
+  /* A klyft's row expands to the requests it ran. See runpanel-row for why the
+     expander is a checkbox.
 
      Written out rather than using Tailwind's peer variant, which reaches only
      the checkbox's own siblings. The chevron sits inside the row, so one of

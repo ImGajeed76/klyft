@@ -16,13 +16,9 @@
 {{if .ThemeCSS}}<style>{{.ThemeCSS}}</style>{{end}}
 <script src="{{asset "htmx.min.js"}}" defer></script>
 <script src="{{asset "app.js"}}" defer></script>
-{{/* Runs before first paint so a dark-mode user never sees a white flash, and
-     only on the first visit: after that the cookie above has already said, and
-     the server rendered the class into the tag.
-
-     Inline because an external file would arrive too late, and script because
-     what it reads is the operating system's preference, which the server
-     cannot see and no config can carry. */}}
+{{/* Inline because an external file would arrive too late to beat first paint,
+     and script because what it reads is the operating system's preference,
+     which the server cannot see and no config can carry. */}}
 <script{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>
 (function () {
   var el = document.documentElement;

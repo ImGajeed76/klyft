@@ -10,18 +10,14 @@ import (
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
-// The run panel is drawn by the server from two sources: the runs it still
-// holds, and the history the browser posts up for the ones it has swept.
-//
-// The browser used to fetch each run as JSON and build the rows itself, which
-// was the one place in klyft that assembled its own DOM. It posts and swaps
-// like everything else now, and the poll and the render are one request.
+// The run panel. One request does both the poll and the draw: the browser posts
+// what it stored and swaps in the rows the server returns.
 
 // storedRun is one run as the browser kept it.
 //
-// The shape handleRun writes, read back. Fields the panel does not draw are
-// left out rather than parsed and ignored: what is not here cannot be rendered,
-// which is the useful half of not trusting this input.
+// The shape encodeHistory echoes back, read in again. Fields the panel does not
+// draw are left out rather than parsed and ignored: what is not here cannot be
+// rendered, which is the useful half of not trusting this input.
 type storedRun struct {
 	ID      string       `json:"id"`
 	Request string       `json:"request"`

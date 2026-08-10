@@ -69,10 +69,9 @@ func (s *Server) formState(r *http.Request) (values formValues, from, to int) {
 	// the browser is and the last is where it wants to go. On the very first GET
 	// there is neither, and both stay at zero.
 	//
-	// The posted body only, for the same reason the loop above reads it. A step
-	// is where a klyft's blocks have already run, so honouring one from the
-	// query would let a link anyone can put in a page reach work that the flow
-	// says is several answers away.
+	// The posted body only. A step is where a klyft's blocks have already run,
+	// so honouring one from the query would let a link anyone can put in a page
+	// reach work that the flow says is several answers away.
 	if posted := r.PostForm[stepField]; len(posted) > 0 {
 		from = atoiOr(posted[0], 0)
 		to = atoiOr(posted[len(posted)-1], from)

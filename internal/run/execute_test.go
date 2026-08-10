@@ -1151,12 +1151,9 @@ error = "{{ '' }}"
 	}
 }
 
-// `status` is klyft's, `response` is the API's, and the two never mix.
-//
-// klyft used to write the HTTP status into the parsed body when the body had no
-// key of that name, so the same expression meant 200 against one endpoint and
-// whatever the API called its own status against another, with nothing saying
-// which. A name klyft supplies has to mean one thing everywhere.
+// `response.status` is the API's field, `http_status` is klyft's, against an
+// API that has one of its own. A name klyft supplies means one thing
+// everywhere, which it cannot if klyft writes it into somebody else's object.
 func TestTheHTTPStatusIsNotWrittenIntoTheBody(t *testing.T) {
 	// An API with its own status field, which is the collision case.
 	up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{
@@ -1184,8 +1181,8 @@ ours = "{{ http_status }}"
 	}
 }
 
-// A body klyft cannot index still has a status, which is the half the old
-// placement could not reach: there was nowhere to put it in an array.
+// An array, a scalar and non-JSON have nowhere inside them to hold a name, and
+// the status is readable for all three.
 func TestTheHTTPStatusIsReadableWhateverTheBodyIs(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"a top-level array", `[1,2,3]`},

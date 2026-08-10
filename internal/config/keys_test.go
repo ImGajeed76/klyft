@@ -9,8 +9,8 @@ import (
 // A suggestion is only useful if the key it names is one a config can write.
 //
 // Value and Duration decode themselves from a scalar, so their Go fields are
-// never TOML keys. Walking into them offered `expr` and `literal` as
-// corrections for a mistyped key, and no config has ever had either.
+// never TOML keys. Walking into them offers `expr` and `literal` as corrections
+// for a mistyped key, and no config can contain either.
 func TestSuggestionsNameOnlyKeysAConfigCanWrite(t *testing.T) {
 	never := []string{"expr", "literal"}
 
@@ -52,7 +52,7 @@ func TestSuggestionsKeepTheKeysThoseTypesSitUnder(t *testing.T) {
 }
 
 // Nothing in the config surface may unmarshal itself and also carry keys, since
-// the walk now stops at the first of those. A type that did both would lose its
+// the walk stops at the first of those. A type that did both would lose its
 // keys silently.
 func TestNoSelfDecodingTypeAlsoHasKeys(t *testing.T) {
 	for _, v := range []any{Value{}, Duration(0)} {

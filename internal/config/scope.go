@@ -65,17 +65,9 @@ func (s *Scope) Len() int { return len(s.names) }
 const (
 	// BuiltinResponse is the parsed body of the request that just ran.
 	BuiltinResponse = "response"
-	// BuiltinStatus is that response's HTTP status.
-	//
-	// Beside the body rather than inside it: `response` is the API's namespace,
-	// and a name klyft writes into it would mean the status against one
-	// endpoint and the API's own field against the next. Here it means one
-	// thing, and it is readable when the body is an array or is not JSON.
-	//
-	// Named in full because `status` is the obvious name for an output, and the
-	// obvious name for the thing a status endpoint returns. klyft taking it
-	// would tax exactly the async configs it exists for, so klyft's own name
-	// says whose status it is and leaves the short one to the author.
+	// BuiltinStatus is that response's HTTP status, beside the body rather than
+	// inside it: a name klyft writes into `response` collides with the API's
+	// own. Spelled in full because `status` is too likely to be the author's.
 	BuiltinStatus = "http_status"
 	// BuiltinPoll is the output of the most recent poll attempt.
 	BuiltinPoll = "poll"

@@ -2,13 +2,11 @@ package web
 
 import "github.com/ImGajeed76/klyft/internal/run"
 
-// The run panel, rendered from what the server still holds merged with the
-// history the browser posted up.
+// The run panel, rendered from the ids the browser posted up: what the server
+// still holds for each, and what the browser stored for the rest.
 //
-// klyft has no database, so a finished run leaves the server after its TTL and
-// the browser is the only thing that remembers it. That is why the panel is
-// drawn from two sources rather than one, and why every row says which of them
-// it came from by whether the server could still be asked.
+// A run the browser remembers and the server cannot confirm is drawn as lost.
+// That is the only place the two sources are told apart on screen.
 
 // RunPanelView is the whole panel.
 type RunPanelView struct {
@@ -20,12 +18,10 @@ type RunPanelView struct {
 	// Polling is whether anything is still going.
 	Polling bool
 
-	// Trigger is what makes the panel ask again, empty when it should not.
-	//
-	// The server decides, so stopping is a rendered fact rather than a timer
-	// somebody has to remember to clear. It asks once on first paint, because
-	// only the browser knows what it has stored, and then once a second for as
-	// long as something is running.
+	// Trigger is what makes the panel ask again, empty when it should not, so
+	// stopping is a rendered fact rather than a timer somebody must clear. Once
+	// on first paint, since only the browser knows what it stored, then once a
+	// second while anything runs.
 	Trigger string
 
 	// History is the merged list, JSON, for the hidden field. It goes down as

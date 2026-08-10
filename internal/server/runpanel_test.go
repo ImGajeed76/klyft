@@ -157,8 +157,6 @@ func TestARubbishHistoryDrawsAnEmptyPanel(t *testing.T) {
 	}
 }
 
-// The expander posts, so the server has to render it back open: otherwise every
-// tick of a running klyft would collapse the rows under whoever opened them.
 func TestAnExpandedRowStaysExpandedAcrossARedraw(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())

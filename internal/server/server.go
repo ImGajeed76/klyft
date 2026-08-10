@@ -45,13 +45,9 @@ type Server struct {
 	opts   Options
 	router *http.ServeMux
 
-	// elementIDs numbers the DOM ids klyft has to invent, for the elements that
-	// refer to each other by id rather than by nesting.
-	//
-	// Unique within one page is the whole requirement, and a counter that never
-	// repeats gives that without any part of the render having to know where it
-	// sits in the page. Two renders numbering differently costs nothing: every
-	// pair klyft generates is swapped in together.
+	// elementIDs numbers the DOM ids klyft invents for elements that refer to
+	// each other by id. Unique within one page is the whole requirement, so two
+	// renders may number differently: each pair is swapped in together.
 	elementIDs atomic.Uint64
 }
 

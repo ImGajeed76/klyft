@@ -13,11 +13,8 @@ use = "list-deployments"
 # it the page is the table and nothing else, which is why they are gated rather
 # than left as a permanent header above real data.
 #
-# The nil check is the point of the condition, not decoration. A request that
-# failed leaves `deployments` unset, `len` of nothing cannot be read, and klyft
-# shows a widget whose condition it could not read rather than hiding it. So
-# `len(deployments) == 0` on its own says "this project is empty" when the truth
-# is "klyft could not ask", which is the one thing an empty state must not do.
+# The nil check, not decoration: a failed request leaves `deployments` unset, and
+# `len(deployments) == 0` alone would say "empty" when the truth is "could not ask".
 [[widget]]
 type = "text"
 span = 8

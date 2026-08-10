@@ -87,6 +87,7 @@ A view is twelve columns wide. Widgets flow in document order and wrap when a ro
 | `4` | A third. |
 | `6` | A half. |
 | `12` | Full width, said explicitly. |
+| `0` | Read as omitted, so full width. klyft cannot tell a written zero from a missing key here. |
 
 A widget that says nothing about its size gets a whole row, because a sliver is not the readable outcome for something you forgot to size. Below the tablet breakpoint every widget is full width regardless: three of twelve is unreadable on a phone.
 
@@ -307,12 +308,14 @@ A view's `[[request]]` blocks run when the view draws, and again on every `refre
 
 klyft does not treat the method as a claim about what a request does. A `GET` deletes things in plenty of APIs, so it is not evidence of anything, and skipping a block on the strength of it would mean a line in your config quietly never ran.
 
-!!! warning "A view is a page load, and a page load can be someone else's"
-    A view is fetched with `GET`, so it draws from a link, a prefetch, a restored tab, and an `<img src>` on a page you did not write. Every request it names runs each time.
+!!! warning "A view is a page load, and every block runs on each one"
+    Opening a view runs its whole chain, and so does every `refresh` tick. A link somebody sends you, a restored tab and a typed address all draw it.
 
-    On an instance whose credentials are `input = true` that stops at the unlock screen. On one using `env` credentials there is nothing to unlock, so the chain runs for anyone who can reach the port.
+    What cannot draw it is another site's page. An `<img>`, a `<script>`, a stylesheet, an iframe and a speculative prefetch are all refused before any block runs, and so is a request whose `Origin` is not this instance. A person following a link is allowed, because they see the page it draws.
 
-    Put anything you would not want fired by a page load behind a button, or in a klyft's `[[submit]]`. Those are `POST` and same-site checked.
+    That refusal is klyft's, not the cookie's. On an instance whose credentials are `input = true` a stranger stops at the unlock screen anyway; on one using `env` credentials there is nothing to unlock, which is the case the check exists for.
+
+    Still put anything you would not want fired by a page load behind a button, or in a klyft's `[[submit]]`. A view's blocks run whenever the view is opened, by you as much as by anyone.
 
 ## See also
 

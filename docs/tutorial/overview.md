@@ -135,6 +135,7 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
 
        !!! output
            ```text
+
              klyft verify  /home/you/repo-browser
 
              klyft.toml                                              ✓ ok

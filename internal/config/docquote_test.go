@@ -7,20 +7,14 @@ import (
 )
 
 // The docs quote klyft's diagnostics word for word, inside `!!! output` blocks,
-// so a reader can match what they see in the terminal against the page. Nothing
-// held the two together, and four references to a "run JSON" endpoint outlived
-// the endpoint itself because of it.
+// so a reader can match what they see in the terminal against the page.
 //
-// Only the diagnostics a page actually quotes. This is not a rule that every
-// message must appear in the docs; it is that a quote which is already there
-// has to stay true.
+// The detail comes from the constant the diagnostic itself uses. Written out
+// here instead, this would only prove the page matches a copy in this file, and
+// rewording the real message would leave it green while the page went stale.
 func TestTheDocsQuoteTheDiagnosticsTheyShow(t *testing.T) {
 	for _, q := range []struct{ doc, detail string }{
-		{
-			doc: "../../docs/concepts/credentials.md",
-			detail: "Meta is sent to the browser and kept in its storage, so a credential\n" +
-				"named here would outlive the run.",
-		},
+		{doc: "../../docs/concepts/credentials.md", detail: MetaCredentialDetail},
 	} {
 		page, err := os.ReadFile(q.doc)
 		if err != nil {

@@ -85,6 +85,14 @@ func (v *validator) checkMeta(r *Request, scope *Scope) {
 
 func metaWhere(name string) string { return fmt.Sprintf("meta %q", name) }
 
+// MetaCredentialDetail is why a credential in [meta] is refused.
+//
+// Exported because the docs quote it word for word, so a reader can match the
+// page against their terminal, and a test reads it from here to check they
+// still agree. Reworded in one place only, the quote goes stale silently.
+const MetaCredentialDetail = "Meta is sent to the browser and kept in its storage, so a credential\n" +
+	"named here would outlive the run."
+
 // metaExpr parses one meta entry and refuses a credential in it, answering nil
 // when there is nothing left to scope-check.
 //
@@ -101,9 +109,8 @@ func (v *validator) metaExpr(file, name string, expr Expr) *eval.Template {
 		Severity: SeverityError,
 		File:     file,
 		Summary:  where + " reads a credential",
-		Detail: "Meta is sent to the browser and kept in its storage, so a credential\n" +
-			"named here would outlive the run.",
-		Hint: "Describe what happened, not what it authenticated with.",
+		Detail:   MetaCredentialDetail,
+		Hint:     "Describe what happened, not what it authenticated with.",
 	})
 	return nil
 }

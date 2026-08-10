@@ -51,9 +51,9 @@
   // --- Run history ---------------------------------------------------------
   //
   // klyft has no database, so a finished run leaves the server after its TTL
-  // and this is the only thing that still remembers it. Metadata only: no
-  // inputs and no response bodies, since nothing declares what in a response is
-  // sensitive.
+  // and this is the only thing that still remembers it. No inputs; the message
+  // is whatever the request's `error` chose, and without one that is the
+  // response body, already redacted and shortened by the server.
   //
   // The panel itself is drawn by the server. All that happens here is handing
   // the stored list over on the way out and keeping what comes back.

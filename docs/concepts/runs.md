@@ -120,8 +120,10 @@ The id of a run is 128 random bits, and **the id is the capability**: whoever ho
 
 A consequence worth knowing: closing the tab mid-flight loses what the browser had not yet recorded, and a server restart makes an in-flight run unrecoverable. klyft marks such a run as lost rather than leaving it spinning forever.
 
-!!! note "What is not stored"
-    The panel keeps metadata: which request, the outcome, timings, and whatever `[meta]` named. It does not keep inputs or response bodies, because nothing in a config declares which parts of a response are sensitive.
+!!! note "What is stored"
+    The panel keeps metadata: which request, the outcome, timings, and whatever `[meta]` named. It keeps no inputs.
+
+    It does keep the message, and a failed request that declares no [`error`](../reference/request.md#error) has the response body for a message, shortened to fit. Known credentials are redacted first; nothing else is, because nothing in a config says which part of a body is sensitive. So `error` decides what a reader sees and what this browser stores, which is one more reason to write it.
 
 ## See also
 

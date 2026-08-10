@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1449,5 +1450,54 @@ error = "{{ join(response.errors, '; ') }}"
 `), nil, nil)
 	if !strings.Contains(declared.Message, "disk full; quota exceeded") {
 		t.Errorf("declared error: got %q, want the real reason", declared.Message)
+	}
+}
+
+// klyft scrubs every credential out of what it records, and the warning it
+// emits when a config expression fails is something it records.
+//
+// expr-lang puts the offending value into its error text, so an upstream that
+// echoes a credential back and a config that coerces that field put the
+// credential in the error. The message beside it is scrubbed; the warning was
+// not, which is a rule written twice with one copy missing.
+func TestAFailedExpressionDoesNotLogTheCredential(t *testing.T) {
+	const token = "MixedCaseSecret42"
+
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		// The shape that matters: the upstream hands the credential back.
+		writeJSON(w, http.StatusInternalServerError,
+			map[string]any{"seen": r.Header.Get("X-Api-Token")})
+	})
+
+	global := decodeGlobal(t, "[api]\nbase_url = \""+up.URL+"\"\n\n"+`
+[[credential]]
+name = "token"
+input = true
+attach = "header"
+header = "X-Api-Token"
+value = "{{ credential.token }}"
+`)
+	e := NewExecutor(global, eval.NewCache(), map[string]string{"token": token}, nil)
+	e.sleep = func(context.Context, time.Duration) error { return nil }
+
+	var logged []string
+	e.Warn = func(msg string, args ...any) {
+		logged = append(logged, fmt.Sprint(append([]any{msg}, args...)...))
+	}
+
+	// int() of a string fails, and expr names the value it could not convert.
+	res := e.Do(t.Context(), decodeRequest(t,
+		"[send]\npath = \"/echo\"\nerror = \"{{ int(response.seen) }}\"\n"), nil, nil)
+
+	if !strings.Contains(res.Message, "[redacted]") {
+		t.Errorf("the message was not scrubbed, got %q", res.Message)
+	}
+	for _, line := range logged {
+		if strings.Contains(line, token) {
+			t.Errorf("the credential reached the log:\n%s", line)
+		}
+	}
+	if len(logged) == 0 {
+		t.Fatal("nothing was warned, so this pins nothing")
 	}
 }

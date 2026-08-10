@@ -283,10 +283,29 @@ func (e *Executor) configMessage(expr config.Expr, scope eval.Scope) string {
 	return text
 }
 
+// warn reports something klyft worked around, scrubbed.
+//
+// A warning is something klyft records, so the same rule applies to it as to a
+// run's message. It is not theoretical: expr puts the offending value into its
+// error text, so an upstream that echoes a credential back and a config that
+// coerces that field hand the credential to this function inside an error.
+//
+// Here rather than at each call site, because every previous leak was a rule
+// written twice with one copy missing it.
 func (e *Executor) warn(msg string, args ...any) {
-	if e.Warn != nil {
-		e.Warn(msg, args...)
+	if e.Warn == nil {
+		return
 	}
+	for i, a := range args {
+		switch v := a.(type) {
+		case string:
+			args[i] = e.redact(v)
+		case error:
+			// Stringified, since an error cannot be scrubbed while it stays one.
+			args[i] = e.redact(v.Error())
+		}
+	}
+	e.Warn(e.redact(msg), args...)
 }
 
 func (e *Executor) lookupRequest(id string) *config.Request {

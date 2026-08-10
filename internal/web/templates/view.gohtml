@@ -147,33 +147,65 @@
 {{end}}
 
 
-{{/* The question a button asks before it fires, on every branch that can fire
-     one. Four copies is how the two anchor branches came to be missing it while
-     load refused a destructive action without one. */}}
-{{define "confirm-attr"}}{{if .Confirm}}data-confirm="{{.Confirm}}"{{end}}{{end}}
+{{/* The question a button asks before it fires.
+
+     A confirming action draws as a trigger and a popover holding the real
+     thing, so there is exactly one action element and no way past the question.
+     The affirmative button is the action itself, which is why it says what the
+     button said rather than a word klyft picked.
+
+     Given an ActionView, so a widget and a cell hand it the same shape. */}}
+{{define "confirm-popover"}}
+<div id="{{.ConfirmID}}" popover class="k-confirm k-overlay">
+  <p class="text-sm">{{.Confirm}}</p>
+  <div class="mt-5 flex justify-end gap-2">
+    {{/* The safe answer holds focus, so a stray Enter cancels rather than
+         fires. Escape and a click outside do the same, from the popover. */}}
+    <button type="button" class="k-btn k-btn-quiet" autofocus
+            popovertarget="{{.ConfirmID}}" popovertargetaction="hide">Cancel</button>
+    {{if .Href}}
+      <a href="{{.Href}}" class="k-btn {{.ButtonClass}}">{{.Label}}</a>
+    {{else}}
+      <button type="button" class="k-btn {{.ButtonClass}}"
+              popovertarget="{{.ConfirmID}}" popovertargetaction="hide"
+              {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}>{{.Label}}</button>
+    {{end}}
+  </div>
+</div>
+{{end}}
 
 
 {{/* A row button names the row it acts on, so during an incident it is obvious
      which row is about to be acted on. */}}
 {{define "row-button"}}
-{{if and .Href (not .Disabled)}}
+{{if and .ConfirmID (not .Disabled)}}
+  <button type="button"
+          class="k-btn k-btn-sm {{.ButtonClass}}"
+          popovertarget="{{.ConfirmID}}"
+          aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
+    {{template "row-button-face" .}}
+  </button>
+  {{template "confirm-popover" .ActionView}}
+{{else if and .Href (not .Disabled)}}
   <a href="{{.Href}}" class="k-btn k-btn-sm {{.ButtonClass}}"
-     {{template "confirm-attr" .}}
      aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
-    {{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
-    <span>{{.Text}}</span>
+    {{template "row-button-face" .}}
   </a>
 {{else}}
   <button type="button"
           class="k-btn k-btn-sm {{.ButtonClass}}"
           {{if .Disabled}}disabled{{end}}
-          {{template "confirm-attr" .}}
           {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}
           aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
-    {{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
-    <span>{{.Text}}</span>
+    {{template "row-button-face" .}}
   </button>
 {{end}}
+{{end}}
+
+
+{{define "row-button-face"}}
+{{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
+<span>{{.Text}}</span>
 {{end}}
 
 
@@ -207,23 +239,31 @@
        address and see where it goes all work, and none of them do on a button
        that assigns to window.location. A disabled one stays a button, because
        an anchor cannot be disabled and would simply still work. */}}
-  {{if and .Href (not .Disabled)}}
-    <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full"
-       {{template "confirm-attr" .}}>
-      {{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
-      <span class="k-truncate">{{.Label}}</span>
+  {{if and .ConfirmID (not .Disabled)}}
+    <button type="button" class="k-btn {{.ButtonClass}} w-full"
+            popovertarget="{{.ConfirmID}}">
+      {{template "widget-button-face" .}}
+    </button>
+    {{template "confirm-popover" .ActionView}}
+  {{else if and .Href (not .Disabled)}}
+    <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full">
+      {{template "widget-button-face" .}}
     </a>
   {{else}}
     <button type="button"
             class="k-btn {{.ButtonClass}} w-full"
             {{if .Disabled}}disabled{{end}}
-            {{template "confirm-attr" .}}
             {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}>
-      {{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
-      <span class="k-truncate">{{.Label}}</span>
+      {{template "widget-button-face" .}}
     </button>
   {{end}}
 </div>
+{{end}}
+
+
+{{define "widget-button-face"}}
+{{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
+<span class="k-truncate">{{.Label}}</span>
 {{end}}
 
 

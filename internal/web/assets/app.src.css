@@ -1043,6 +1043,27 @@
     display: none;
   }
 
+  /* The question a confirming button asks. A popover rather than a dialog
+     because it needs no script to open: the button points at it by id, and
+     Escape, a click outside and returning focus come with the element.
+
+     Centred by hand, since a popover is not laid out like a modal dialog. */
+  .k-confirm {
+    position: fixed;
+    inset: 0;
+    width: min(26rem, calc(100vw - 2rem));
+    height: fit-content;
+    max-height: calc(100vh - 4rem);
+    overflow-y: auto;
+    margin: auto;
+    padding: 1.25rem;
+    color: var(--color-foreground);
+  }
+
+  .k-confirm::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+
   .k-dialog {
     width: min(26rem, calc(100vw - 2rem));
     /* A run with several steps overflows, and the Close button is at the

@@ -394,6 +394,16 @@ type ActionView struct {
 	Confirm  string
 	Disabled bool
 
+	// Label is the button's own words, repeated on the one inside the confirm
+	// so it says what it does. Held here rather than read off the widget or the
+	// cell, which spell it differently, so the confirm has one shape to render.
+	Label string
+
+	// ConfirmID names the popover holding the question, and is set only when
+	// there is one. A confirming action draws as a trigger plus that popover,
+	// so the pair need an id to find each other.
+	ConfirmID string
+
 	// ButtonClass is the style modifier, chosen in Go so the mapping from a
 	// config word to a class lives in one testable place.
 	ButtonClass string

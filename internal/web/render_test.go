@@ -65,7 +65,8 @@ func deploymentRow(name, version, project, status string) RowView {
 			Kind: "button", Text: "Roll back", RowName: name,
 			ActionView: ActionView{
 				Icon: "rotate-cw", Post: "/actions/rollback",
-				Confirm: "Roll back " + name + "?",
+				Label: "Roll back", Confirm: "Roll back " + name + "?",
+				ConfirmID: "confirm-" + name,
 			},
 		},
 	}}
@@ -173,8 +174,24 @@ func TestRowButtonNamesItsRow(t *testing.T) {
 	if !strings.Contains(html, `aria-label="Roll back web-01"`) {
 		t.Error("a row button must name its row in its accessible label")
 	}
-	if !strings.Contains(html, `data-confirm="Roll back web-01?"`) {
+	if !strings.Contains(html, `Roll back web-01?`) {
 		t.Error("a mutating row button must carry its confirmation")
+	}
+	// The question and the button that answers it, or the row draws a trigger
+	// pointing at a popover that is not there and the action becomes unreachable.
+	if !strings.Contains(html, `popovertarget="confirm-web-01"`) {
+		t.Error("the row button does not open its confirmation")
+	}
+	if !strings.Contains(html, `id="confirm-web-01" popover`) {
+		t.Error("the confirmation popover was not rendered")
+	}
+	// The action moves inside the popover, so there is exactly one of it per
+	// question and none loose on the page. Counted against each other rather
+	// than against the row count, which is the fixture's business.
+	popovers := strings.Count(html, ` popover class="k-confirm`)
+	actions := strings.Count(html, `hx-post="/actions/rollback"`)
+	if popovers == 0 || popovers != actions {
+		t.Errorf("%d confirmations hold %d actions, want one each", popovers, actions)
 	}
 }
 

@@ -2180,7 +2180,18 @@ row_name = "{{ id }}"
 	s := newServer(t, up, files)
 
 	body := get(t, s, "/views/dash", unlocked()).Body.String()
-	if n := strings.Count(body, "data-confirm"); n < 2 {
-		t.Errorf("%d of the 2 destructive klyft buttons carry their confirm", n)
+
+	// The widget button and one per table row, all of them klyft-opening links.
+	for _, question := range []string{"This wipes everything. Continue?", "Wipe a?", "Wipe b?"} {
+		if !strings.Contains(body, question) {
+			t.Errorf("the question %q was never asked", question)
+		}
+	}
+	// Every link lives inside a confirmation, so there is no copy outside that a
+	// click, or a middle click, could reach without answering first.
+	popovers := strings.Count(body, ` popover class="k-confirm`)
+	links := strings.Count(body, `href="/klyfts/flow`)
+	if popovers == 0 || popovers != links {
+		t.Errorf("%d confirmations hold %d klyft links, want one each", popovers, links)
 	}
 }

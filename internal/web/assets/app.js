@@ -622,86 +622,6 @@
     })();
   }
 
-  // --- Confirmations -------------------------------------------------------
-  //
-  // A mutating button asks first.
-
-  // A real dialog rather than window.confirm. The browser's own is unstyleable,
-  // says "localhost:55938 says", and cannot distinguish a destructive action
-  // from a routine one, which is precisely the distinction that matters here.
-  function askConfirm(question, label, destructive) {
-    return new Promise(function (resolve) {
-      // Escape and the backdrop resolve false through the helper, so the safe
-      // answer is the one that needs no wiring here.
-      var modal = openDialog(resolve);
-      var dlg = modal.el;
-
-      var text = document.createElement("p");
-      text.className = "text-sm";
-      // textContent, because this question is built from upstream data.
-      text.textContent = question;
-      dlg.appendChild(text);
-
-      var actions = document.createElement("div");
-      actions.className = "mt-5 flex justify-end gap-2";
-
-      var cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "k-btn k-btn-quiet";
-      cancel.textContent = "Cancel";
-
-      var go = document.createElement("button");
-      go.type = "button";
-      go.className = "k-btn " + (destructive ? "k-btn-destructive" : "k-btn-primary");
-      // The button's own words, because klyft does not know what the action
-      // does. A destructive style is an appearance, not a verb: the same one is
-      // worn by a teardown, a rollback and a cancelled job.
-      go.textContent = label || "Continue";
-
-      actions.appendChild(cancel);
-      actions.appendChild(go);
-      dlg.appendChild(actions);
-
-      cancel.addEventListener("click", function () {
-        modal.close(false);
-      });
-      go.addEventListener("click", function () {
-        modal.close(true);
-      });
-
-      dlg.showModal();
-      // Focus the safe option, so a stray Enter cancels rather than fires.
-      cancel.focus();
-    });
-  }
-
-  function initConfirm() {
-    document.addEventListener(
-      "click",
-      function (e) {
-        var el = e.target.closest("[data-confirm]");
-        if (!el || el.dataset.confirmed === "1") return;
-
-        // Capture phase and always intercepted: htmx only ever sees the
-        // replayed click, after the answer is known.
-        e.preventDefault();
-        e.stopPropagation();
-
-        var destructive = el.classList.contains("k-btn-destructive");
-        // An icon carries no text nodes, so this is the label alone. Empty on
-        // a button that is nothing but an icon, which the fallback covers.
-        var label = el.textContent.trim();
-        askConfirm(el.getAttribute("data-confirm"), label, destructive).then(function (ok) {
-          if (!ok) return;
-          el.dataset.confirmed = "1";
-          el.click();
-          delete el.dataset.confirmed;
-        });
-      },
-      true
-    );
-  }
-
   // --- Scroll ----------------------------------------------------------------
   //
   // The scroll container is #scroller, which htmx never swaps, so editing a
@@ -798,7 +718,6 @@
     initTheme();
     initRunPanel();
     initForget();
-    initConfirm();
     initRequestErrors();
     renderRuns();
 

@@ -176,7 +176,7 @@ func (s *Server) buildWidget(view *config.View, w *config.Widget, scope eval.Sco
 		Span:       w.SpanOrDefault(),
 		MaxHeight:  w.MaxHeight,
 		Empty:      s.text(w.Empty, scope),
-		ActionView: s.actionView(w.Action, scope),
+		ActionView: s.actionView(w.Action, w.Label, scope),
 	}
 
 	if !w.Value.IsZero() {
@@ -356,11 +356,15 @@ func (s *Server) number(
 
 // actionView renders everything a button needs except whether it is disabled,
 // which a widget and a column each declare in their own right.
-func (s *Server) actionView(a config.Action, scope eval.Scope) web.ActionView {
+func (s *Server) actionView(a config.Action, label string, scope eval.Scope) web.ActionView {
 	out := web.ActionView{
 		Icon:        a.Icon,
+		Label:       label,
 		ButtonClass: web.ButtonClassFor(a.Style),
 		Confirm:     s.confirmText(a, scope),
+	}
+	if out.Confirm != "" {
+		out.ConfirmID = s.nextElementID("confirm")
 	}
 	switch {
 	case a.Klyft != "":
@@ -468,7 +472,7 @@ func (s *Server) buildCell(c *config.Column, rowScope eval.Scope, rowName string
 		cell.Kind = string(config.WidgetButton)
 		cell.Text = c.Label
 		cell.RowName = rowName
-		cell.ActionView = s.actionView(c.Action, rowScope)
+		cell.ActionView = s.actionView(c.Action, c.Label, rowScope)
 
 	case config.WidgetStat, config.WidgetTable, config.WidgetText:
 		// Rendered as text.

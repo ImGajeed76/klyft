@@ -208,10 +208,17 @@ func pageOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		site := r.Header.Get("Sec-Fetch-Site")
 		switch {
-		// A browser too old to send Sec-Fetch-Site still sends Origin on any
-		// cross-origin subresource, so the absence of one is only an answer once
-		// the other has been asked. Without this, the middleware is a no-op on
-		// exactly the browsers that do announce themselves.
+		// Nothing said, so ask the other question before taking silence for
+		// consent. A cors-mode request carries Origin without Sec-Fetch-Site on
+		// an older browser, and that pair is worth catching.
+		//
+		// It does not close the hole, and the limit is worth knowing. A no-cors
+		// GET, which is what an image tag makes, carries no Origin at all; and
+		// browsers send Sec-Fetch-* only to origins they consider potentially
+		// trustworthy, which is any https origin and plain http on loopback, but
+		// not plain http at a LAN address. Bound that way klyft is handed
+		// nothing and cannot tell a page's image from a command line. TLS is
+		// what restores the headers, and with them this whole guard.
 		case site == "":
 			if !originMatchesHost(r) {
 				http.Error(w, refusedCrossSite, http.StatusForbidden)

@@ -515,13 +515,11 @@ func TestASpeculativeNavigationIsNotAPerson(t *testing.T) {
 	}
 }
 
-// A browser too old to send Sec-Fetch-Site still sends Origin on a cross-origin
-// subresource: Safari up to 16.3 and Firefox before 90 both do. Reading only
-// Sec-Fetch-Site and taking its absence for consent makes the guard a no-op on
-// exactly the browsers that announce themselves.
-//
-// The POST side has always asked. This is the same question on the GET side.
-func TestAnOldBrowsersCrossOriginGetIsRefused(t *testing.T) {
+// A cors-mode request carries Origin whether or not the browser sends
+// Sec-Fetch-Site, so taking the absence of one for consent without asking the
+// other refuses nothing it could have refused. See pageOnly for what this does
+// not reach.
+func TestACrossOriginGetWithoutFetchHeadersIsRefused(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())
 

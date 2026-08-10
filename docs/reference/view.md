@@ -311,9 +311,14 @@ klyft does not treat the method as a claim about what a request does. A `GET` de
 !!! warning "A view is a page load, and every block runs on each one"
     Opening a view runs its whole chain, and so does every `refresh` tick. A link somebody sends you, a restored tab and a typed address all draw it.
 
-    What cannot draw it is another site's page. An `<img>`, a `<script>`, a stylesheet, an iframe and a speculative prefetch are all refused before any block runs, and so is a request whose `Origin` is not this instance. A person following a link is allowed, because they see the page it draws.
+    Another site's page mostly cannot. An `<img>`, a `<script>`, a stylesheet, an iframe and a speculative prefetch are refused before any block runs, and so is a request whose `Origin` is not this instance. A person following a link is allowed, because they see the page it draws.
 
     That refusal is klyft's, not the cookie's. On an instance whose credentials are `input = true` a stranger stops at the unlock screen anyway; on one using `env` credentials there is nothing to unlock, which is the case the check exists for.
+
+!!! danger "The refusal needs TLS, or loopback"
+    klyft decides from the `Sec-Fetch-*` headers, and a browser sends those only to an origin it considers potentially trustworthy: any `https` address, and plain `http` on `localhost` or `127.0.0.1`. Plain `http` at a LAN address is not one, and an `<img>` carries no `Origin` either, so klyft is handed nothing and cannot tell that request from a command line.
+
+    So on `bind = "0.0.0.0"` over plain HTTP the paragraph above does not hold: a page anyone on the network visits can draw a view, with the credentials this instance holds. Put TLS in front and the headers come back, and with them the refusal.
 
     Still put anything you would not want fired by a page load behind a button, or in a klyft's `[[submit]]`. A view's blocks run whenever the view is opened, by you as much as by anyone.
 

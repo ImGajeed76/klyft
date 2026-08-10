@@ -109,6 +109,13 @@
     if (form && window.htmx) window.htmx.trigger(form, "klyft:refresh");
   }
 
+  // Whether a run's details are open. An open popover is in the top layer but
+  // still sits where it was written, so the panel's own are found from the form.
+  function panelPopoverOpen() {
+    var form = panelForm();
+    return !!(form && form.querySelector("[popover]:popover-open"));
+  }
+
   function initRunPanel() {
     var panel = document.querySelector("[data-runpanel]");
     if (panel) {
@@ -140,13 +147,26 @@
 
     // A swap while someone has a run's details open would take the details away
     // mid-sentence. HTML has no way to say "not while I am reading this".
+    //
+    // The panel's own popovers only. The navigation drawer and a widget's
+    // confirmation are popovers too, and neither is somebody reading a run.
     document.body.addEventListener("htmx:beforeRequest", function (e) {
       var elt = e.detail && e.detail.elt;
-      if (elt && elt.matches("[data-runpanel-form]") &&
-          document.querySelector("[popover]:popover-open")) {
+      if (elt && elt.matches("[data-runpanel-form]") && panelPopoverOpen()) {
         e.preventDefault();
       }
     });
+
+    // Cancelling does not defer the request, it ends the chain: the panel re-arms
+    // only through the trigger on a freshly swapped form, and htmx fires a `load`
+    // trigger once per element. No swap, no new form, no next tick. So closing
+    // the popover has to start it again by hand.
+    document.body.addEventListener("toggle", function (e) {
+      var el = e.target;
+      if (e.newState === "closed" && el.matches && el.matches("[popover]")) {
+        refreshPanel();
+      }
+    }, true);
   }
 
   // --- Scroll ----------------------------------------------------------------

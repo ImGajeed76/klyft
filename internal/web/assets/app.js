@@ -17,7 +17,7 @@
   // the server, which only bounds what it will parse out of one post.
   var RUNS_MAX = 100;
 
-  // And how large the list may get. A [meta] value has no length cap, so a
+  // And how large the post may get. A [meta] value has no length cap, so a
   // config recording a response body fills this far faster than RUNS_MAX does.
   //
   // Without it the panel can reach a state with no way out: the whole list is
@@ -26,9 +26,12 @@
   // only drawn once rows come back. It would sit there saying nothing has run
   // from this browser, holding runs it could neither show nor clear.
   //
-  // Under the server's cap, so what this browser keeps is always something the
-  // server will read.
-  var RUNS_BYTES_MAX = 512 * 1024;
+  // Measured as encoded bytes, because that is what the server bounds. The
+  // length of the JSON is not the same number: it counts UTF-16 units, and one
+  // Japanese character is one unit, three bytes, and nine once percent-encoded.
+  // Well under the server's cap, since the same form also posts an `open` field
+  // per expanded row.
+  var RUNS_POST_MAX = 768 * 1024;
 
   // --- Theme ---------------------------------------------------------------
 
@@ -96,8 +99,14 @@
     }
   }
 
+  // postedBytes is the size of the body this list becomes. Percent-encoding
+  // emits only ASCII, so the encoded length is the byte count.
+  function postedBytes(json) {
+    return new URLSearchParams({ history: json }).toString().length;
+  }
+
   function trimRuns(json) {
-    if (json.length <= RUNS_BYTES_MAX) return json;
+    if (postedBytes(json) <= RUNS_POST_MAX) return json;
 
     var runs;
     try {
@@ -110,7 +119,7 @@
     // Oldest first, the list being newest-first. Down to none if a single run
     // is over the cap on its own: one klyft cannot show is worth less than a
     // panel that works.
-    while (runs.length > 0 && json.length > RUNS_BYTES_MAX) {
+    while (runs.length > 0 && postedBytes(json) > RUNS_POST_MAX) {
       runs.pop();
       json = JSON.stringify(runs);
     }

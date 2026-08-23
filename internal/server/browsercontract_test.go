@@ -63,3 +63,44 @@ func TestTheScriptPostsTheThemeWhereKlyftListens(t *testing.T) {
 		}
 	}
 }
+
+// The browser bounds the body it posts, and the server bounds the body it will
+// read. The browser's has to be the smaller.
+//
+// It has to measure the same thing, too. Counting the JSON's length instead
+// counts UTF-16 units, and one Japanese character is one unit, three bytes and
+// nine once percent-encoded, so a history well under a length cap posted three
+// and a half megabytes and was refused every time. Hence "POST" in the name:
+// what is bounded is the encoded body, not the list.
+//
+// Room is left below the server's cap because the same form posts an `open`
+// field for every expanded row.
+func TestTheBrowserPostsLessThanTheServerWillRead(t *testing.T) {
+	const decl = "var RUNS_POST_MAX = "
+
+	src := script(t)
+	at := strings.Index(src, decl)
+	if at < 0 {
+		t.Fatalf("app.js no longer declares %q, so this pins nothing", decl)
+	}
+	expr, _, _ := strings.Cut(src[at+len(decl):], ";")
+
+	// Written as a product, the way the other limits in that file are.
+	lhs, rhs, ok := strings.Cut(expr, "*")
+	if !ok {
+		t.Fatalf("RUNS_POST_MAX is not a product: %q", expr)
+	}
+	a, err := strconv.Atoi(strings.TrimSpace(lhs))
+	if err != nil {
+		t.Fatalf("RUNS_POST_MAX: %v", err)
+	}
+	b, err := strconv.Atoi(strings.TrimSpace(rhs))
+	if err != nil {
+		t.Fatalf("RUNS_POST_MAX: %v", err)
+	}
+
+	if posts := a * b; posts >= maxFormBytes {
+		t.Errorf("the browser posts up to %d bytes and the server reads at most %d, "+
+			"so the panel refuses its own history and cannot recover", posts, maxFormBytes)
+	}
+}

@@ -76,9 +76,9 @@ func sorted(in []string) []string {
 
 // Default is what klyft looks like when a config says nothing.
 //
-// Preset b3Z38FSGjA, which is what the stylesheet already carries. Naming it
-// here as well means the generated block and the built-in default cannot drift
-// apart without a test noticing.
+// Preset b3Z38FSGjA, which is what the stylesheet already carries, so CSS()
+// emits nothing for it. TestTheStylesheetCarriesTheBuiltInDefault holds the two
+// together.
 func Default() Theme {
 	return Theme{BaseColor: defaultBase, Accent: defaultAccent, Radius: defaultRadius}
 }

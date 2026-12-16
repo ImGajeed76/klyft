@@ -62,12 +62,8 @@ func (t ElementType) HasOptions() bool {
 	}
 }
 
-// ValidateRule is one validation rule on an element.
-//
-// Rules are a list so each carries its own message, which is what lets "too
-// small" and "too big" say different things. Only the first rule's constraint
-// fields become HTML attributes; later rules carry Check only.
-type ValidateRule struct {
+// Constraints are the standard checks attached directly to an element.
+type Constraints struct {
 	Required  Value `toml:"required"`
 	Min       Value `toml:"min"`
 	Max       Value `toml:"max"`
@@ -75,7 +71,10 @@ type ValidateRule struct {
 	MinLength Value `toml:"minlength"`
 	MaxLength Value `toml:"maxlength"`
 	Pattern   Value `toml:"pattern"`
+}
 
+// ValidateRule is a custom expression and its failure message.
+type ValidateRule struct {
 	// Check is an expression that must evaluate true. It covers what a bound
 	// cannot express, such as two fields that have to match.
 	Check Expr `toml:"check"`
@@ -84,7 +83,7 @@ type ValidateRule struct {
 	Message Value `toml:"message"`
 }
 
-// Names of the fields on a validate rule, as written in config.
+// Standard element constraints, as written in config.
 const (
 	FieldRequired  = "required"
 	FieldMin       = "min"
@@ -93,27 +92,19 @@ const (
 	FieldMinLength = "minlength"
 	FieldMaxLength = "maxlength"
 	FieldPattern   = "pattern"
-	FieldCheck     = "check"
-	FieldMessage   = "message"
 )
 
-// Fields returns every field this rule sets, paired with its value and sorted
-// by name.
-//
-// One list, used for three things: deciding whether a rule carries constraints,
-// naming them in a diagnostic, and walking their expressions. An eighth field
-// therefore cannot be added to one place and forgotten in another. Sorted so
-// diagnostics do not shuffle between runs, which iterating a map would cause.
-func (r ValidateRule) Fields() []RuleField {
+// Fields gives verification and rendering the same ordered constraints.
+func (r Constraints) Fields() []RuleField {
 	all := []RuleField{
-		{Name: FieldMax, Value: r.Max, Constraint: true},
-		{Name: FieldMaxLength, Value: r.MaxLength, Constraint: true},
-		{Name: FieldMessage, Value: r.Message},
-		{Name: FieldMin, Value: r.Min, Constraint: true},
-		{Name: FieldMinLength, Value: r.MinLength, Constraint: true},
-		{Name: FieldPattern, Value: r.Pattern, Constraint: true},
-		{Name: FieldRequired, Value: r.Required, Constraint: true},
-		{Name: FieldStep, Value: r.Step, Constraint: true},
+		{Name: FieldMax, Value: r.Max},
+		{Name: FieldMaxLength, Value: r.MaxLength},
+
+		{Name: FieldMin, Value: r.Min},
+		{Name: FieldMinLength, Value: r.MinLength},
+		{Name: FieldPattern, Value: r.Pattern},
+		{Name: FieldRequired, Value: r.Required},
+		{Name: FieldStep, Value: r.Step},
 	}
 
 	out := make([]RuleField, 0, len(all))
@@ -125,32 +116,18 @@ func (r ValidateRule) Fields() []RuleField {
 	return out
 }
 
-// RuleField is one field set on a validate rule.
+// RuleField pairs an element constraint with its declared value.
 type RuleField struct {
 	Name  string
 	Value Value
-	// Constraint marks a field the renderer can lift into an HTML attribute,
-	// as opposed to one that only affects the message.
-	Constraint bool
 }
 
-// HasConstraints reports whether this rule sets any field the renderer can lift
-// into an HTML attribute.
-func (r ValidateRule) HasConstraints() bool { return len(r.ConstraintNames()) > 0 }
-
-// ConstraintNames returns the constraint fields this rule sets, sorted.
-func (r ValidateRule) ConstraintNames() []string {
-	var names []string
-	for _, f := range r.Fields() {
-		if f.Constraint {
-			names = append(names, f.Name)
-		}
-	}
-	return names
-}
-
-// Element is one control in a form.
+// Element describes a single form or view control.
 type Element struct {
+	Constraints
+	Messages map[string]Value `toml:"messages"`
+	Span     int              `toml:"span"`
+	URL      bool             `toml:"url"`
 	// Name is the variable this element writes into state. Labels have none.
 	Name string      `toml:"name"`
 	Type ElementType `toml:"type"`
@@ -174,21 +151,13 @@ type Element struct {
 
 	// Options supplies the choices for a select, multiselect, or radio.
 	//
-	// The expression yields either a list of scalars, where each is both the
-	// stored value and the visible label, or a list of objects, in which case
-	// OptionValue and OptionLabel name the fields to read.
-	Options Expr `toml:"options"`
+	// Objects are selected by key. The answer retains the entire item.
+	Options        Value `toml:"options"`
+	OptionKey      Expr  `toml:"option_key"`
+	OptionLabel    Expr  `toml:"option_label"`
+	OptionDisabled Expr  `toml:"option_disabled"`
 
-	// OptionValue and OptionLabel name fields within an option object.
-	//
-	// These exist because the expression language cannot build a map literal
-	// inside a predicate, so `map(xs, {id: .a, label: .b})` is not expressible.
-	// Naming the fields is also better than reshaping the data: the renderer
-	// learns the shape declaratively instead of having to trust a projection.
-	OptionValue string `toml:"option_value"`
-	OptionLabel string `toml:"option_label"`
-
-	// Default is the initial value.
+	// Default follows earlier fields until the user edits this answer.
 	Default Value `toml:"default"`
 
 	// Visible and Disabled are ordinary expressions the config author writes.
@@ -202,12 +171,18 @@ type Element struct {
 	Validate []ValidateRule `toml:"validate"`
 }
 
-// Form is an ordered sequence of elements and requests, interleaved.
+// Form is an ordered sequence of elements, computations and requests.
 //
 // Order is semantic: every block affects only what comes below it. That is what
 // makes a select's options depend on a field above it while ruling out the
 // reverse, which would be a cycle.
 type Form struct {
+	Constants  map[string]any `toml:"constants"`
+	Compute    []Compute      `toml:"compute"`
+	Export     []string       `toml:"export"`
+	InputOrder []string       `toml:"-"`
+	Inline     bool           `toml:"-"`
+
 	ID   string `toml:"-"`
 	File string `toml:"-"`
 
@@ -232,6 +207,13 @@ type Form struct {
 // Wiring is explicit rather than passing whole scopes, which is what keeps a
 // request reusable. A request never has to know what its callers call things.
 type UseRef struct {
+	// Once routes named outputs directly to the submitting browser, outside
+	// the scope of later expressions and persistent metadata.
+	Once      map[string]string `toml:"once"`
+	OnceOrder []string          `toml:"-"`
+	InlineCall
+	OnError string   `toml:"on_error"`
+	Pass    []string `toml:"pass"`
 	// Use is the id of the request or form being called.
 	Use string `toml:"use"`
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -32,7 +33,11 @@ const (
 // read; klyft attaches them server-side. Environment credentials never leave
 // the process at all.
 func (s *Server) credentials(r *http.Request) map[string]string {
-	cfg := s.conf()
+	return s.live.current.Load().credentials(r)
+}
+
+func (g *generation) credentials(r *http.Request) map[string]string {
+	cfg := g.cfg
 	out := make(map[string]string, len(cfg.Global.Credential))
 
 	for i := range cfg.Global.Credential {
@@ -48,7 +53,9 @@ func (s *Server) credentials(r *http.Request) map[string]string {
 			continue
 		}
 		if cookie, err := r.Cookie(credentialCookiePrefix + c.Name); err == nil {
-			out[c.Name] = cookie.Value
+			if value, err := url.PathUnescape(cookie.Value); err == nil {
+				out[c.Name] = value
+			}
 		}
 	}
 	return out
@@ -56,7 +63,11 @@ func (s *Server) credentials(r *http.Request) map[string]string {
 
 // inputCredentials returns the credentials a visitor must supply themselves.
 func (s *Server) inputCredentials() []*config.Credential {
-	cfg := s.conf()
+	return s.live.current.Load().inputCredentials()
+}
+
+func (g *generation) inputCredentials() []*config.Credential {
+	cfg := g.cfg
 	var out []*config.Credential
 	for i := range cfg.Global.Credential {
 		if cfg.Global.Credential[i].Input {
@@ -68,13 +79,18 @@ func (s *Server) inputCredentials() []*config.Credential {
 
 // hasCredentials reports whether every input credential has been supplied.
 func (s *Server) hasCredentials(r *http.Request) bool {
-	supplied := s.credentials(r)
-	for _, c := range s.inputCredentials() {
+	_, ok := s.live.current.Load().checkCredentials(r)
+	return ok
+}
+
+func (g *generation) checkCredentials(r *http.Request) (map[string]string, bool) {
+	supplied := g.credentials(r)
+	for _, c := range g.inputCredentials() {
 		if supplied[c.Name] == "" {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return supplied, true
 }
 
 // handleUnlockForm asks for whatever the config declared as input credentials.
@@ -116,8 +132,9 @@ func (s *Server) handleUnlockSubmit(w http.ResponseWriter, r *http.Request) {
 		// SameSite=Strict are unconditional.
 		//nolint:gosec // G124: Secure is conditional on TLS by necessity, see above
 		http.SetCookie(w, &http.Cookie{
-			Name:     credentialCookiePrefix + c.Name,
-			Value:    value,
+			Name: credentialCookiePrefix + c.Name,
+			// net/http drops non-ASCII bytes and cookie separators otherwise.
+			Value:    url.PathEscape(value),
 			Path:     "/",
 			HttpOnly: true,
 			SameSite: http.SameSiteStrictMode,
@@ -150,9 +167,10 @@ func credentialFields(creds []*config.Credential) []web.UnlockField {
 			label = c.Name
 		}
 		out = append(out, web.UnlockField{
-			Name:  c.Name,
-			Label: label,
-			Help:  c.Help,
+			Name:    c.Name,
+			Visible: c.Type == "text",
+			Label:   label,
+			Help:    c.Help,
 		})
 	}
 	return out
@@ -163,6 +181,9 @@ func credentialFields(creds []*config.Credential) []web.UnlockField {
 // Every escape hatch needs a way out, and a tool holding someone's upstream
 // token should be able to let go of it on request.
 func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
+	if resultOwner(r) != "" {
+		setResultOwner(w, r, "")
+	}
 	for _, c := range s.inputCredentials() {
 		//nolint:gosec // G124: an expiring cookie carries no value to protect
 		http.SetCookie(w, &http.Cookie{

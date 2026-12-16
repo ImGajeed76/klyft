@@ -19,15 +19,13 @@ import (
 // inside the poll conditions.
 func (v *validator) checkRequest(r *Request) {
 	file := r.File
-	scope := NewScope()
+	scope := v.base(file, r.Constants)
+	v.checkInputDecls(file, r.Input, r.InputOrder, scope)
+	v.checkExchange(r, scope)
+}
 
-	// No credential in an input. The wire blocks below read one directly, which
-	// is the whole use for it, and an input that reads one launders it into a
-	// name everything downstream may read: an [output] naming that input is
-	// legal, so the token reaches the caller's scope, a widget, and the browser.
-	// The refusal on [meta] reading a credential is defeated the same way.
-	v.checkInputDecls(file, r.Input, scope)
-
+func (v *validator) checkExchange(r *Request, scope *Scope) {
+	file := r.File
 	if r.Send.Path.IsZero() {
 		v.diags.Errorf(file, 0, "request has no path")
 	}
@@ -59,16 +57,19 @@ func (v *validator) checkRequest(r *Request) {
 	v.checkExprInScope(file, "disabled", r.Disabled, scope)
 
 	// success and output run after the call, so they may read the response.
-	v.checkExprInScope(file, "success", r.Send.Success, scope, ResponseBuiltins...)
-	v.checkExprInScope(file, "error", r.Send.Error, scope, ResponseBuiltins...)
+	v.checkExprInScope(file, "success", r.Response.Success, scope, ResponseBuiltins...)
+	v.checkExprInScope(file, "error", r.Response.Error, scope, ResponseBuiltins...)
 	for _, name := range sortedMapKeys(r.Output) {
 		v.refuseSuppliedName(file, "output", name)
-		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, ResponseBuiltins...)
+		if name == BuiltinGlobal {
+			v.diags.Errorf(file, 0, "output cannot declare reserved name %q", name)
+		}
+		v.checkExprInScope(file, fmt.Sprintf("output %q", name), r.Output[name], scope, r.ResultNames()...)
 	}
 
 	v.checkMeta(r, scope)
 
-	if r.Send.Poll != nil {
+	if r.Poll != nil {
 		v.checkPoll(r, scope)
 	}
 }
@@ -78,7 +79,7 @@ func (v *validator) checkRequest(r *Request) {
 func (v *validator) checkMeta(r *Request, scope *Scope) {
 	for _, name := range r.MetaOrder {
 		if t := v.metaExpr(r.File, name, r.Meta[name]); t != nil {
-			v.checkScope(r.File, metaWhere(name), t, scope, ResponseBuiltins...)
+			v.checkScope(r.File, metaWhere(name), t, scope, r.ResultNames()...)
 		}
 	}
 }
@@ -334,10 +335,16 @@ func authorityIsDynamic(path string) bool {
 // checkPoll validates the block that makes a request async.
 func (v *validator) checkPoll(r *Request, scope *Scope) {
 	file := r.File
-	p := r.Send.Poll
+	p := r.Poll
 
 	target, ok := v.cfg.Request[p.Use]
 	switch {
+	case p.Send != nil:
+		outer := scope.Clone()
+		for _, name := range ResponseBuiltins {
+			outer.Declare(name, fromResponse)
+		}
+		v.checkExchange(&Request{File: file, Send: *p.Send, Inline: true}, outer)
 	case p.Use == "":
 		v.diags.Errorf(file, 0, "poll block names no request to poll with")
 	case !ok:
@@ -347,8 +354,12 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 			Summary:  fmt.Sprintf("poll uses request %q, which does not exist", p.Use),
 			Hint:     hintNearest(p.Use, sortedRequestIDs(v.cfg)),
 		})
-	case p.Use == r.ID:
+	case !r.Inline && p.Use == r.ID:
 		v.diags.Errorf(file, 0, "poll uses this same request, which would never terminate")
+	case target.Poll != nil:
+		// Each attempt sends one request. A nested poll's final response
+		// would never be available to the target's output expressions.
+		v.diags.Errorf(file, 0, "poll uses request %q, which has its own poll block", p.Use)
 	}
 
 	if p.Until.IsZero() {
@@ -420,27 +431,21 @@ func (v *validator) noteCredentialVariable(file, name, variable string) {
 }
 
 // checkInputDecls validates an [input] block, declaring each name as it goes.
-//
-// Sorted and incremental, because that is the order the value is resolved in:
-// a default may read a sibling declared before it and not one after.
-func (v *validator) checkInputDecls(file string, in map[string]InputDecl, scope *Scope) {
-	for _, name := range sortedMapKeys(in) {
+func (v *validator) checkInputDecls(file string, in map[string]InputDecl, order []string, scope *Scope) {
+	for _, name := range order {
 		decl := in[name]
-
 		v.refuseSuppliedName(file, "input", name)
-		if decl.Env != "" && !decl.Value.IsZero() {
-			v.diags.Errorf(file, 0, "input %q sets both env and value", name)
-		}
 		v.noteCredentialVariable(file, name, decl.Env)
-		for _, part := range []struct {
-			what string
-			val  Value
-		}{{"default", decl.Default}, {"value", decl.Value}} {
-			where := fmt.Sprintf("input %q %s", name, part.what)
-			if t := v.exprOf(file, where, part.val); t != nil {
-				v.checkScope(file, where, t, scope)
-			}
-		}
-		scope.Declare(name, fromInput)
+		where := fmt.Sprintf("input %q default", name)
+		v.checkScope(file, where, v.exprOf(file, where, decl.Default), scope)
+		v.declare(file, scope, name, fromInput)
 	}
+}
+
+// ResultNames lists the builtins in scope after this request completes.
+func (r *Request) ResultNames() []string {
+	if r.Poll != nil {
+		return PollBuiltins
+	}
+	return ResponseBuiltins
 }

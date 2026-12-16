@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -8,12 +9,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ImGajeed76/klyft/internal/config"
+	"github.com/ImGajeed76/klyft/internal/web"
 )
 
 // The config must name a server that does not exist until the test starts one.
@@ -158,29 +161,23 @@ func post(
 // A submit answers as soon as the run is recorded and does the work in a
 // detached goroutine, so asserting on the upstream right after the post is a
 // race. Returns the run's id, so a test can go on to ask what it recorded.
-func awaitSubmit(t *testing.T, s *Server, body string) string {
+func awaitSubmit(t *testing.T, s *Server, w *httptest.ResponseRecorder) string {
 	t.Helper()
 
-	// The running screen polls itself at /klyfts/<id>/run/<runID>.
-	_, rest, found := strings.Cut(body, "/run/")
-	if !found {
-		t.Fatalf("the response is not a running screen, so no run was started")
+	// A fast run can finish before the first render. Only unfinished runs
+	// have a polling URL, but the panel always gets the accepted run ID.
+	var events map[string]map[string]string
+	if err := json.Unmarshal([]byte(w.Header().Get("HX-Trigger")), &events); err != nil {
+		t.Fatalf("missing or invalid run notification (HTTP %d): %v", w.Code, err)
 	}
-	raw, _, _ := strings.Cut(rest, `"`)
-	id := strings.TrimSpace(raw)
-
-	for range 200 {
-		if r, ok := s.runs.Get(id); ok && r.Done() {
-			return id
-		}
-		time.Sleep(5 * time.Millisecond)
+	id := events[web.RunStartedEvent][web.RunFieldID]
+	if id == "" {
+		t.Fatal("run notification missing id")
 	}
-	t.Fatalf("run %q did not finish", id)
-	return ""
+	awaitRun(t, s, id)
+	return id
 }
 
-// awaitRun waits for one request's run to finish, for the paths that answer
-// with a run id rather than a running screen.
 func awaitRun(t *testing.T, s *Server, id string) {
 	t.Helper()
 
@@ -250,7 +247,6 @@ name = "target"
 type = "text"
 label = "Target"
 
-[[element.validate]]
 required = true
 
 [output]
@@ -270,4 +266,35 @@ use = "write"
 target = "{{ target }}"
 `,
 	}
+}
+
+// nextStep posts both the current step and the Next button, then picks
+// up the rendered step (possibly skipping hidden steps on the way).
+func nextStep(t *testing.T, s *Server, path string, values url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	step, err := strconv.Atoi(values.Get(stepField))
+	if err != nil {
+		t.Fatal(err)
+	}
+	values.Add(stepField, strconv.Itoa(step+1))
+	w := post(t, s, path, values, cookies...)
+	carryDisplay(w.Body.String(), values)
+	return w
+}
+
+// submitSteps walks the specified steps, including the generated review
+// when present. Tests changing the form between steps use post directly.
+func submitSteps(t *testing.T, s *Server, path string, values url.Values, steps ...int) *httptest.ResponseRecorder {
+	t.Helper()
+	w := post(t, s, path, values, unlocked())
+	carryDisplay(w.Body.String(), values)
+	for _, step := range steps {
+		if values.Get(stepField) != strconv.Itoa(step) || !values.Has(shownField(step)) {
+			t.Fatalf("missing display marker for %s step %d", path, step)
+		}
+		if !strings.Contains(w.Body.String(), `hx-post="`+path+`/submit"`) {
+			w = nextStep(t, s, path, values, unlocked())
+		}
+	}
+	return post(t, s, path+"/submit", values, unlocked())
 }

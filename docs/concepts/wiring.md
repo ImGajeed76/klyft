@@ -63,7 +63,7 @@ service = "{{ chosen_service }}"   # (2)!
 
 That is what makes one request file usable from a form, a view, a klyft's submit and another request's polling loop without editing it.
 
-## Nothing is inherited
+## Standalone files have their own scope
 
 This is the part that surprises people, so here it is plainly.
 
@@ -118,21 +118,25 @@ Outputs are the same idea in reverse. A unit names what it produces; everything 
 
     A form's controls are local to it. The klyft sees only what `[output]` names, so a scratch field used to filter a dropdown never leaks upward.
 
-## The four ways an input gets a value
+## Inputs and shorthands
 
-Inside an `[input]` declaration:
+Declare each input under `[input]`. The caller supplies a value, otherwise `env` reads an environment variable and `default` supplies a fallback. Defaults can read earlier inputs in declaration order. Put fixed data in `[constants]`.
 
-| Field | Meaning |
-| ---------- | --------------------------------------------------------------------- |
-| `required` | The unit cannot run without a value. |
-| `default`  | Used when the caller omits one. |
-| `env`      | Read from the process environment at run time, so a secret never enters a config file. |
-| `value`    | Fixed to a constant. The caller has no say. |
+For a required input, verification checks that there is a source. During collection a request can wait for a choice. A missing required value at submission is an error.
 
-!!! warning "`required` answers two questions at two times"
-    **At load:** is this name in scope at the call site at all? If not, that is an error and klyft will not start.
+```toml
+[[submit]]
+use = "./deploy"
+pass = ["project", "environment"]
 
-    **At run time:** does it have a value yet? If not, the request is *skipped* rather than blocking, because the chain always runs end to end. A dropdown nobody has touched leaves the request below it unrun, and the page still renders.
+[submit.input]
+version = "{{ commit }}"
+```
+
+`pass` forwards the named inputs unchanged. A form can likewise put `export = ["project"]` before its first table to return a name unchanged. A repeated name or an overlap with the corresponding `input` or `output` table fails verification.
+
+!!! note "When to make a file"
+    An inline request or inline step reads the surrounding scope at that position. Move it to a file when it needs its own declared interface.
 
 ## Names klyft supplies
 
@@ -142,7 +146,7 @@ A few names come from klyft rather than from your config. Each is available only
 | ------------ | ------------------------------------------------------------ | ------------- |
 | `response`   | A request's `[output]`, `[meta]`, `success`, `error`, and its whole poll block | The parsed body of the call that just ran. |
 | `http_status` | The same places as `response`                                | That call's HTTP status. Beside the body, never inside it. |
-| `poll`       | A poll block's `until`, `success` and `error`                | The result of the most recent poll attempt. |
+| `poll` | Poll conditions, final outputs and metadata of a polling request | Latest attempt, including `response`, `http_status` and any declared outputs. |
 | `row`        | A column's `value`, `tone` and `disabled`, a column button's `confirm` and `input`, a `row_name`, a `bar`'s and a `sparkline`'s `value`, and a `bar`'s `tone` | The current item of a source. |
 | `index`      | The same places as `row`                                     | The current item's position. |
 | `credential` | A request's `path`, `[send.header]`, `[send.query]` and `[send.body]`, and a credential's own `value` | The configured credentials, by name. |
@@ -151,14 +155,9 @@ A column's `visible` is the one column expression `row` is not in. It is answere
 
 Using one outside its place is a load-time error, not an empty value.
 
-Inside a column, the row's own fields are also readable by name, so `{{ name }}` and `{{ row.name }}` mean the same thing. That is what lets a request written for a form serve a table row unchanged, with no separate wiring. A row that is not an object, a list of plain strings, contributes no names and only `row` holds it.
+In a per-item expression, `row.name` reads a field of the current item and `name` reads the surrounding scope. Verification catches a misspelled root variable even inside a column. The fields returned by a remote API can only be checked when data arrives.
 
-!!! note "A row is what verify cannot check a name in"
-    Everywhere else klyft knows the exact set of names in scope, which is what lets it catch a name nothing declares. A row's names come from the request that produced it, and klyft cannot know what fields it has without running that. So everything evaluated per row is checked for syntax and no more, and a misspelled field renders empty rather than failing at load.
-
-    That is a table's columns and its `row_name`, and it is also a `bar`'s and a `sparkline`'s `value` and `row_name`, and a `bar`'s `tone`. Those three widgets read one item of a source the same way a column reads one row.
-
-    A button column's own wiring is still checked in full: which request or klyft it names, its style, its label, and the control names it prefills when it opens a klyft. Only what reads the row is exempt, and its `confirm` is one of those: it names row fields like everything else per row, so it is checked for syntax and no further.
+Use `option` inside `option_key`, `option_label` and `option_disabled`. Use `global` anywhere a file reads [shared constants](../reference/klyft-toml.md#constants).
 
 ## See also
 

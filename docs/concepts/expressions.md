@@ -48,6 +48,24 @@ help  = "Must be unique in {{ environment }}" # (2)!
 
 That rule is why a label reading `Service name` needs no ceremony, and why the docs never tell you to escape anything.
 
+## Inline formatting
+
+Use a small subset of Markdown in help text, label elements, validation messages, section descriptions, text widgets, empty states, custom review values and confirmation questions.
+
+```toml
+help = "Select a **project** or [read the guide](https://example.org/guide)."
+confirm = "Deploy `{{ version }}` to *{{ environment }}*?"
+```
+
+Use double asterisks for bold, single asterisks for emphasis, backticks for code and `[label](destination)` for a link. Keep each span separate. The renderer does not interpret nested formatting, raw HTML or block Markdown. Button labels, field names and table headings stay plain.
+
+Only formatting written directly in TOML takes effect. An expression can supply a link destination, as in `[Details]({{ url }})`, or a value inside a formatted span. A response containing `**bold**` displays those literal asterisks.
+
+!!! note "Opening an external link"
+    klyft displays the actual site and full address before opening a new tab. **Cancel** leaves the page unchanged. **Open once** asks again next time. The trust button names the site, for example **Trust example.org and open**. It remembers the exact protocol, host and port. Other subdomains still ask.
+
+    Select **Don’t ask again for any external links**, then **Allow all external links and open** to allow all sites. The browser remembers this choice for the current klyft instance. Use **Reset link permissions** in the sidebar to ask again. The link preferences store site origins, never the full addresses.
+
 ## A lone expression keeps its type
 
 This distinction is load-bearing, and it is the one thing about expressions worth memorising.
@@ -68,8 +86,14 @@ This distinction is load-bearing, and it is the one thing about expressions wort
 
     Text plus an expression can only mean one thing, so the result is a string: `"disks: true"`.
 
-!!! warning "A stray space still counts as a mix"
-    `"{{ x }} "` has a trailing space, so it is a mix and you get a string. If you meant to send a number or a boolean, keep the braces flush against the quotes.
+!!! tip "Indent a long expression freely"
+    Whitespace outside a single expression is ignored, even across lines. Literal text and strings containing several expressions keep their whitespace. Use `{{ string(replicas) }}` for an explicit conversion.
+
+    ```toml
+    source = """
+      {{ filter(deployments, .status == 'live') }}
+    """
+    ```
 
 You can also write a plain TOML value where klyft accepts a computed one, and it keeps its type for the same reason:
 
@@ -78,6 +102,9 @@ You can also write a plain TOML value where klyft accepts a computed one, and it
 full = true      # a real boolean
 cores = 4        # a real number
 ```
+
+!!! tip "Large numeric IDs"
+    klyft preserves signed and unsigned 64-bit integer tokens from JSON for display, comparisons, list membership, table sorting and row actions. Pass an ID through directly. Arithmetic, numeric casts and Expr library functions such as `sortBy` use Expr’s own numeric rules, which may lose precision for large IDs.
 
 ## What you can write
 

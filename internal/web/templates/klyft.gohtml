@@ -21,10 +21,12 @@
        reading "1" only takes up the space above the first field. */}}
   {{if gt (len .Steps) 1}}{{template "klyft-steps" .}}{{end}}
 
-  <form id="klyft-form"
+  <form id="klyft-form" hx-trigger="submit queue:none"
+        {{if .ServerValidation}}novalidate{{end}}
+        data-scroll-top
         method="post"
-        action="/klyfts/{{.ID}}"
-        hx-post="/klyfts/{{.ID}}"
+        action="{{.PostTo}}"
+        hx-post="{{.PostTo}}"
         hx-target="#content"
         hx-select="#content"
         hx-swap="outerHTML">
@@ -59,29 +61,25 @@
      whether it worked.
      --------------------------------------------------------------------- */}}
 {{define "klyft-running"}}
-<div class="mx-auto w-full max-w-2xl"
-     {{if not .RunDone}}
-     hx-get="/klyfts/{{.ID}}/run/{{.RunID}}"
-     hx-trigger="load delay:700ms"
-     hx-target="#content" hx-select="#content" hx-swap="outerHTML"
-     {{end}}>
+<div class="mx-auto w-full max-w-2xl">
 
-  <div class="mb-5 flex items-center gap-2.5">
+  {{/* Keep the same focus target through the final status poll. */}}
+  <h2 id="run-heading" tabindex="-1" class="mb-5 flex w-fit items-center gap-2.5 rounded-md">
     {{if .RunGone}}
       {{/* klyft has no record of it, which is not the same as it going wrong. */}}
       <span class="flex-none text-muted-foreground">{{icon "circle-question-mark" 20}}</span>
       <span class="k-title">Not tracked</span>
     {{else if not .RunDone}}
-      <span class="k-spin flex-none text-primary">{{icon "loader-circle" 20}}</span>
+      <span class="k-spin flex-none text-foreground">{{icon "loader-circle" 20}}</span>
       <span class="k-title">Running</span>
     {{else if not .RunFailed}}
       <span class="flex-none text-good">{{icon "check" 20}}</span>
       <span class="k-title">Done</span>
     {{else}}
       <span class="flex-none text-destructive">{{icon "circle-alert" 20}}</span>
-      <span class="k-title">{{if .RunTimedOut}}Stopped waiting{{else}}Failed{{end}}</span>
+      <span class="k-title">{{if .RunTimedOut}}Stopped waiting{{else if eq .RunOutcome "partial failure"}}Partial failure{{else}}Failed{{end}}</span>
     {{end}}
-  </div>
+  </h2>
 
   {{if .RunGone}}
     <p class="k-help">
@@ -90,15 +88,16 @@
       to another klyft. Whatever it did upstream, it did.
     </p>
   {{else}}
-  <ol class="k-card divide-y divide-border">
+  <ol id="run-steps" class="k-card k-step-list grid gap-x-2.5 divide-y divide-border"
+     {{if not .RunDone}}
+     hx-get="/klyfts/{{.ID}}/run/{{.RunID}}"
+     hx-trigger="load delay:700ms"
+     hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+     {{end}}>
     {{range .RunSteps}}
-      <li class="flex items-start gap-3 px-4 py-3">
-        {{/* A fixed slot, so "ok" and "timed out" leave the request name in the
-             same column. */}}
-        <span class="mt-0.5 w-20 flex-none">
-          <span class="k-badge {{.Badge}}">{{.Outcome}}</span>
-        </span>
-        <div class="min-w-0 flex-1">
+      <li class="col-span-full grid grid-cols-subgrid items-start px-4 py-3">
+        {{template "run-badge" .}}
+        <div class="min-w-0 flex-1 wrap-anywhere">
           {{if .Title}}
             <div class="text-sm font-medium">{{.Title}}</div>
             <div class="k-ident k-help">{{.Request}}</div>
@@ -115,10 +114,10 @@
             <div class="k-help mt-1">waited through {{.Polls}} check{{if ne .Polls 1}}s{{end}}</div>
           {{end}}
         </div>
-        {{if .Elapsed}}<span class="k-help flex-none">{{.Elapsed}}</span>{{end}}
+        {{if .Elapsed}}{{template "run-time" .Elapsed}}{{end}}
       </li>
     {{else}}
-      <li class="k-empty">
+      <li class="k-empty col-span-full">
         <span class="k-spin">{{icon "loader-circle" 18}}</span>
         <p>Starting…</p>
       </li>
@@ -129,16 +128,16 @@
 
   {{if .RunDone}}
     {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
-    {{/* Primary on the right, where Next sits on every other step of this
-         flow, so finishing reads as carrying on rather than starting over. */}}
-    <div class="mt-6 flex items-center justify-between gap-3">
-      <div class="flex gap-3">{{template "klyft-exits" .}}</div>
+    {{/* Lead with the primary action on phones. On wider screens keep it
+         where Next sat throughout the flow. */}}
+    <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       {{if .ResultHref}}
-        <a href="{{.ResultHref}}" class="k-btn k-btn-primary">
-          <span>See results</span>
+        <a href="{{.ResultHref}}" class="k-btn k-btn-primary sm:order-last">
+          <span class="k-exit-label">See results</span>
           <span class="flex-none">{{icon "arrow-right" 16}}</span>
         </a>
       {{end}}
+      <div class="flex flex-col gap-3 sm:flex-row">{{template "klyft-exits" .}}</div>
     </div>
   {{end}}
 
@@ -153,12 +152,12 @@
   {{range $i, $s := .Steps}}
     {{if $i}}<li aria-hidden="true" class="h-px w-8 bg-border"></li>{{end}}
     <li class="flex items-center gap-2"
-        {{if $s.Here}}aria-current="step"{{end}}>
+        {{if $s.Here}}aria-current="step" tabindex="-1"{{end}}>
       {{/* State is carried by the mark as well as the colour: a filled dot,
            a ring, or a tick. Colour alone would not survive a glance. */}}
       <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full border text-xs
                    {{if $s.Done}}border-primary bg-primary text-primary-foreground
-                   {{else if $s.Here}}border-primary text-primary
+                   {{else if $s.Here}}border-foreground text-foreground
                    {{else}}border-border text-muted-foreground{{end}}">
         {{if $s.Done}}{{icon "check" 11}}{{else}}{{add $i 1}}{{end}}
       </span>
@@ -172,16 +171,17 @@
 
 
 {{define "klyft-review"}}
-<div class="k-card divide-y divide-border">
+<div class="k-card divide-y divide-border overflow-hidden">
   {{range .Review}}
-    <div class="flex items-start justify-between gap-4 px-4 py-2.5 text-sm">
-      <span class="k-label flex-none text-muted-foreground">{{.Label}}</span>
+    {{if .Group}}<h3 class="k-stat-label wrap-anywhere bg-muted/50 px-4 py-2">{{.Group}}</h3>{{end}}
+    <div class="flex flex-col gap-1 px-4 py-2.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <span class="k-label wrap-anywhere text-muted-foreground">{{.Label}}</span>
       {{if .Secret}}
         {{/* Never shown back. A token pasted three steps ago should not appear
              in plain text on a confirmation screen. */}}
         <span class="k-ident text-muted-foreground">••••••••</span>
       {{else if .Value}}
-        <span class="k-ident k-truncate text-right">{{.Value}}</span>
+        <span class="wrap-anywhere tabular-nums sm:text-right">{{if .ValueProse}}{{template "prose" .ValueProse}}{{else}}{{.Value}}{{end}}</span>
       {{else}}
         <span class="k-help">not set</span>
       {{end}}
@@ -198,12 +198,12 @@
 
 {{define "klyft-actions"}}
 <div class="mt-6 flex items-center justify-between gap-3">
-  {{if gt .Current 0}}
+  {{if .HasPrevious}}
     {{/* Going back discards this step's scope, which is the model applied
          consistently rather than an exception made for convenience. */}}
     <button type="submit" name="_step" value="{{sub .Current 1}}"
             class="k-btn k-btn-quiet" formnovalidate data-scroll-top>
-      Back
+      {{icon "chevron-left" 15}}{{template "button-pending" 15}} Back
     </button>
   {{else}}
     <span></span>
@@ -213,23 +213,45 @@
     {{/* Replaces the whole content region: once this fires there is nothing
          left to fill in, so leaving the form on screen would only offer
          actions that no longer make sense. */}}
-    <button type="button"
-            class="k-btn k-btn-primary"
-            hx-post="/klyfts/{{.ID}}/submit"
-            hx-include="#klyft-form"
-            hx-target="#content" hx-select="#content" hx-swap="outerHTML"
-            data-scroll-top>
-      {{icon "play" 15}}
-      <span>Run</span>
-    </button>
+    {{$style := or .Button.ButtonClass "k-btn-primary"}}
+    {{if .Button.Confirm}}
+      <button type="button" id="confirm-submit-trigger" class="k-btn {{$style}}" commandfor="confirm-submit" command="show-modal" aria-haspopup="dialog">
+        {{template "submit-face" .Button}}
+      </button>
+      <dialog id="confirm-submit" closedby="any" class="k-confirm k-overlay" aria-labelledby="submit-question">
+        <p class="text-sm" id="submit-question">{{with .Button}}{{if .ConfirmProse}}{{template "prose" .ConfirmProse}}{{else}}{{.Confirm}}{{end}}{{end}}</p>
+        <div class="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="button" class="k-btn k-btn-quiet" commandfor="confirm-submit" command="close" autofocus>Cancel</button>
+          {{template "submit-button" .}}
+        </div>
+      </dialog>
+    {{else}}
+      {{template "submit-button" .}}
+    {{end}}
   {{else}}
     <button type="submit" name="_step" value="{{add .Current 1}}"
             class="k-btn k-btn-primary" data-scroll-top>
       <span>Next</span>
-      {{icon "chevron-right" 15}}
+      {{icon "chevron-right" 15}}{{template "button-pending" 15}}
     </button>
   {{end}}
 </div>
+{{end}}
+
+{{define "submit-button"}}
+    <button type="button"
+            class="k-btn {{or .Button.ButtonClass "k-btn-primary"}}"
+            hx-trigger="click queue:none" hx-post="/klyfts/{{.ID}}/submit"
+            hx-include="#klyft-form"
+            hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+            data-scroll-top>
+      {{template "submit-face" .Button}}
+    </button>
+{{end}}
+
+{{define "submit-face"}}
+  {{if .Icon}}{{icon .Icon 15}}{{else}}{{icon "play" 15}}{{end}}{{template "button-pending" 15}}
+  <span>{{or .Label "Run"}}</span>
 {{end}}
 
 
@@ -241,8 +263,10 @@
      Text fields debounce; discrete controls fire immediately.
      --------------------------------------------------------------------- */}}
 {{define "element"}}
+{{range .Hidden}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}
+{{if .Automatic}}<input type="hidden" name="_auto_{{.Field}}" value="1">{{end}}
 {{if eq .Kind "label"}}
-  <p class="k-help">{{.Text}}</p>
+  <p class="k-help">{{if .TextProse}}{{template "prose" .TextProse}}{{else}}{{.Text}}{{end}}</p>
 {{else}}
 <div class="flex flex-col gap-2">
   {{/* A toggle labels itself, so the switch comes first and the text sits
@@ -260,27 +284,37 @@
     {{template "control" .}}
   {{end}}
 
-  {{if .Message}}
-    <p class="k-note text-destructive" id="m-{{.Field}}">{{.Message}}</p>
-  {{else if .Help}}
-    <p class="k-note k-help" id="h-{{.Field}}">{{.Help}}</p>
+  {{if or .Help .Message}}
+    <div class="flex flex-col gap-0.5">
+      {{if .Help}}<p class="k-note k-help" id="h-{{.Field}}">{{if .HelpProse}}{{template "prose" .HelpProse}}{{else}}{{.Help}}{{end}}</p>{{end}}
+      {{if .Message}}
+        <p class="k-note text-destructive" id="m-{{.Field}}" tabindex="-1" data-field-error>{{if .MessageProse}}{{template "prose" .MessageProse}}{{else}}{{.Message}}{{end}}</p>
+      {{end}}
+    </div>
   {{end}}
 </div>
 {{end}}
 {{end}}
 
 
+{{/* An authored message comes from the server on Next. Native validation
+     would block that request before the message could be displayed. */}}
+{{define "required"}}{{if .Required}}{{if .RequiredMessage}}aria-required="true"{{else}}required{{end}}{{end}}{{end}}
+
+{{define "field-description"}}
+{{if .Message}}aria-describedby="{{if .Help}}h-{{.Field}} {{end}}m-{{.Field}}" aria-invalid="true"
+{{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
+{{end}}
+
 {{define "control"}}
-{{$common := ""}}
 {{if eq .Kind "textarea"}}
   <textarea class="k-control {{if .Invalid}}k-control-invalid{{end}}"
             id="e-{{.Field}}" name="{{.Field}}"
             {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
-            {{if .Required}}required{{end}}
+            {{template "required" .}}
             {{if .Disabled}}disabled{{end}}
-            {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
-            {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
-            hx-post="{{.PostTo}}" hx-trigger="keyup changed delay:300ms"
+            {{template "field-description" .}}
+            hx-post="{{.PostTo}}" hx-trigger="input delay:300ms"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">{{.Value}}</textarea>
 
@@ -288,16 +322,15 @@
   <div class="k-select">
     <select class="k-control {{if .Invalid}}k-control-invalid{{end}}"
             id="e-{{.Field}}" name="{{.Field}}"
-            {{if .Required}}required{{end}}
-            {{if .Disabled}}disabled{{end}}
-            {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
-            {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
+            {{template "required" .}}
+            {{if or .Disabled .LabelsUnavailable}}disabled{{end}}
+            {{template "field-description" .}}
             hx-post="{{.PostTo}}" hx-trigger="change"
             hx-include="#klyft-form" hx-target="#content" hx-select="#content"
             hx-swap="outerHTML">
-      <option value="">Select…</option>
+      <option value="">{{if .LabelsUnavailable}}Unavailable{{else}}Select…{{end}}</option>
       {{range .Options}}
-        <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+        <option value="{{.Value}}" {{if .Selected}}selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>
       {{end}}
     </select>
     <span class="k-select-chevron">{{icon "chevron-down" 16}}</span>
@@ -306,27 +339,27 @@
 {{else if eq .Kind "multiselect"}}
   <select class="k-control {{if .Invalid}}k-control-invalid{{end}}" multiple
           id="e-{{.Field}}" name="{{.Field}}"
-          {{if .Required}}required{{end}}
-          {{if .Disabled}}disabled{{end}}
-          {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
-          {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
+          {{template "required" .}}
+          {{if or .Disabled .LabelsUnavailable}}disabled{{end}}
+          {{template "field-description" .}}
           hx-post="{{.PostTo}}" hx-trigger="change"
           hx-include="#klyft-form" hx-target="#content" hx-select="#content"
           hx-swap="outerHTML">
+    {{if .LabelsUnavailable}}<option disabled>Unavailable</option>{{end}}
     {{range .Options}}
-      <option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>
+      <option value="{{.Value}}" {{if .Selected}}selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>
     {{end}}
   </select>
 
 {{else if eq .Kind "radio"}}
   <div class="flex flex-col gap-2" role="radiogroup" aria-labelledby="l-{{.Field}}"
-       {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
-       {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}>
+       {{template "field-description" .}}>
     {{range $o := .Options}}
       <label class="flex items-center gap-2 text-sm">
-        <input class="k-check" type="radio" name="{{$.Field}}" value="{{$o.Value}}"
+        <input class="k-check" type="radio" id="radio-{{$.Field}}-{{urlquery $o.Value}}"
+               name="{{$.Field}}" value="{{$o.Value}}"
                {{if $o.Selected}}checked{{end}}
-               {{if $.Disabled}}disabled{{end}}
+               {{if or $.Disabled $.LabelsUnavailable $o.Disabled}}disabled{{end}}
                hx-post="{{$.PostTo}}" hx-trigger="change"
                hx-include="#klyft-form" hx-target="#content" hx-select="#content"
                hx-swap="outerHTML">
@@ -337,15 +370,15 @@
 
 {{else if eq .Kind "toggle"}}
   {{/* An unchecked box posts nothing at all, so without this companion the
-       value would vanish and revert to its default on the next render. The
-       server reads the last posted value, so the checkbox overrides this when
-       it is checked. */}}
-  <input type="hidden" name="{{.Field}}" value="">
+       value would vanish and revert to its default on the next render. A
+       checked value wins whichever order the browser sends the two in. */}}
+  {{if not .Disabled}}<input type="hidden" name="{{.Field}}" value="">{{end}}
   <label class="flex cursor-pointer items-center gap-2.5 text-sm">
     <input class="k-switch" type="checkbox" name="{{.Field}}" value="{{toggleOn}}"
            id="e-{{.Field}}"
            {{if .Checked}}checked{{end}}
-           {{if .Disabled}}disabled{{end}}
+           {{if or .Disabled .LabelsUnavailable}}disabled{{end}}
+           {{template "field-description" .}}
            hx-post="{{.PostTo}}" hx-trigger="change"
            hx-include="#klyft-form" hx-target="#content" hx-select="#content"
            hx-swap="outerHTML">
@@ -359,7 +392,7 @@
          type="{{if eq .Kind "number"}}number{{else if eq .Kind "secret"}}password{{else}}text{{end}}"
          value="{{.Value}}"
          {{if .Placeholder}}placeholder="{{.Placeholder}}"{{end}}
-         {{if .Required}}required{{end}}
+         {{template "required" .}}
          {{if .Disabled}}disabled{{end}}
          {{if .Min}}min="{{.Min}}"{{end}}
          {{if .Max}}max="{{.Max}}"{{end}}
@@ -367,10 +400,9 @@
          {{if .MinLength}}minlength="{{.MinLength}}"{{end}}
          {{if .MaxLength}}maxlength="{{.MaxLength}}"{{end}}
          {{if .Pattern}}pattern="{{.Pattern}}"{{end}}
-         {{if .Message}}aria-describedby="m-{{.Field}}" aria-invalid="true"
-         {{else if .Help}}aria-describedby="h-{{.Field}}"{{end}}
+         {{template "field-description" .}}
          hx-post="{{.PostTo}}"
-         hx-trigger="{{if eq .Kind "number"}}change{{else}}keyup changed delay:300ms{{end}}"
+         hx-trigger="{{if eq .Kind "number"}}change{{else}}input delay:300ms{{end}}"
          hx-include="#klyft-form" hx-target="#content" hx-select="#content"
          hx-swap="outerHTML">
 {{end}}
@@ -388,9 +420,9 @@
 <div class="mx-auto w-full max-w-2xl">
 
   {{/* h2, not h1: the top bar already carries the page's h1. */}}
-  <div class="mb-6 flex items-start justify-between gap-4">
+  <div class="mb-6 flex items-center justify-between gap-4">
     <h2 class="k-title">{{.Title}}</h2>
-    <span class="k-badge {{.RunBadge}} mt-1 flex-none">{{.RunOutcome}}</span>
+    <span class="k-badge {{.RunBadge}} flex-none">{{.RunOutcome}}</span>
   </div>
 
   {{if and .RunFailed .RunMessage}}
@@ -402,15 +434,45 @@
     </p>
   {{end}}
 
-  {{if .Result}}
-    <div class="k-card divide-y divide-border">
+  {{if or .Result .OneTime}}
+    <div class="k-card divide-y divide-border" hx-history="false">
       {{range .Result}}
-        {{/* Wraps rather than truncating, unlike the review's identical row:
-             this is the record of what happened, and an ellipsis here would
-             hide the one thing the screen exists to show. */}}
-        <div class="flex items-start justify-between gap-4 px-4 py-2.5 text-sm">
-          <span class="k-label flex-none text-muted-foreground">{{.Label}}</span>
-          <span class="k-ident wrap-anywhere text-right">{{.Value}}</span>
+        <div class="flex flex-col gap-1 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <span class="k-label wrap-anywhere text-muted-foreground">{{.Label}}</span>
+          {{if .Copy}}
+            <div data-result class="flex min-w-0 flex-wrap items-center justify-between gap-x-2">
+              <code class="min-w-0 flex-1 select-all wrap-anywhere" data-value>{{.Value}}</code>
+              {{template "copy-result" .Label}}
+              <span role="status" class="k-help basis-full empty:hidden sm:text-right"></span>
+            </div>
+          {{else}}
+            <span class="wrap-anywhere tabular-nums sm:text-right">{{if .ValueProse}}{{template "prose" .ValueProse}}{{else}}{{.Value}}{{end}}</span>
+          {{end}}
+        </div>
+      {{end}}
+      {{range .OneTime}}
+        <div class="px-4 py-2.5 text-sm" data-result {{if .Path}}data-claim="{{.Path}}"{{end}}>
+          <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <span class="k-label wrap-anywhere text-muted-foreground">{{.Label}}</span>
+            {{if .Path}}
+              <div class="flex min-w-0 items-center gap-2">
+                <code class="min-w-0 flex-1 select-all wrap-anywhere" data-value aria-label="Hidden">••••••••••••</code>
+                <div class="flex shrink-0 gap-1" data-actions>
+                  <button type="button" class="k-btn k-btn-ghost w-8 px-0" data-reveal
+                          aria-label="Reveal {{.Label}}" data-hide="Hide {{.Label}}" title="Reveal {{.Label}}">
+                    <span>{{icon "eye" 16}}</span><span hidden>{{icon "eye-off" 16}}</span>
+                  </button>
+                  {{template "copy-result" .Label}}
+                </div>
+              </div>
+            {{else}}
+              <span class="text-muted-foreground">Already retrieved</span>
+            {{end}}
+          </div>
+          {{if .Path}}
+            <p class="k-help mt-1" data-hint>One-time access. Save before leaving this page.</p>
+            <p class="k-help empty:hidden" role="status"></p>
+          {{end}}
         </div>
       {{end}}
     </div>
@@ -424,29 +486,54 @@
   {{if .RunFailed}}{{template "klyft-kept" .}}{{end}}
 
   {{if .RunSteps}}
-    <details class="mt-6">
-      <summary class="k-help cursor-pointer">What ran</summary>
-      <ol class="mt-3 space-y-2">
-        {{range .RunSteps}}
-          <li class="flex items-center justify-between gap-3 text-sm">
-            <span class="k-ident">{{.Request}}</span>
-            <span class="k-badge {{.Badge}} flex-none">{{.Outcome}}</span>
-          </li>
+    <details class="group mt-6">
+      <summary class="k-summary flex items-center gap-2 rounded-lg py-2.5 text-sm font-medium hover:underline">
+        {{template "disclosure-icon" .}}
+        What ran
+      </summary>
+      <ol class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 [&_.k-run-trigger]:rounded-lg">
+        {{range $i, $step := .RunSteps}}
+          {{template "result-step" ($step.ResultRow $i)}}
         {{end}}
       </ol>
     </details>
   {{end}}
 
-  <div class="mt-6 flex gap-3">{{template "klyft-exits" .}}</div>
+  <div class="mt-6 flex flex-col gap-3 sm:flex-row">{{template "klyft-exits" .}}</div>
 
 </div>
+{{end}}
+
+{{define "result-step"}}
+<li class="relative col-span-full grid grid-cols-subgrid text-sm">
+  {{if .DialogID}}{{template "run-details-button" .}}{{end}}
+  <div class="pointer-events-none relative col-span-full grid grid-cols-subgrid items-center px-3 py-2">
+    {{template "run-badge" .}}
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class="min-w-0 wrap-anywhere{{if not .Titled}} k-ident{{end}}">{{.Label}}</span>
+      {{if .DialogID}}<span class="flex-none text-muted-foreground">{{icon "chevron-right" 14}}</span>{{end}}
+    </span>
+  </div>
+  {{if .DialogID}}
+    <dialog id="{{.DialogID}}" closedby="any" class="k-confirm k-overlay" aria-label="{{.Label}}">
+      {{template "run-details-body" .}}
+    </dialog>
+  {{end}}
+</li>
 {{end}}
 
 
 {{/* The two ways out of a finished flow. */}}
 {{define "klyft-exits"}}
-<a href="/klyfts/{{.ID}}" class="k-btn {{if .RepeatIsPrimary}}k-btn-primary{{else}}k-btn-quiet{{end}}">Run another</a>
-<a href="/" class="k-btn k-btn-quiet">Back to the start</a>
+{{if .RepeatHref}}
+  <a href="{{.RepeatHref}}" class="k-btn {{if .RepeatIsPrimary}}k-btn-primary{{else}}k-btn-quiet{{end}}">
+    <span class="k-exit-label">Run another</span>
+  </a>
+{{end}}
+<a href="/" class="k-btn k-btn-ghost">
+  {{icon "house" 16}}
+  <span class="k-exit-label">Home</span>
+</a>
 {{end}}
 
 
@@ -458,4 +545,11 @@
   Anything already created was left in place. klyft does not undo, because a
   rollback can fail too.
 </p>
+{{end}}
+
+{{define "copy-result"}}
+  <button type="button" class="k-btn k-btn-ghost w-8 shrink-0 px-0" data-copy
+          title="Copy {{.}}" aria-label="Copy {{.}}">
+    <span>{{icon "copy" 16}}</span><span hidden class="text-good">{{icon "check" 16}}</span>
+  </button>
 {{end}}

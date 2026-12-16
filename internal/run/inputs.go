@@ -2,6 +2,7 @@ package run
 
 import (
 	"fmt"
+	"maps"
 	"os"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -9,12 +10,14 @@ import (
 )
 
 // resolveInputs works out the values a request runs with. See resolveInput for
-// the order of authority; a caller cannot override a value the request pinned,
-// which is the point of pinning it.
+// the order of authority; only declared inputs cross a standalone boundary.
 func (b *Builder) resolveInputs(
-	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
+	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope, defaults map[string]bool,
 ) (eval.Scope, error) {
-	local := make(eval.Scope, len(r.Input)+1)
+	local := b.global.LocalScope(r.Constants)
+	if r.Inline {
+		mergeCaller(local, scope)
+	}
 
 	// Credentials are addressable as credential.<name> wherever a request may
 	// attach one.
@@ -22,11 +25,9 @@ func (b *Builder) resolveInputs(
 		local[config.BuiltinCredential] = credentialScope(b.credentials)
 	}
 
-	// Sorted, so a default reading a sibling sees the same order klyft checked at
-	// load, and so a config cannot depend on Go's map iteration.
-	for _, name := range sortedKeys(r.Input) {
+	for _, name := range r.InputOrder {
 		decl := r.Input[name]
-		v, err := b.resolveInput(name, decl, wiring[name], scope, local, supplied)
+		v, err := b.resolveInput(name, decl, wiring[name], scope, local, supplied, defaults)
 		if err != nil {
 			return nil, err
 		}
@@ -66,7 +67,7 @@ func withInputs(base, resolved eval.Scope) eval.Scope {
 
 // resolveInput finds one declared input's value, in order of authority.
 //
-// A fixed value beats the call site's wiring, which beats a value the caller
+// The call site wiring beats a value the caller
 // already resolved, which beats the environment, which beats the declared
 // default. Nothing reads the surrounding scope by name: an unwired input is
 // undefined.
@@ -75,12 +76,9 @@ func withInputs(base, resolved eval.Scope) eval.Scope {
 // inputs, and reading past them lets a name nobody wired reach it, and makes a
 // default disagree with the value the call site actually supplied.
 func (b *Builder) resolveInput(
-	name string, decl config.InputDecl, wired config.Expr, scope, own, supplied eval.Scope,
+	name string, decl config.InputDecl, wired config.Expr, scope, own, supplied eval.Scope, defaults map[string]bool,
 ) (any, error) {
 	switch {
-	case !decl.Value.IsZero():
-		return b.evalInput(name, decl.Value, own)
-
 	case !wired.IsZero():
 		v, err := b.cache.Eval(string(wired), scope)
 		if err != nil {
@@ -95,23 +93,22 @@ func (b *Builder) resolveInput(
 		if v, ok := os.LookupEnv(decl.Env); ok {
 			return v, nil
 		}
-		// The default first, then the refusal. A declared default is a value, and
-		// load already counts one as satisfying `required`, so erroring ahead of
-		// it would refuse at run time what it accepted at load.
-		if !decl.Default.IsZero() {
-			return b.evalInput(name, decl.Default, own)
+	}
+	if !decl.Default.IsZero() {
+		// Record the branch actually used. A declared default has no
+		// effect when explicit wiring or the environment supplied a value.
+		if defaults != nil && decl.Default.IsExpr() {
+			defaults[name] = true
 		}
+		return b.evalInput(name, decl.Default, own)
+	}
+	if decl.Env != "" {
 		if decl.Required {
 			return nil, fmt.Errorf("input %q needs environment variable %s, which is not set", name, decl.Env)
 		}
 		return "", nil
-
-	case !decl.Default.IsZero():
-		return b.evalInput(name, decl.Default, own)
-
-	default:
-		return nil, nil
 	}
+	return nil, nil
 }
 
 func (b *Builder) evalInput(name string, v config.Value, scope eval.Scope) (any, error) {
@@ -140,4 +137,10 @@ func (b *Builder) valueOf(v config.Value, scope eval.Scope) (any, error) {
 		return v.Literal, nil
 	}
 	return b.cache.Eval(string(v.Expr), scope)
+}
+
+// An inline call shares its caller's data. Credentials are supplied only by the builder.
+func mergeCaller(local, scope eval.Scope) {
+	maps.Copy(local, scope)
+	delete(local, config.BuiltinCredential)
 }

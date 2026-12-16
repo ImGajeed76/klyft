@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/run"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
@@ -41,8 +42,9 @@ func (r *Run) stepIndex(request string, states ...string) int {
 // a TTL, not when someone reads it. Nothing is written to disk, so klyft keeps its
 // promise of having no database, and the browser holds the durable history.
 type RunStore struct {
-	mu   sync.Mutex
-	runs map[string]*Run
+	mu      sync.Mutex
+	runs    map[string]*Run
+	private map[string]*privateResults
 }
 
 // The two things a run can be. Each is described by its own unit's [meta], a
@@ -176,6 +178,13 @@ type Run struct {
 	// config is free to declare a meta title equal to.
 	Named bool
 
+	// Only the URL the flow opened with. Never include it in panel history.
+	repeatHref string
+
+	// A reload must not change the result promised when Run was accepted.
+	hasResult  bool
+	copyFields []string
+
 	// Steps is the whole plan, each entry filled in as its request runs.
 	//
 	// A submit is several requests, and one outcome for the lot tells someone
@@ -186,7 +195,7 @@ type Run struct {
 
 // NewRunStore builds an empty store.
 func NewRunStore() *RunStore {
-	return &RunStore{runs: make(map[string]*Run)}
+	return &RunStore{runs: make(map[string]*Run), private: make(map[string]*privateResults)}
 }
 
 // Start records one request beginning.
@@ -194,15 +203,15 @@ func (s *RunStore) Start(id, request string) *Run {
 	return s.start(&Run{ID: id, Request: request, Kind: KindRequest})
 }
 
-// StartKlyft records a submit beginning.
-//
-// plan names the requests it intends to make, in order, so the whole shape is
-// visible from the first moment. Showing only what has finished makes a
-// three-request flow look like a one-request flow that keeps growing.
-func (s *RunStore) StartKlyft(id, klyft, title string, plan []string) *Run {
-	r := &Run{ID: id, Request: klyft, Kind: KindKlyft, Title: title}
-	for _, name := range plan {
-		r.Steps = append(r.Steps, RunStep{Request: name, Outcome: web.OutcomePending})
+// StartKlyft records the full plan and result settings before the first
+// request runs. Store only the fields we need for the lifetime of the run.
+func (s *RunStore) StartKlyft(id string, k *config.Klyft, repeatHref string) *Run {
+	r := &Run{
+		ID: id, Request: k.ID, Kind: KindKlyft, Title: klyftTitle(k),
+		repeatHref: repeatHref, hasResult: k.HasResult(), copyFields: slices.Clone(k.Copy),
+	}
+	for i := range k.Submit {
+		r.Steps = append(r.Steps, RunStep{Request: k.Submit[i].Use, Outcome: web.OutcomePending})
 	}
 	return s.start(r)
 }

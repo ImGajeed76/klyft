@@ -18,7 +18,7 @@ func samplePage() Page {
 	return Page{
 		SiteTitle: "Skiff",
 		Title:     "Deployments",
-		Refresh:   "10s",
+		Refresh:   "10s", RefreshURL: "/views/dash",
 		Sidebar: []NavEntry{
 			{Name: "Deployments", Icon: "server", Href: "/views/deployments", Active: true},
 			{Divider: true},
@@ -178,20 +178,20 @@ func TestRowButtonNamesItsRow(t *testing.T) {
 		t.Error("a mutating row button must carry its confirmation")
 	}
 	// The question and the button that answers it, or the row draws a trigger
-	// pointing at a popover that is not there and the action becomes unreachable.
-	if !strings.Contains(html, `popovertarget="confirm-web-01"`) {
+	// pointing at a dialog that is not there and the action becomes unreachable.
+	if !strings.Contains(html, `commandfor="confirm-web-01" command="show-modal"`) {
 		t.Error("the row button does not open its confirmation")
 	}
-	if !strings.Contains(html, `id="confirm-web-01" popover`) {
-		t.Error("the confirmation popover was not rendered")
+	if !strings.Contains(html, `<dialog id="confirm-web-01"`) {
+		t.Error("the confirmation dialog was not rendered")
 	}
-	// The action moves inside the popover, so there is exactly one of it per
+	// The action moves inside the dialog, so there is exactly one of it per
 	// question and none loose on the page. Counted against each other rather
 	// than against the row count, which is the fixture's business.
-	popovers := strings.Count(html, ` popover class="k-confirm`)
+	dialogs := strings.Count(html, ` closedby="any" class="k-confirm`)
 	actions := strings.Count(html, `hx-post="/actions/rollback"`)
-	if popovers == 0 || popovers != actions {
-		t.Errorf("%d confirmations hold %d actions, want one each", popovers, actions)
+	if dialogs == 0 || dialogs != actions {
+		t.Errorf("%d confirmations hold %d actions, want one each", dialogs, actions)
 	}
 }
 
@@ -242,26 +242,25 @@ func TestUnknownWidgetKeepsItsWidth(t *testing.T) {
 	if !strings.Contains(html, "Unknown widget type") {
 		t.Error("an unknown widget type must say so")
 	}
-	if !strings.Contains(html, "md:col-span-4") {
+	if !strings.Contains(html, "@3xl:col-span-4") {
 		t.Error("an unknown widget must still take the width it asked for")
 	}
 }
 
-// A span is useless without the rule that goes with it: below the medium
-// breakpoint every widget is full width, or a 3-of-12 stat is an unreadable
-// sliver on a phone.
+// A span is useless without the rule that goes with it: narrow containers
+// need full-width widgets even when the viewport includes a sidebar.
 func TestSpansCollapseOnNarrowScreens(t *testing.T) {
 	html := renderSample(t, samplePage())
 
-	if !strings.Contains(html, "col-span-12 md:col-span-3") {
+	if !strings.Contains(html, "col-span-12 @3xl:col-span-3") {
 		t.Error("a spanned widget must be full width below the breakpoint")
 	}
 	// A span nobody set, or one out of range, is a whole row rather than a
 	// sliver: the readable outcome when the config says nothing.
-	if got := (WidgetView{}).SpanClass(); got != "col-span-12 md:col-span-12" {
+	if got := (WidgetView{}).SpanClass(); got != "col-span-12 @3xl:col-span-12" {
 		t.Errorf("an unset span = %q, want the full width", got)
 	}
-	if got := (WidgetView{Span: 99}).SpanClass(); got != "col-span-12 md:col-span-12" {
+	if got := (WidgetView{Span: 99}).SpanClass(); got != "col-span-12 @3xl:col-span-12" {
 		t.Errorf("an out-of-range span = %q, want the full width", got)
 	}
 }
@@ -521,6 +520,7 @@ var scriptHooks = []struct{ hook, breaks string }{
 	{"data-theme-toggle", "the theme button does nothing"},
 	{"scroller", "every swap loses the reader's place"},
 	{"data-scroll-top", "a new surface arrives already scrolled"},
+	{"data-table-scroll", "a refreshed table loses its horizontal scroll position"},
 	{"klyft:refresh", "a run started after first paint never reaches the panel, because the script asks for a redraw nothing listens for and the one-second trigger is only written once the server already knows"},
 	{"data-clear-runs", "the trash button stops clearing the stored runs"},
 	{"data-runs-hold", "a redraw takes an open run's details, or the clearing confirmation, away mid-sentence"},
@@ -534,13 +534,13 @@ func samplePanel() RunPanelView {
 		Swapped: true,
 		Count:   "1 run",
 		Rows: []RunRowView{{
-			ID:        "run-1",
-			Label:     "Redeploy web",
-			Outcome:   string(run.OutcomeOK),
-			Elapsed:   "2s",
-			Message:   "done",
-			PopoverID: "run-details-run-1",
-			StepsID:   "run-steps-run-1",
+			ID:       "run-1",
+			Label:    "Redeploy web",
+			Outcome:  string(run.OutcomeOK),
+			Elapsed:  "2s",
+			Message:  "done",
+			DialogID: "run-details-run-1",
+			StepsID:  "run-steps-run-1",
 		}},
 	}
 }
@@ -574,7 +574,7 @@ func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
 	}
 }
 
-// Which popovers hold the panel still, and which must not.
+// Which dialogs hold the panel still, and which must not.
 //
 // The panel redraws once a second while anything runs, and a redraw replaces
 // what a reader may be part way through, so the script freezes it while one of
@@ -583,7 +583,7 @@ func TestTheMarkupAndTheScriptAgreeOnTheirHooks(t *testing.T) {
 //
 // Containment answered this before and answered it wrong: the two that hold
 // live in different parts of the panel.
-func TestOnlyThePanelsOwnPopoversHoldItStill(t *testing.T) {
+func TestOnlyThePanelsOwnDialogsHoldItStill(t *testing.T) {
 	markup := renderSample(t, samplePage()) + renderPanel(t, samplePanel())
 
 	for _, c := range []struct {
@@ -597,7 +597,7 @@ func TestOnlyThePanelsOwnPopoversHoldItStill(t *testing.T) {
 	} {
 		tag, ok := openingTag(markup, c.id)
 		if !ok {
-			t.Errorf("nothing renders a popover with id %q, so this pins nothing", c.id)
+			t.Errorf("nothing renders a dialog with id %q, so this pins nothing", c.id)
 			continue
 		}
 		if got := strings.Contains(tag, "data-runs-hold"); got != c.holds {
@@ -638,4 +638,54 @@ func templateSource(t *testing.T, name string) string {
 		t.Fatalf("reading %s: %v", name, err)
 	}
 	return string(data)
+}
+
+func TestDashboardLabels(t *testing.T) {
+	page := samplePage()
+	action := &page.Widgets[2].Rows[0].Cells[4]
+	*action = CellView{Kind: "actions", Display: "menu", MenuID: "menu-1", RowName: "docs-01", Actions: []CellView{*action}}
+	page.Widgets = append(page.Widgets, WidgetView{
+		Type: "sparkline", DOMID: "w3", Unit: "MB",
+		Spark: Sparkline([]SparkDatum{{Value: 10}, {Value: 90}, {Value: 35}}, nil, nil),
+	})
+	html := renderSample(t, page)
+	for _, want := range []string{
+		`popovertarget="menu-1"`, `aria-haspopup="menu"`, `aria-label="Actions docs-01"`,
+		`id="menu-1" popover role="menu"`, `role="menuitem"`,
+		`id="menu-1-title">Actions for docs-01</`,
+		"Latest", "Scale min 10MB", "Scale max 90MB",
+		`id="spark-w3-0"`, `id="spark-w3-1"`, `id="spark-w3-2"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	_, menu, _ := strings.Cut(html, `id="menu-1" popover`)
+	_, after, _ := strings.Cut(menu, `</div>`)
+	if !strings.Contains(after, `<dialog id="confirm-docs-01"`) {
+		t.Error("a question must remain usable after its menu closes")
+	}
+}
+
+func TestViewActionClicksDoNotQueue(t *testing.T) {
+	page := samplePage()
+	rows := page.Widgets[2].Rows[:2]
+	page.Widgets[2].Rows = rows
+	button := &rows[0].Cells[4]
+	button.ActionView = ActionView{Label: "Start", Post: "/actions/start"}
+	page.Widgets = append(page.Widgets, WidgetView{Type: "button", ActionView: button.ActionView})
+	rows[0].Cells = append(rows[0].Cells, CellView{
+		Kind: "actions", Display: "menu", MenuID: "options", Actions: []CellView{*button},
+	})
+	markup := renderSample(t, page)
+	buttons := strings.Split(markup, `hx-post="/actions/`)[1:]
+	if len(buttons) != 4 {
+		t.Fatalf("want a widget, a row, a menu item and a confirmation, got %d actions", len(buttons))
+	}
+	for _, b := range buttons {
+		tag, _, _ := strings.Cut(b, ">")
+		if !strings.Contains(tag, `hx-trigger="click queue:none"`) {
+			t.Errorf("another click can queue a duplicate POST for %s", tag)
+		}
+	}
 }

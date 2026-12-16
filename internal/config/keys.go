@@ -12,6 +12,55 @@ import (
 
 var tomlUnmarshaler = reflect.TypeOf((*toml.Unmarshaler)(nil)).Elem()
 
+// The decoder matches struct fields case-insensitively, while the readers
+// that recover document order use exact names. Check the actual tags along
+// every path, caching the promoted fields once per struct in this file.
+type schemaFields map[reflect.Type]map[string]reflect.Type
+
+func (fields schemaFields) unknownKey(unit any, key toml.Key) toml.Key {
+	t := reflect.TypeOf(unit)
+	for i, part := range key {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
+			t = t.Elem()
+		}
+		if t == reflect.TypeFor[Value]() || t.Kind() == reflect.Interface {
+			return nil // Everything inside a literal belongs to the author.
+		}
+		switch t.Kind() {
+		case reflect.Map:
+			t = t.Elem() // The name is free, its value can have a schema.
+		case reflect.Struct:
+			tags := fields.tags(t)
+			t = tags[part]
+			if t == nil {
+				for tag := range tags {
+					if strings.EqualFold(tag, part) {
+						return key[:i+1]
+					}
+				}
+				return key
+			}
+		default:
+			return key
+		}
+	}
+	return nil
+}
+
+func (fields schemaFields) tags(t reflect.Type) map[string]reflect.Type {
+	if tags := fields[t]; tags != nil {
+		return tags
+	}
+	tags := make(map[string]reflect.Type)
+	for _, field := range reflect.VisibleFields(t) {
+		if tag := field.Tag.Get("toml"); tag != "" && tag != "-" {
+			tags[tag] = field.Type
+		}
+	}
+	fields[t] = tags
+	return tags
+}
+
 // knownKeys returns every TOML key name reachable in a type, used to suggest a
 // correction when a config mistypes one.
 //

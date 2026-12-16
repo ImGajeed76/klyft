@@ -13,6 +13,8 @@ type WidgetType string
 // API returns. The three that draw a quantity take their scale from the config
 // for the same reason; see Widget.Max.
 const (
+	WidgetLink      WidgetType = "link"
+	WidgetActions   WidgetType = "actions"
 	WidgetStat      WidgetType = "stat"
 	WidgetTable     WidgetType = "table"
 	WidgetText      WidgetType = "text"
@@ -26,7 +28,7 @@ const (
 // WidgetTypes lists every valid widget type, for validation and diagnostics.
 var WidgetTypes = []WidgetType{
 	WidgetStat, WidgetTable, WidgetText, WidgetBadge, WidgetButton,
-	WidgetProgress, WidgetBar, WidgetSparkline,
+	WidgetProgress, WidgetBar, WidgetSparkline, WidgetLink,
 }
 
 // The sets a widget type can belong to. One list each, because every one of
@@ -55,7 +57,7 @@ var (
 	// but not every widget: the rest have no cell-sized rendering and would
 	// silently fall back to text.
 	ColumnTypes = []WidgetType{
-		WidgetStat, WidgetTable, WidgetText, WidgetBadge, WidgetButton,
+		WidgetText, WidgetBadge, WidgetButton, WidgetActions, WidgetLink, WidgetProgress,
 	}
 )
 
@@ -82,6 +84,8 @@ func (t WidgetType) IsValid() bool { return slices.Contains(WidgetTypes, t) }
 // Anything needing several steps is a klyft, which is what stops views becoming
 // a second orchestration engine.
 type Action struct {
+	InlineCall
+	Pass    []string        `toml:"pass"`
 	Request string          `toml:"request"`
 	Klyft   string          `toml:"klyft"`
 	Input   map[string]Expr `toml:"input"`
@@ -121,18 +125,27 @@ var ButtonStyles = []string{
 }
 
 // IsSet reports whether this action names a destination.
-func (a Action) IsSet() bool { return a.Request != "" || a.Klyft != "" }
+func (a Action) IsSet() bool { return a.Request != "" || a.Klyft != "" || a.Send != nil }
 
 // Column is one column of a table widget.
 //
 // A column binding to a list is data binding, not layout, which is why the
 // table widget is allowed to have children while nothing else is.
 type Column struct {
-	Label string     `toml:"label"`
-	Type  WidgetType `toml:"type"`
+	Align    string      `toml:"align"`
+	Display  string      `toml:"display"`
+	Actions  []RowAction `toml:"action"`
+	Sortable bool        `toml:"sortable"`
+	SortBy   Expr        `toml:"sort_by"`
+	Unit     string      `toml:"unit"`
+	Max      Value       `toml:"max"`
+	Href     Expr        `toml:"href"`
+	NewTab   bool        `toml:"new_tab"`
+	Label    string      `toml:"label"`
+	Type     WidgetType  `toml:"type"`
 
 	// Value is evaluated per row, with the row's fields in scope.
-	Value Expr `toml:"value"`
+	Value Value `toml:"value"`
 
 	// Mono sets the column in tabular monospace, for values people compare
 	// character by character: ids, hostnames, hashes.
@@ -155,7 +168,11 @@ type Column struct {
 
 // Widget is one thing displayed on a view.
 type Widget struct {
-	Type WidgetType `toml:"type"`
+	Unit     string     `toml:"unit"`
+	PageSize int        `toml:"page_size"`
+	Href     Expr       `toml:"href"`
+	NewTab   bool       `toml:"new_tab"`
+	Type     WidgetType `toml:"type"`
 
 	// Span is how many of the twelve columns the widget takes, 1 to 12.
 	// Widgets flow in document order and wrap when a row fills, which is the
@@ -173,7 +190,7 @@ type Widget struct {
 	Label string `toml:"label"`
 
 	// Value is what a stat, text, or badge displays.
-	Value Expr `toml:"value"`
+	Value Value `toml:"value"`
 
 	// Tone colours a badge. See Tones for the words it may produce.
 	//
@@ -183,7 +200,7 @@ type Widget struct {
 	Tone Expr `toml:"tone"`
 
 	// Source is the list a table, bar or sparkline iterates.
-	Source Expr `toml:"source"`
+	Source Value `toml:"source"`
 
 	// Min is the bottom of a sparkline's range. Only a sparkline reads it: a
 	// proportion is measured from zero, so the other two have no bottom to set.
@@ -192,7 +209,7 @@ type Widget struct {
 	// what the frame is, which is the point of allowing it at all: a line that
 	// scaled itself and refused to be told otherwise was klyft deciding what
 	// range was worth looking at.
-	Min Expr `toml:"min"`
+	Min Value `toml:"min"`
 
 	// Max is the top of the scale. Required on a progress and a bar, optional on
 	// a sparkline, which falls back to the range of its own data.
@@ -201,7 +218,7 @@ type Widget struct {
 	// here" is a different claim from "78 out of 100", and only the config knows
 	// which one it means. Evaluated once against the view, not per row, so every
 	// bar in one widget shares a scale and comparing them means something.
-	Max Expr `toml:"max"`
+	Max Value `toml:"max"`
 
 	// RowName names one item of a source, evaluated per item: the row a table
 	// button acts on, the label beside a bar, the name in a sparkline tooltip.
@@ -274,8 +291,12 @@ func (w *Widget) SpanOrDefault() int {
 // blocks where each affects only what comes below. The difference is what
 // triggers it and what it produces.
 type View struct {
-	ID   string `toml:"-"`
-	File string `toml:"-"`
+	Constants map[string]any `toml:"constants"`
+	Compute   []Compute      `toml:"compute"`
+	Section   []Section      `toml:"section"`
+	Element   []Element      `toml:"element"`
+	ID        string         `toml:"-"`
+	File      string         `toml:"-"`
 
 	Title string `toml:"title"`
 	Icon  string `toml:"icon"`

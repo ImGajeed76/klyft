@@ -1,46 +1,36 @@
 title = "Deploy"
 icon = "rocket"
+copy = ["Deployment ID"]
 
 [[step]]
 title = "Project"
-form = "project"
+form = "./project"
 
-# The second step receives exactly what is wired here and nothing else, which
-# is what lets target.toml be read on its own and moved to another klyft.
 [[step]]
 title = "Target"
-form = "target"
+form = "./target"
+pass = ["project"]
 
-  [step.input]
-  project = "{{ project }}"
+[button]
+label = "Deploy"
+icon = "rocket"
 
-# Steps first, then submit. Submit is the only place in a klyft where anything
-# is written, so there is exactly one path that changes Skiff.
 [[submit]]
-use = "deploy"
+use = "./deploy"
+pass = ["project", "environment", "service", "version"]
 
-  [submit.input]
-  project = "{{ project }}"
-  environment = "{{ environment }}"
-  service = "{{ service }}"
-  version = "{{ version }}"
+  [submit.once]
+  "API key" = "api_key"
 
-# Runs only when the toggle asked for it. A browser posts a toggle as text, so
-# the type has to survive the crossing for `!migrate` to mean anything.
 [[submit]]
-use = "run-migrations"
+use = "./run-migrations"
 disabled = "{{ !migrate }}"
+pass = ["project", "environment"]
 
-  [submit.input]
-  project = "{{ project }}"
-  environment = "{{ environment }}"
-
-# What the reader leaves with. Rendered once the submits are done, so it reads
-# what they produced; the title renders earlier, from what the steps collected,
-# so the runs panel has a label while the deploy is still going.
 [meta]
-title = "Deploy {{ service }} to {{ environment }}"
+title = "Deploy {{ service }} to {{ project }}/{{ environment }}"
+Project = "{{ project }}"
 Service = "{{ service }}"
 Environment = "{{ environment }}"
 Version = "{{ version }}"
-Task = "{{ task }}"
+"Deployment ID" = "{{ deployment_id }}"

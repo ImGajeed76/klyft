@@ -295,11 +295,11 @@ target = "{{ target }}"
 `
 	s := newServer(t, up, files)
 
-	w := post(t, s, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"skip"}}, unlocked())
+	w := submitSteps(t, s, "/klyfts/flow", url.Values{formField(0, "target"): {"skip"}}, 0)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s, w.Body.String())
+	awaitSubmit(t, s, w)
 	if calls := up.calls(); len(calls) != 0 {
 		t.Errorf("a disabled submit still wrote upstream: %v", calls)
 	}
@@ -315,7 +315,6 @@ name = "target"
 type = "text"
 label = "Target"
 
-[[element.validate]]
 required = true
 
 [[element]]
@@ -354,12 +353,12 @@ target = "{{ target }}"
 			up := newUpstream(t)
 			s := newServer(t, up, files)
 
-			w := post(t, s, "/klyfts/flow/submit",
-				url.Values{formField(0, "target"): {"web-01"}, formField(0, "start_now"): {tc.on}}, unlocked())
+			w := submitSteps(t, s, "/klyfts/flow",
+				url.Values{formField(0, "target"): {"web-01"}, formField(0, "start_now"): {tc.on}}, 0)
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
-			awaitSubmit(t, s, w.Body.String())
+			awaitSubmit(t, s, w)
 			if got := len(up.calls()); got != tc.calls {
 				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
 			}
@@ -577,7 +576,6 @@ name = "renamed"
 type = "text"
 label = "Renamed"
 
-[[element.validate]]
 required = true
 
 [output]
@@ -750,7 +748,6 @@ name = "name"
 type = "text"
 label = "Name"
 
-[[element.validate]]
 required = true
 
 [output]
@@ -765,8 +762,8 @@ name = "again"
 type = "text"
 label = "Again"
 
+required = true
   [[element.validate]]
-  required = true
   check = "{{ again == first }}"
   message = "Must match the first step"
 
@@ -804,13 +801,13 @@ target = "{{ again }}"
 			up := newUpstream(t)
 			s := newServer(t, up, files)
 
-			w := post(t, s, "/klyfts/flow/submit",
-				url.Values{formField(0, "name"): {"web-01"}, formField(1, "again"): {tc.again}}, unlocked())
+			w := submitSteps(t, s, "/klyfts/flow",
+				url.Values{formField(0, "name"): {"web-01"}, formField(1, "again"): {tc.again}}, 0, 1)
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
 			if tc.calls > 0 {
-				awaitSubmit(t, s, w.Body.String())
+				awaitSubmit(t, s, w)
 			}
 			if got := len(up.calls()); got != tc.calls {
 				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
@@ -829,7 +826,6 @@ name = "target"
 type = "text"
 label = "Target"
 
-[[element.validate]]
 required = true
 
 [[element]]
@@ -842,12 +838,12 @@ target = "{{ target }}-declared"
 `
 	s := newServer(t, up, files)
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "target"): {"web-01"}, formField(0, "scratch"): {"local-only"}}, unlocked())
+	w := submitSteps(t, s, "/klyfts/flow",
+		url.Values{formField(0, "target"): {"web-01"}, formField(0, "scratch"): {"local-only"}}, 0)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s, w.Body.String())
+	awaitSubmit(t, s, w)
 
 	// The output is not the identity, so a klyft passing the raw posted value
 	// through would send "web-01" and this would say so.
@@ -900,11 +896,11 @@ target = "{{ target }}"
 	// Submit is after every step, so by then it is due.
 	up2 := newUpstream(t)
 	s2 := newServer(t, up2, files)
-	w := post(t, s2, "/klyfts/flow/submit", url.Values{formField(0, "target"): {"a"}}, unlocked())
+	w := submitSteps(t, s2, "/klyfts/flow", url.Values{formField(0, "target"): {"a"}}, 0)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s2, w.Body.String())
+	awaitSubmit(t, s2, w)
 	if !slices.Contains(up2.calls(), "/later") {
 		t.Errorf("submit should run it: got %v", up2.calls())
 	}
@@ -921,8 +917,7 @@ name = "target"
 type = "text"
 label = "Target"
 
-  [[element.validate]]
-  required = true
+required = true
 
 [[element]]
 name = "accepted"
@@ -953,12 +948,12 @@ target = "{{ target }}"
 			if tc.accepted != nil {
 				form[formField(0, "accepted")] = tc.accepted
 			}
-			w := post(t, s, "/klyfts/flow/submit", form, unlocked())
+			w := submitSteps(t, s, "/klyfts/flow", form, 0)
 			if w.Code != http.StatusOK {
 				t.Fatalf("submit: got %d", w.Code)
 			}
 			if tc.calls > 0 {
-				awaitSubmit(t, s, w.Body.String())
+				awaitSubmit(t, s, w)
 			}
 			if got := len(up.calls()); got != tc.calls {
 				t.Errorf("upstream calls: got %d %v, want %d", got, up.calls(), tc.calls)
@@ -977,8 +972,7 @@ name = "mode"
 type = "text"
 label = "Mode"
 
-  [[element.validate]]
-  required = true
+required = true
 
 [[element]]
 name = "extra"
@@ -1073,7 +1067,7 @@ target = "{{ one }}-{{ two }}"
 	// bare Contains would pass even if both rows showed the same answer.
 	body := w.Body.String()
 	for want, label := range map[string]string{"alpha": "First host", "beta": "Second host"} {
-		if !strings.Contains(body, `k-truncate text-right">`+want+`<`) {
+		if !strings.Contains(body, `>`+want+`</span>`) {
 			t.Errorf("the review does not show %q for %q", want, label)
 		}
 	}
@@ -1119,8 +1113,7 @@ name = "mode"
 type = "text"
 label = "Mode"
 
-  [[element.validate]]
-  required = true
+required = true
 
 [output]
 mode = "{{ mode }}"
@@ -1131,8 +1124,7 @@ name = "detail"
 type = "text"
 label = "Detail"
 
-  [[element.validate]]
-  required = true
+required = true
 
 [output]
 detail = "{{ detail }}"
@@ -1154,7 +1146,7 @@ form = "pick"
 
 [[step]]
 form = "extra"
-disabled = "{{ mode != 'advanced' }}"
+visible = "{{ mode == 'advanced' }}"
 
 [[step]]
 form = "last"
@@ -1211,12 +1203,12 @@ func TestADisabledStepDoesNotBlockSubmit(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, stepDisabledFixture())
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "mode"): {"simple"}, formField(2, "note"): {"hi"}}, unlocked())
+	w := submitSteps(t, s, "/klyfts/flow",
+		url.Values{formField(0, "mode"): {"simple"}, formField(2, "note"): {"hi"}}, 0, 2)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s, w.Body.String())
+	awaitSubmit(t, s, w)
 	if calls := up.calls(); len(calls) != 1 || calls[0] != "/touch/simple" {
 		t.Errorf("upstream calls: got %v, want [/touch/simple]", calls)
 	}
@@ -1273,7 +1265,7 @@ form = "pick"
 
 [[step]]
 form = "extra"
-disabled = "{{ mode != 'advanced' }}"
+visible = "{{ mode == 'advanced' }}"
 
 [[submit]]
 use = "write"
@@ -1375,12 +1367,12 @@ path = "/touch/{{ target }}"
 `
 	s := newServer(t, up, files)
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	w := submitSteps(t, s, "/klyfts/flow",
+		url.Values{formField(0, "target"): {"web-01"}}, 0)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	rec, ok := s.runs.Get(awaitSubmit(t, s, w.Body.String()))
+	rec, ok := s.runs.Get(awaitSubmit(t, s, w))
 	if !ok {
 		t.Fatal("the run was not recorded")
 	}
@@ -1475,7 +1467,7 @@ form = "pick"
 
 [[step]]
 form = "extra"
-disabled = "{{ mode != 'advanced' }}"
+visible = "{{ mode == 'advanced' }}"
 
 [[submit]]
 use = "write"
@@ -1559,6 +1551,10 @@ func TestAStartedRunSaysWhichKindItIs(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.want == KindKlyft {
+				carryDisplay(get(t, s, "/klyfts/flow", unlocked()).Body.String(), tc.form)
+				nextStep(t, s, "/klyfts/flow", tc.form, unlocked())
+			}
 			w := post(t, s, tc.path, tc.form, unlocked())
 			trigger := w.Header().Get("HX-Trigger")
 			if !strings.Contains(trigger, `"kind":"`+tc.want+`"`) {
@@ -1567,7 +1563,7 @@ func TestAStartedRunSaysWhichKindItIs(t *testing.T) {
 			// A submit answers with the running screen; an action answers with
 			// JSON and its run is followed by id.
 			if tc.want == KindKlyft {
-				awaitSubmit(t, s, w.Body.String())
+				awaitSubmit(t, s, w)
 			}
 		})
 	}
@@ -1578,9 +1574,9 @@ func TestARunReportsItsKind(t *testing.T) {
 	up := newUpstream(t)
 	s := newServer(t, up, fixture())
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "target"): {"a"}}, unlocked())
-	awaitSubmit(t, s, w.Body.String())
+	w := submitSteps(t, s, "/klyfts/flow",
+		url.Values{formField(0, "target"): {"a"}}, 0)
+	awaitSubmit(t, s, w)
 
 	_, rest, _ := strings.Cut(w.Body.String(), "/run/")
 	id, _, _ := strings.Cut(rest, `"`)
@@ -1621,7 +1617,8 @@ value = "{{ len(items) }}"
 	body := w.Body.String()
 	for _, want := range []string{
 		`hx-trigger="every 30000ms"`,
-		`hx-get="/views/dash"`,
+		`hx-disinherit="*"`,
+		`hx-post="/views/dash"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the view does not refresh itself, %q is missing", want)
@@ -1666,12 +1663,14 @@ target = "{{ port }}"
 	s := newServer(t, up, files)
 
 	// advanced is off, so port is hidden. Its old value is still posted back.
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "port"): {"8006"}}, unlocked())
+	values := url.Values{formField(0, "port"): {"8006"}}
+	carryDisplay(get(t, s, "/klyfts/flow", unlocked()).Body.String(), values)
+	nextStep(t, s, "/klyfts/flow", values, unlocked())
+	w := post(t, s, "/klyfts/flow/submit", values, unlocked())
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	awaitSubmit(t, s, w.Body.String())
+	awaitSubmit(t, s, w)
 
 	for _, call := range up.calls() {
 		if strings.Contains(call, "8006") {
@@ -1681,7 +1680,7 @@ target = "{{ port }}"
 }
 
 // The wiring check lets a step omit an input the form answers itself, with a
-// default, a fixed value or an env var. If nothing then applies them, the
+// default, or an env var. If nothing then applies them, the
 // exemption is a hole: the config passes verify and the name is empty in the
 // browser, which is the inversion of failing at load.
 func TestAFormInputAnswersItselfWithADefault(t *testing.T) {
@@ -1693,8 +1692,9 @@ func TestAFormInputAnswersItselfWithADefault(t *testing.T) {
 	files["forms/pick.toml"] = `
 [input]
 flavour = { default = "small" }
-fixed = { value = "locked" }
 region = { env = "KLYFT_TEST_REGION" }
+[constants]
+fixed = "locked"
 
 [[element]]
 name = "target"
@@ -1722,6 +1722,7 @@ func TestEveryButtonSendsTheInputItWires(t *testing.T) {
 	up := newUpstream(t)
 
 	files := fixture()
+	files["klyfts/flow.toml"] = "[input]\ntarget = {}\n" + strings.TrimPrefix(files["klyfts/flow.toml"], "\ntitle = \"Flow\"\n")
 	files["views/dash.toml"] = `
 title = "Dash"
 
@@ -1772,6 +1773,7 @@ func TestAButtonDropsAWiringThatRenderedToNothing(t *testing.T) {
 	up := newUpstream(t)
 
 	files := fixture()
+	files["klyfts/flow.toml"] = "[input]\ntarget = {}\n" + strings.TrimPrefix(files["klyfts/flow.toml"], "\ntitle = \"Flow\"\n")
 	files["views/dash.toml"] = `
 title = "Dash"
 
@@ -1874,17 +1876,20 @@ target = "{{ target }}"
 `
 	s := newServer(t, up, files)
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
+	values := url.Values{formField(0, "target"): {"web-01"}}
+	carryDisplay(get(t, s, "/klyfts/flow", unlocked()).Body.String(), values)
+	nextStep(t, s, "/klyfts/flow", values, unlocked())
+	w := post(t, s, "/klyfts/flow/submit", values, unlocked())
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
+	awaitSubmit(t, s, w)
 	if !slices.Contains(up.calls(), "/touch/web-01") {
 		t.Errorf("the answer never reached the submit request; upstream saw %v", up.calls())
 	}
 }
 
-// A default reading a sibling is resolved in name order, the same as a
+// A default reading a sibling is resolved in declaration order, the same as a
 // request's. Following Go's map iteration instead would make what a form
 // collects differ between two loads of the same config.
 func TestAFormResolvesItsOwnInputsInAStableOrder(t *testing.T) {
@@ -2126,19 +2131,11 @@ func TestTheSidebarOffersToForgetAStoredCredential(t *testing.T) {
 	}
 }
 
-// The prefill has to arrive under the first step's field name and under no
-// other, or the spare copy rides along in the markup for the rest of the flow.
-func TestAPrefillIsNotCarriedTwice(t *testing.T) {
-	up := newUpstream(t)
-	s := newServer(t, up, fixture())
-
+func TestQueryDoesNotPrefillAnUndeclaredInput(t *testing.T) {
+	s := newServer(t, newUpstream(t), fixture())
 	body := get(t, s, "/klyfts/flow?target=web-01", unlocked()).Body.String()
-
-	if !strings.Contains(body, formField(0, "target")) {
-		t.Fatal("the prefill never reached the first step")
-	}
-	if strings.Contains(body, `name="target"`) {
-		t.Error("the prefill is also carried under its bare name, which nothing reads")
+	if strings.Contains(body, "web-01") {
+		t.Error("undeclared query parameter reached the form")
 	}
 }
 
@@ -2262,7 +2259,7 @@ func TestAFormInputTakesItsDefaultBeforeComplainingAboutTheEnvironment(t *testin
 		Env:      "KLYFT_TEST_VARIABLE_THAT_IS_NOT_SET",
 		Default:  config.Value{Literal: "fallback"},
 	}
-	got := s.resolveStepInput("target", decl, "", eval.Scope{}, eval.Scope{})
+	got := s.resolveStepInput("target", decl, "", bindings{}, bindings{}).value
 
 	if got != "fallback" {
 		t.Errorf("got %#v, want the declared default", got)
@@ -2294,16 +2291,16 @@ source = "{{ items }}"
   type = "button"
   style = "destructive"
   request = "write"
-  confirm = "{{ 'Delete ' + service + ', owned by ' + owner + '?' }}"
+  confirm = "{{ 'Delete ' + row.service + ', owned by ' + row.owner + '?' }}"
 
     [widget.column.input]
-    target = "{{ service }}"
+    target = "{{ row.service }}"
 `
 	s := newServer(t, up, files)
 	body := get(t, s, "/views/dash", unlocked()).Body.String()
 
-	// Both rows ask. The count is what matters: one popover per button.
-	if got := strings.Count(body, ` popover class="k-confirm`); got != 2 {
+	// Both rows ask. The count is what matters: one dialog per button.
+	if got := strings.Count(body, ` closedby="any" class="k-confirm`); got != 2 {
 		t.Errorf("%d of 2 rows ask before firing:\n%s", got, body)
 	}
 	// The row that could be worded says so in full.
@@ -2315,7 +2312,7 @@ source = "{{ items }}"
 	if !strings.Contains(body, "Delete api, owned by undefined?") {
 		t.Errorf("the incomplete row does not name what is missing:\n%s", body)
 	}
-	// The action lives inside the popover, so a loose one is a button that fires
+	// The action lives inside the dialog, so a loose one is a button that fires
 	// without asking. Two rows, two actions, both behind a question.
 	if got := strings.Count(body, `hx-post="/actions/write`); got != 2 {
 		t.Errorf("%d actions for 2 rows", got)
@@ -2347,17 +2344,17 @@ source = "{{ items }}"
 
   [[widget.column]]
   label = "Note"
-  value = "{{ note ?? 'no note attached' }}"
+  value = "{{ row.note ?? 'no note attached' }}"
 
   [[widget.column]]
   label = "Delete"
   type = "button"
   style = "destructive"
   request = "write"
-  confirm = "{{ note ?? 'no note attached' }}"
+  confirm = "{{ row.note ?? 'no note attached' }}"
 
     [widget.column.input]
-    target = "{{ service }}"
+    target = "{{ row.service }}"
 `
 	s := newServer(t, up, files)
 	body := get(t, s, "/views/dash", unlocked()).Body.String()
@@ -2398,10 +2395,10 @@ source = "{{ items }}"
   type = "button"
   style = "destructive"
   request = "write"
-  confirm = "DANGER: {{ service }} has {{ volumes }} attached volumes"
+  confirm = "DANGER: {{ row.service }} has {{ row.volumes }} attached volumes"
 
     [widget.column.input]
-    target = "{{ service }}"
+    target = "{{ row.service }}"
 `
 	s := newServer(t, up, files)
 	body := get(t, s, "/views/dash", unlocked()).Body.String()
@@ -2421,7 +2418,7 @@ source = "{{ items }}"
 
 // A button that opens a klyft draws as an anchor, and an anchor once carried no
 // confirmation at all: the config declared one and klyft never asked it. Both
-// shapes go through the same popover now, so this pins the anchor branch.
+// shapes go through the same dialog now, so this pins the anchor branch.
 func TestAKlyftButtonAsksItsConfirmLikeAnyOther(t *testing.T) {
 	up := newUpstream(t)
 
@@ -2442,14 +2439,14 @@ confirm = "This wipes everything. Continue?"
 [[widget]]
 type = "table"
 source = "{{ items }}"
-row_name = "{{ id }}"
+row_name = "{{ row.id }}"
 
   [[widget.column]]
   type = "button"
   label = "Wipe"
   style = "destructive"
   klyft = "flow"
-  confirm = "Wipe {{ id }}?"
+  confirm = "Wipe {{ row.id }}?"
 `
 	s := newServer(t, up, files)
 
@@ -2463,9 +2460,9 @@ row_name = "{{ id }}"
 	}
 	// Every link lives inside a confirmation, so there is no copy outside that a
 	// click, or a middle click, could reach without answering first.
-	popovers := strings.Count(body, ` popover class="k-confirm`)
+	dialogs := strings.Count(body, ` closedby="any" class="k-confirm`)
 	links := strings.Count(body, `href="/klyfts/flow`)
-	if popovers == 0 || popovers != links {
-		t.Errorf("%d confirmations hold %d klyft links, want one each", popovers, links)
+	if dialogs == 0 || dialogs != links {
+		t.Errorf("%d confirmations hold %d klyft links, want one each", dialogs, links)
 	}
 }

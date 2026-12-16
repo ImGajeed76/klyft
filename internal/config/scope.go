@@ -12,8 +12,9 @@ import (
 // declares what it takes and what it produces. A wiring mistake is therefore a
 // load-time error rather than something the browser discovers.
 type Scope struct {
-	names map[string]string // name -> where it came from, for diagnostics
-	order []string
+	constants map[string]any
+	names     map[string]string // name -> where it came from, for diagnostics
+	order     []string
 }
 
 // NewScope builds an empty scope.
@@ -24,7 +25,7 @@ func NewScope() *Scope {
 // Clone returns an independent copy, so a branch cannot affect its parent.
 func (s *Scope) Clone() *Scope {
 	out := &Scope{
-		names: make(map[string]string, len(s.names)),
+		constants: s.constants, names: make(map[string]string, len(s.names)),
 		order: slices.Clone(s.order),
 	}
 	maps.Copy(out.names, s.names)
@@ -105,8 +106,9 @@ var PollBuiltins = slices.Concat([]string{BuiltinPoll}, ResponseBuiltins)
 // scopeSource describes where a declared name came from, for diagnostics.
 // These read as sentence fragments completing "produced by ...".
 const (
-	fromInput   = "the input block"
-	fromElement = "an element"
-	fromRequest = "request"
-	fromStep    = "step"
+	fromInput    = "the input block"
+	fromElement  = "an element"
+	fromRequest  = "request"
+	fromResponse = "response"
+	fromStep     = "step"
 )

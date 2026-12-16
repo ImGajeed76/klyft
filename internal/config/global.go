@@ -50,7 +50,8 @@ type Credential struct {
 	// Input asks the visitor for this value and stores it in an httpOnly,
 	// Secure, SameSite=Strict cookie. Page JavaScript can never read it; the
 	// server attaches it. A credential that is not Input comes from Env.
-	Input bool `toml:"input"`
+	Input bool   `toml:"input"`
+	Type  string `toml:"type"`
 
 	// Env reads the value from the process environment instead of asking.
 	Env string `toml:"env"`
@@ -114,7 +115,8 @@ type APIConfig struct {
 
 // Global is klyft.toml: everything that is not a request, form, klyft, or view.
 type Global struct {
-	File string `toml:"-"`
+	Constants map[string]any `toml:"constants"`
+	File      string         `toml:"-"`
 
 	// PortWritten records that server.port was in the file, so a written zero
 	// can be told from an absent key. Only the file can say which, and one of
@@ -205,6 +207,7 @@ func (g *Global) TitleOrDefault() string {
 // Config is a fully loaded configuration: the global settings plus every unit,
 // keyed by id.
 type Config struct {
+	InlineActions map[string]*Request
 	// Root is the directory this was loaded from.
 	Root string
 

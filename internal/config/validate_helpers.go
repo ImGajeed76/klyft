@@ -17,15 +17,6 @@ func (v *validator) exprOf(file, where string, val Value) *eval.Template {
 	return v.expr(file, where, val.Expr)
 }
 
-// exprOnly compiles an expression for syntax without checking its names.
-//
-// Used inside table columns, where expressions read fields of a row that klyft
-// cannot know without running the request. A syntax error is still a syntax
-// error; an unknown name is not knowable here.
-func (v *validator) exprOnly(file, where string, e Expr) {
-	v.expr(file, where, e)
-}
-
 // checkExprInScope compiles an expression and checks every name it reads.
 func (v *validator) checkExprInScope(file, where string, e Expr, scope *Scope, builtins ...string) {
 	t := v.expr(file, where, e)
@@ -39,6 +30,9 @@ func (v *validator) checkUseRef(file, where string, ref *UseRef, scope *Scope) {
 
 	target, ok := v.cfg.Request[ref.Use]
 	switch {
+	case ref.Target != nil:
+		target = ref.Target
+		v.checkExchange(target, scope.Clone())
 	case ref.Use == "":
 		v.diags.Errorf(file, 0, "%s names no request", where)
 		return
@@ -54,9 +48,22 @@ func (v *validator) checkUseRef(file, where string, ref *UseRef, scope *Scope) {
 
 	v.checkUseInputs(file, where, target, ref.Input, scope)
 
-	// The request's outputs become names the caller can read below this point.
+	private := make(map[string]bool)
+	for _, label := range ref.OnceOrder {
+		name := ref.Once[label]
+		if _, ok := target.Output[name]; !ok {
+			v.diags.Errorf(file, 0, "%s once %q names unknown output %q", where, label, name)
+		} else if private[name] || scope.Has(name) {
+			v.diags.Errorf(file, 0, "%s once output %q is already used", where, name)
+		}
+		private[name] = true
+	}
+	// Only public outputs enter the scope of later steps.
 	for _, name := range sortedMapKeys(target.Output) {
-		scope.Declare(name, fromRequest+" "+ref.Use)
+		if private[name] {
+			continue
+		}
+		v.declare(file, scope, name, fromRequest+" "+ref.Use)
 	}
 }
 
@@ -67,7 +74,23 @@ func (v *validator) checkUseInputs(
 	if target == nil {
 		return
 	}
-	v.checkDeclaredInputs(file, where, target.Input, wiring, scope, target.File, builtins...)
+	v.checkDeclaredInputs(file, where, target.Input, wiring, scope, target.File, directInputs, builtins...)
+}
+
+type inputTransport int
+
+const (
+	directInputs inputTransport = iota
+	queryInputs
+)
+
+// Button URLs omit empty pairs so the destination can apply its defaults.
+// Leave computed values to runtime and syntax errors to the expression check.
+func emptyQueryValue(wire Expr, t *eval.Template) bool {
+	if t == nil {
+		return wire == ""
+	}
+	return t.IsEmptyLiteral()
 }
 
 // checkDeclaredInputs is the heart of load-time wiring validation.
@@ -81,25 +104,22 @@ func (v *validator) checkDeclaredInputs(
 	wiring map[string]Expr,
 	scope *Scope,
 	targetFile string,
+	transport inputTransport,
 	builtins ...string,
 ) {
-	for _, name := range sortedMapKeys(wiring) {
-		if _, ok := declared[name]; !ok {
-			continue // Already reported by checkWiredNames.
-		}
-		v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), wiring[name], scope, builtins...)
-	}
 	v.checkWiredNames(file, where, declared, wiring, targetFile)
 
 	for _, name := range sortedMapKeys(declared) {
+		if wire, supplied := wiring[name]; supplied {
+			label := fmt.Sprintf("%s input %q", where, name)
+			t := v.expr(file, label, wire)
+			v.checkScope(file, label, t, scope, builtins...)
+			if transport == directInputs || !emptyQueryValue(wire, t) {
+				continue
+			}
+		}
 		decl := declared[name]
-		if !decl.Required {
-			continue
-		}
-		if _, supplied := wiring[name]; supplied {
-			continue
-		}
-		if decl.AnswersItself() {
+		if !decl.Required || decl.AnswersItself() {
 			continue
 		}
 

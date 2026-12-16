@@ -4,11 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-)
 
-// Validation of buttons, which a view has in two shapes: a widget and a table
-// column. Both name one destination; a column shares only the scope-free half,
-// because its expressions read a row klyft has not fetched.
+	"github.com/ImGajeed76/klyft/internal/eval"
+)
 
 // notAButton reports wiring that is checked and then never drawn.
 func notAButton(file, where string) Diagnostic {
@@ -21,6 +19,20 @@ func notAButton(file, where string) Diagnostic {
 	}
 }
 
+func (v *validator) checkDisabled(file, where string, kind WidgetType, disabled Expr, scope *Scope) {
+	if disabled.IsZero() {
+		return
+	}
+	switch kind {
+	case WidgetButton:
+		v.checkExprInScope(file, where+" disabled", disabled, scope)
+	case WidgetActions:
+		v.diags.Errorf(file, 0, "%s cannot disable an action group, put disabled on each action", where)
+	default:
+		v.refuseUnusedField(file, where, "disabled", "button")
+	}
+}
+
 // checkAction validates a button's destination and wiring.
 func (v *validator) checkAction(file, where, label string, a Action, scope *Scope) {
 	if !v.checkActionShape(file, where, label, a) {
@@ -28,56 +40,37 @@ func (v *validator) checkAction(file, where, label string, a Action, scope *Scop
 	}
 
 	if target, ok := v.cfg.Request[a.Request]; ok {
-		v.checkDeclaredInputs(file, where, target.Input, a.Input, scope, target.File)
+		v.checkDeclaredInputs(file, where, target.Input, a.Input, scope, target.File, queryInputs)
 	}
-	v.checkKlyftPrefill(file, where, a, scope)
+	if target := v.cfg.Klyft[a.Klyft]; target != nil {
+		v.checkDeclaredInputs(file, where, target.Input, a.Input, scope, target.File, queryInputs)
+	}
+	if a.Target != nil {
+		actionValidator := *v
+		actionValidator.capture = make(map[string][]string)
+		actionValidator.checkExchange(a.Target, scope.Clone())
+		a.Target.Captures = actionValidator.capture
+	}
 
-	// No row here. A widget is not drawn per row, so a confirm reading one
-	// renders empty, and an empty confirm is a button that asks nothing: the
-	// config says a question is put to someone and none is. Only a column's
-	// confirm may read a row, and that one is checked where columns are.
 	if t := v.exprOf(file, where+" confirm", a.Confirm); t != nil {
 		v.checkScope(file, where+" confirm", t, scope)
 	}
 }
 
-// checkKlyftPrefill checks what a button opening a klyft hands it. A klyft
-// declares no inputs, so these arrive as the first step's answers and the names
-// have to be that form's controls.
-func (v *validator) checkKlyftPrefill(file, where string, a Action, scope *Scope) {
-	target, ok := v.cfg.Klyft[a.Klyft]
-	if !ok || len(target.Step) == 0 {
+// A whole read anywhere in the exchange wins over individual field reads,
+// even if a later expression only needs one field.
+func (v *validator) captureRead(name string, t *eval.Template) {
+	fields, seen := v.capture[name]
+	if t.ReadsWhole(name) || (seen && fields == nil) {
+		v.capture[name] = nil
 		return
 	}
-	form, ok := v.cfg.Form[target.Step[0].Form]
-	if !ok {
-		return
-	}
-
-	controls := make(map[string]bool, len(form.Element))
-	for i := range form.Element {
-		if e := &form.Element[i]; e.NamesAValue() {
-			controls[e.Name] = true
+	for _, key := range t.MemberNames(name) {
+		if !slices.Contains(fields, key) {
+			fields = append(fields, key)
 		}
 	}
-
-	for _, name := range sortedMapKeys(a.Input) {
-		if !controls[name] {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     file,
-				Summary: fmt.Sprintf("%s prefills %q, which is not a control on the first step of %q",
-					where, name, a.Klyft),
-				Detail: fmt.Sprintf("Opening a klyft fills in its first step, so these are the\n"+
-					"element names in %s.", form.File),
-				Hint: hintNearest(name, sortedMapKeys(controls)),
-			})
-			continue
-		}
-		if scope != nil {
-			v.checkExprInScope(file, fmt.Sprintf("%s input %q", where, name), a.Input[name], scope)
-		}
-	}
+	v.capture[name] = fields
 }
 
 // checkActionShape validates a button's destination and how it is drawn, and

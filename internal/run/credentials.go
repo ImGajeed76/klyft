@@ -65,10 +65,9 @@ func (b *Builder) credentialValue(c *config.Credential, scope eval.Scope) (strin
 	if err != nil {
 		return "", fmt.Errorf("credential %q: %w", c.Name, err)
 	}
-	// Only when there is a secret inside it. With the credential unset the
-	// render is nothing but the config's own wrapper text, and scrubbing that
-	// rewrites the config's words wherever they appear.
-	if b.noteSecret != nil && b.credentials[c.Name] != "" {
+	// The raw value is already classified, including visible usernames.
+	// Protect transformed values since a wrapper can read other credentials.
+	if raw := b.credentials[c.Name]; b.noteSecret != nil && raw != "" && rendered != raw {
 		b.noteSecret(rendered)
 	}
 	return rendered, nil

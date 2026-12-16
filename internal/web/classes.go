@@ -29,15 +29,15 @@ const (
 // SpanClass is the Tailwind column span for a widget.
 //
 // A class rather than an inline style, so the breakpoint rule rides along:
-// below md every widget is full width, since 3-of-12 is a sliver on a phone.
+// use the available dashboard width, which excludes the sidebar.
 //
 // Spelled out rather than built: Tailwind scans source for literals, so a
 // computed class name never reaches the stylesheet.
 func (w WidgetView) SpanClass() template.HTMLAttr {
 	classes := [...]string{
-		"md:col-span-1", "md:col-span-2", "md:col-span-3", "md:col-span-4",
-		"md:col-span-5", "md:col-span-6", "md:col-span-7", "md:col-span-8",
-		"md:col-span-9", "md:col-span-10", "md:col-span-11", "md:col-span-12",
+		"@3xl:col-span-1", "@3xl:col-span-2", "@3xl:col-span-3", "@3xl:col-span-4",
+		"@3xl:col-span-5", "@3xl:col-span-6", "@3xl:col-span-7", "@3xl:col-span-8",
+		"@3xl:col-span-9", "@3xl:col-span-10", "@3xl:col-span-11", "@3xl:col-span-12",
 	}
 	if w.Span < 1 || w.Span > len(classes) {
 		w.Span = len(classes)

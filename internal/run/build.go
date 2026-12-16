@@ -111,7 +111,7 @@ func (b *Builder) BuildSupplied(r *config.Request, inputs eval.Scope) (*Built, e
 func (b *Builder) build(
 	r *config.Request, wiring map[string]config.Expr, scope, supplied eval.Scope,
 ) (*Built, error) {
-	local, err := b.resolveInputs(r, wiring, scope, supplied)
+	local, err := b.resolveInputs(r, wiring, scope, supplied, nil)
 	if err != nil {
 		return nil, err
 	}

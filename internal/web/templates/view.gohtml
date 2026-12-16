@@ -24,19 +24,22 @@
 
 {{define "view-grid"}}
 {{if .Widgets}}
-  <div class="grid grid-cols-12 gap-4">
+  <div id="klyft-form" class="@container grid grid-cols-12 gap-x-2 gap-y-4 sm:gap-x-4">
     {{/* max_height lands on the wrapper, so it means the same thing whatever
          the widget is. Applying it per type would make a key that works on a
          table and does nothing on a stat, with no error to say so. */}}
     {{range .Widgets}}
+      {{range .TableState}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}
+      {{if ne .Type "hidden"}}
       <div class="{{.SpanClass}} min-w-0 {{if .MaxHeight}}overflow-hidden{{end}}"
+           {{if and (eq .Span 4) (or (eq .Type "badge") (eq .Type "stat") (eq .Type "text"))}}data-summary="{{.Type}}"{{end}}
            {{if .MaxHeight}}style="max-height: {{.MaxHeight}};"{{end}}>
         {{template "widget" .}}
-      </div>
+      </div>{{end}}
     {{end}}
   </div>
 {{else}}
-  <div class="k-card k-empty">
+  <div id="klyft-form" class="k-card k-empty">
     {{icon "layout-dashboard" 20}}
     <p>This view has no widgets yet.</p>
     <p class="text-xs">Add a <span class="k-ident">[[widget]]</span> block to its config file.</p>
@@ -58,7 +61,17 @@
 
 
 {{define "widget"}}
-{{if eq .Type "stat"}}
+{{if .Element}}
+  {{template "element" .Element}}
+{{else if eq .Type "section"}}
+  <h2 class="text-lg font-medium">{{.Label}}</h2>
+  {{if .Value}}<p class="k-help">{{if .ValueProse}}{{template "prose" .ValueProse}}{{else}}{{.Value}}{{end}}</p>{{end}}
+{{else if eq .Type "link"}}
+  <div class="k-card px-4 py-3">
+    {{if .Label}}<div class="k-stat-label">{{.Label}}</div>{{end}}
+    {{if validLink .Href}}<a class="k-text-link" data-config-link href="{{.Href}}"{{if .NewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Value}}</a>{{else}}{{.Value}}{{end}}
+  </div>
+{{else if eq .Type "stat"}}
   {{template "widget-stat" .}}
 {{else if eq .Type "table"}}
   {{template "widget-table" .}}
@@ -81,14 +94,14 @@
 
 
 {{define "widget-stat"}}
-<div class="k-card k-stat flex h-full flex-col justify-center gap-1 overflow-hidden px-4 py-3">
+<div class="k-card k-stat flex h-full flex-col gap-1 overflow-hidden px-4 py-3">
   {{if .Label}}<div class="k-stat-label k-truncate">{{.Label}}</div>{{end}}
   {{if .Value}}
-    <div class="k-stat-value k-truncate">{{.Value}}</div>
+    <div class="k-stat-value k-truncate" data-tone="{{.Tone}}">{{.Value}}{{.Unit}}</div>
   {{else if .Empty}}
     {{/* The config's own sentence, in reading size: an authored empty state is
          prose, not a number that happens to be missing. */}}
-    <div class="k-help">{{.Empty}}</div>
+    <div class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</div>
   {{else}}
     <div class="k-stat-value text-muted-foreground">&mdash;</div>
   {{end}}
@@ -97,115 +110,181 @@
 
 
 {{define "widget-table"}}
-<div class="k-card flex h-full min-h-0 flex-col overflow-hidden">
+<div id="table-{{.DOMID}}" tabindex="-1" class="k-card flex h-full min-h-0 flex-col overflow-hidden">
   {{if .Label}}
-    <div class="flex-none border-b border-border px-4 py-2">
+    <div class="flex flex-none items-center border-b border-border px-4 py-2">
       <span class="k-label k-truncate" id="t-{{.DOMID}}">{{.Label}}</span>
     </div>
   {{end}}
 
   {{if .Rows}}
-    <div class="min-h-0 flex-1 overflow-auto">
-      {{/* The label sits in a sibling div, so without this the table is
-           announced with no name at all. */}}
-      <table class="k-table" {{if .Label}}aria-labelledby="t-{{.DOMID}}"{{end}}>
-        <thead>
-          <tr>
-            {{range .Columns}}<th scope="col" class="whitespace-nowrap">{{.Label}}</th>{{end}}
-          </tr>
-        </thead>
-        <tbody>
-          {{range .Rows}}
-            <tr>
-              {{range .Cells}}
-                <td class="max-w-[24ch]">
-                  {{if eq .Kind "badge"}}
-                    <span class="k-badge {{.BadgeClass}}">{{.Text}}</span>
-                  {{else if eq .Kind "button"}}
-                    {{template "row-button" .}}
-                  {{else if .Mono}}
-                    <span class="k-ident">{{.Text}}</span>
-                  {{else}}
-                    <span class="k-truncate block">{{.Text}}</span>
-                  {{end}}
-                </td>
-              {{end}}
+    <div class="k-table-frame relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div id="scroll-{{.DOMID}}" tabindex="-1" class="min-h-0 flex-1 overflow-auto" data-table-scroll="{{.DOMID}}"
+           role="region" {{if .Label}}aria-labelledby="t-{{.DOMID}}"{{else}}aria-label="Table"{{end}}>
+        {{/* The label sits in a sibling div, so without this the table is
+             announced with no name at all. */}}
+        <table role="table" class="k-table" {{if .Label}}aria-labelledby="t-{{.DOMID}}"{{end}}>
+          <thead role="rowgroup">
+            <tr role="row">
+              {{range .Columns}}<th role="columnheader" scope="col" class="whitespace-nowrap" data-align="{{.Align}}" {{if .Direction}}aria-sort="{{.Direction}}"{{end}}>
+                {{if .Sort}}<button type="button" id="sort-{{.Sort}}" class="k-sort" hx-post="{{$.URL}}" hx-include="#klyft-form"
+                  hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-vals='{"_sort":"{{.Sort}}"}'>
+                  {{.Label}} {{if eq .Direction "ascending"}}{{icon "arrow-up" 14}}{{else if .Direction}}{{icon "arrow-down" 14}}{{else}}{{icon "arrow-up-down" 14}}{{end}}
+                </button>{{else}}{{.Label}}{{end}}
+              </th>{{end}}
             </tr>
-          {{end}}
-        </tbody>
-      </table>
+          </thead>
+          <tbody role="rowgroup">
+            {{range .Rows}}
+              <tr role="row">
+                {{range .Cells}}
+                  <td role="cell" data-kind="{{.Kind}}" data-align="{{.Align}}"{{if .Tone}} data-tone="{{.Tone}}"{{end}}>
+                    {{if eq .Kind "badge"}}
+                      <span class="k-badge {{.BadgeClass}}">{{.Text}}</span>
+                    {{else if or (eq .Kind "button") (eq .Kind "actions")}}
+                      {{if eq .Display "menu"}}
+                        {{template "action-menu" .}}
+                      {{else}}
+                        <div class="k-row-actions">
+                          {{if .RowName}}<span class="k-row-context text-xs text-muted-foreground" aria-hidden="true">{{.RowName}}</span>{{end}}
+                          <div class="inline-flex w-max gap-2">
+                            {{if eq .Kind "button"}}{{template "row-button" .}}{{else}}{{range .Actions}}{{template "row-button" .}}{{end}}{{end}}
+                          </div>
+                        </div>
+                      {{end}}
+                    {{else if eq .Kind "link"}}
+                      {{template "configured-link" .}}
+                    {{else if eq .Kind "progress"}}
+                      <span class="k-ident">{{.Text}}</span>{{with .Track}}{{template "track" .}}{{end}}
+                    {{else if .Mono}}
+                      <span class="k-ident">{{.Text}}</span>
+                    {{else}}
+                      <span class="k-truncate block">{{.Text}}</span>
+                    {{end}}
+                  </td>
+                {{end}}
+              </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
     </div>
+    {{if .Pages}}
+      <div data-pager class="flex items-center justify-end gap-2 border-t border-border px-4 py-2">
+        <span class="k-help">Page {{.Page}} of {{.Pages}}</span>
+        <button type="button" id="previous-{{.DOMID}}" class="k-btn k-btn-quiet k-btn-sm" hx-post="{{.URL}}" hx-include="#klyft-form" hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+                hx-vals='{"_page_{{.DOMID}}":"{{.Previous}}"}' {{if not .Previous}}disabled{{end}}>Previous</button>
+        <button type="button" id="next-{{.DOMID}}" class="k-btn k-btn-quiet k-btn-sm" hx-post="{{.URL}}" hx-include="#klyft-form" hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+                hx-vals='{"_page_{{.DOMID}}":"{{.Next}}"}' {{if gt .Next .Pages}}disabled{{end}}>Next</button>
+      </div>
+    {{end}}
   {{else}}
     {{/* An empty table says why. A blank rectangle is indistinguishable from a
          load that failed. */}}
     <div class="k-empty flex-1">
       {{icon "info" 18}}
-      <p>{{if .Empty}}{{.Empty}}{{else}}Nothing to show.{{end}}</p>
+      <p>{{if .Empty}}{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}{{else}}Nothing to show.{{end}}</p>
     </div>
   {{end}}
 </div>
 {{end}}
 
 
+{{define "action-filters"}}{{with .Filters}}data-action-filters="{{.}}"{{end}}{{end}}
+
+{{/* htmx queues the last click by default. An action starts one run even
+     when clicked a second time while its acknowledgement is pending. */}}
+{{define "action-post"}}{{template "action-filters" .}} {{if .Post}}hx-post="{{.Post}}" hx-swap="none" hx-trigger="click queue:none" {{if .Payload}}hx-vals='{"_inline":"{{.Payload}}"}'{{end}}{{end}}{{end}}
+
+
+{{/* The popover escapes the table's scrolling viewport. A confirmation
+     lives outside it so choosing an item can dismiss the menu at once. */}}
+{{define "action-menu"}}
+<button type="button" class="k-btn k-btn-sm k-btn-quiet" popovertarget="{{.MenuID}}"
+        aria-haspopup="menu" aria-label="Actions{{if .RowName}} {{.RowName}}{{end}}">{{icon "ellipsis" 16}}</button>
+<div id="{{.MenuID}}" popover role="menu" tabindex="-1" data-action-menu aria-labelledby="{{.MenuID}}-title">
+  <p class="k-menu-label" id="{{.MenuID}}-title">Actions{{if .RowName}} for {{.RowName}}{{end}}</p>
+  {{range .Actions}}
+    {{if and .Href (not .Disabled) (not .ConfirmID)}}
+      <a role="menuitem" tabindex="-1" href="{{.Href}}" {{template "action-filters" .}} class="k-menu-item" data-style="{{.ButtonClass}}">
+        {{template "row-button-face" .}}
+      </a>
+    {{else}}
+      <button type="button" role="menuitem" tabindex="-1" class="k-menu-item" data-style="{{.ButtonClass}}"
+              {{if .Disabled}}disabled
+              {{else if .ConfirmID}}{{template "action-filters" .}} commandfor="{{.ConfirmID}}" command="show-modal" aria-haspopup="dialog"
+              {{else}}{{template "action-post" .ActionView}}{{end}}>
+        {{template "row-button-face" .}}
+      </button>
+      {{with .DisabledReason}}<p class="k-menu-label">{{.}}</p>{{end}}
+    {{end}}
+  {{end}}
+</div>
+{{range .Actions}}{{if and .ConfirmID (not .Disabled)}}{{template "confirm-dialog" .ActionView}}{{end}}{{end}}
+{{end}}
+
+
 {{/* The question a button asks before it fires.
 
-     A confirming action draws as a trigger and a popover holding the real
+     A confirming action draws as a trigger and a dialog holding the real
      thing, so there is exactly one action element and no way past the question.
      The affirmative button is the action itself, which is why it says what the
      button said rather than a word klyft picked.
 
      Given an ActionView, so a widget and a cell hand it the same shape. */}}
-{{define "confirm-popover"}}
-<div id="{{.ConfirmID}}" popover class="k-confirm k-overlay">
-  <p class="text-sm">{{.Confirm}}</p>
+{{define "confirm-dialog"}}
+<dialog id="{{.ConfirmID}}" closedby="any" class="k-confirm k-overlay" aria-labelledby="{{.ConfirmID}}-question">
+  <p id="{{.ConfirmID}}-question" class="text-sm">{{if .ConfirmProse}}{{template "prose" .ConfirmProse}}{{else}}{{.Confirm}}{{end}}</p>
   <div class="mt-5 flex justify-end gap-2">
     {{/* The safe answer holds focus, so a stray Enter cancels rather than
-         fires. Escape and a click outside do the same, from the popover. */}}
+         fires. Escape and a click outside do the same, from the dialog. */}}
     <button type="button" class="k-btn k-btn-quiet" autofocus
-            popovertarget="{{.ConfirmID}}" popovertargetaction="hide">Cancel</button>
+            commandfor="{{.ConfirmID}}" command="close">Cancel</button>
     {{if .Href}}
-      <a href="{{.Href}}" class="k-btn {{.ButtonClass}}">{{.Label}}</a>
+      <a href="{{.Href}}" {{template "action-filters" .}} class="k-btn {{.ButtonClass}}">{{.Label}}</a>
     {{else}}
       <button type="button" class="k-btn {{.ButtonClass}}"
-              popovertarget="{{.ConfirmID}}" popovertargetaction="hide"
-              {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}>{{.Label}}</button>
+              commandfor="{{.ConfirmID}}" command="close"
+              {{template "action-post" .}}>{{.Label}}</button>
     {{end}}
   </div>
-</div>
+</dialog>
 {{end}}
 
 
 {{/* A row button names the row it acts on, so during an incident it is obvious
      which row is about to be acted on. */}}
 {{define "row-button"}}
+{{if .DisabledReason}}<div class="flex flex-col items-start gap-1">{{end}}
 {{if and .ConfirmID (not .Disabled)}}
   <button type="button"
           class="k-btn k-btn-sm {{.ButtonClass}}"
-          popovertarget="{{.ConfirmID}}"
-          aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
+          {{template "action-filters" .}} commandfor="{{.ConfirmID}}" command="show-modal" aria-haspopup="dialog"
+          {{if .IconOnly}}title="{{.Text}}"{{end}} aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
     {{template "row-button-face" .}}
   </button>
-  {{template "confirm-popover" .ActionView}}
+  {{template "confirm-dialog" .ActionView}}
 {{else if and .Href (not .Disabled)}}
-  <a href="{{.Href}}" class="k-btn k-btn-sm {{.ButtonClass}}"
-     aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
+  <a href="{{.Href}}" {{template "action-filters" .}} class="k-btn k-btn-sm {{.ButtonClass}}"
+     {{if .IconOnly}}title="{{.Text}}"{{end}} aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
     {{template "row-button-face" .}}
   </a>
 {{else}}
   <button type="button"
           class="k-btn k-btn-sm {{.ButtonClass}}"
           {{if .Disabled}}disabled{{end}}
-          {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}
-          aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
+          {{template "action-post" .ActionView}}
+          {{if .IconOnly}}title="{{.Text}}"{{end}} aria-label="{{.Text}}{{if .RowName}} {{.RowName}}{{end}}">
     {{template "row-button-face" .}}
   </button>
 {{end}}
+{{with .DisabledReason}}<span class="k-help max-w-40 whitespace-normal text-left">{{.}}</span></div>{{end}}
 {{end}}
 
 
 {{define "row-button-face"}}
 {{if .Icon}}<span class="flex-none">{{icon .Icon 14}}</span>{{end}}
-<span>{{.Text}}</span>
+{{if not .IconOnly}}<span>{{.Text}}</span>{{end}}
 {{end}}
 
 
@@ -213,50 +292,51 @@
 <div class="k-card h-full px-4 py-3">
   {{if .Label}}<div class="k-stat-label mb-1">{{.Label}}</div>{{end}}
   {{if or .Value (not .Empty)}}
-    <div class="text-sm leading-normal">{{.Value}}</div>
+    <div class="text-sm leading-normal" data-tone="{{.Tone}}">{{if .ValueProse}}{{template "prose" .ValueProse}}{{else}}{{.Value}}{{end}}</div>
   {{else}}
-    <div class="k-help">{{.Empty}}</div>
+    <div class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</div>
   {{end}}
 </div>
 {{end}}
 
 
 {{define "widget-badge"}}
-<div class="k-card flex h-full items-center gap-2 px-4 py-3">
+<div class="k-card flex h-full flex-col items-start gap-2 px-4 py-3">
   {{if .Label}}<span class="k-stat-label">{{.Label}}</span>{{end}}
   {{if or .Value (not .Empty)}}
-    <span class="k-badge {{.BadgeClass}}">{{.Value}}</span>
+    <span class="k-badge h-auto min-h-5 max-w-full wrap-anywhere whitespace-normal {{.BadgeClass}}">{{.Value}}</span>
   {{else}}
-    <span class="k-help">{{.Empty}}</span>
+    <span class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</span>
   {{end}}
 </div>
 {{end}}
 
 
 {{define "widget-button"}}
-<div class="flex h-full items-center">
+<div class="flex h-full {{if .DisabledReason}}flex-col items-start gap-1{{else}}items-center{{end}}">
   {{if and .ConfirmID (not .Disabled)}}
-    <button type="button" class="k-btn {{.ButtonClass}} w-full"
-            popovertarget="{{.ConfirmID}}">
+    <button type="button" id="action-{{.DOMID}}" class="k-btn {{.ButtonClass}} h-auto min-h-8 w-full py-1 md:w-fit"
+            {{template "action-filters" .}} commandfor="{{.ConfirmID}}" command="show-modal" aria-haspopup="dialog">
       {{template "widget-button-face" .}}
     </button>
-    {{template "confirm-popover" .ActionView}}
+    {{template "confirm-dialog" .ActionView}}
   {{else if and .Href (not .Disabled)}}
     {{/* Opening a klyft is navigation, so it is a link: middle click, copy the
          address and see where it goes all work, and none of them do on a
          button that assigns to window.location. A disabled one falls through
          to a button, because an anchor cannot be disabled and would still
          work. */}}
-    <a href="{{.Href}}" class="k-btn {{.ButtonClass}} w-full">
+    <a id="action-{{.DOMID}}" href="{{.Href}}" {{template "action-filters" .}} class="k-btn {{.ButtonClass}} h-auto min-h-8 w-full py-1 md:w-fit">
       {{template "widget-button-face" .}}
     </a>
   {{else}}
-    <button type="button"
-            class="k-btn {{.ButtonClass}} w-full"
+    <button type="button" id="action-{{.DOMID}}"
+            class="k-btn {{.ButtonClass}} h-auto min-h-8 w-full py-1 md:w-fit"
             {{if .Disabled}}disabled{{end}}
-            {{if .Post}}hx-post="{{.Post}}" hx-swap="none"{{end}}>
+            {{template "action-post" .ActionView}}>
       {{template "widget-button-face" .}}
     </button>
+    {{with .DisabledReason}}<span class="k-help">{{.}}</span>{{end}}
   {{end}}
 </div>
 {{end}}
@@ -264,7 +344,7 @@
 
 {{define "widget-button-face"}}
 {{if .Icon}}<span class="flex-none">{{icon .Icon 16}}</span>{{end}}
-<span class="k-truncate">{{.Label}}</span>
+<span class="wrap-anywhere">{{.Label}}</span>
 {{end}}
 
 
@@ -273,15 +353,15 @@
      cannot separate the fill colour from the track. */}}
 
 {{define "widget-progress"}}
-<div class="k-card flex h-full flex-col justify-center gap-2 overflow-hidden px-4 py-3">
-  <div class="flex items-baseline justify-between gap-2">
-    {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
+<div class="k-card k-stat flex flex-col gap-3 overflow-hidden px-4 py-3">
+  <div class="flex flex-col items-start gap-2">
+    {{if .Label}}<span class="k-stat-label wrap-anywhere">{{.Label}}</span>{{end}}
     {{/* Both numbers, because klyft was handed both and a bare 8 beside a bar
          at 80% does not say 8 of what. */}}
     {{if .Track}}
-      <span class="k-truncate">
-        <span class="k-stat-value">{{.Value}}</span>
-        <span class="k-help">/ {{.Track.Scale}}</span>
+      <span class="wrap-anywhere">
+        <span class="k-stat-value">{{.Value}}{{.Unit}}</span>
+        <span class="k-help">/ {{.Track.Scale}}{{.Unit}}</span>
       </span>
     {{end}}
   </div>
@@ -290,7 +370,7 @@
   {{else if .Problem}}
     {{template "widget-problem" .}}
   {{else if .Empty}}
-    <div class="k-help">{{.Empty}}</div>
+    <div class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</div>
   {{else}}
     <div class="k-stat-value text-muted-foreground">&mdash;</div>
   {{end}}
@@ -305,7 +385,7 @@
     {{/* The scale every row is measured against, said once. Repeating it on
          four rows is noise, and leaving it out entirely means the numbers are
          proportions of something the page never names. */}}
-    {{if .Bars}}<span class="k-help shrink-0">of {{(index .Bars 0).Track.Scale}}</span>{{end}}
+    {{if .Bars}}<span class="k-help shrink-0">of {{(index .Bars 0).Track.Scale}}{{.Unit}}</span>{{end}}
   </div>
   {{if .Problem}}
     {{template "widget-problem" .}}
@@ -317,28 +397,28 @@
         <li class="flex flex-col gap-1">
           <div class="flex items-baseline justify-between gap-2">
             <span class="k-truncate text-sm">{{.Label}}</span>
-            <span class="k-ident shrink-0">{{.Value}}</span>
+            <span class="k-ident shrink-0">{{.Value}}{{$.Unit}}</span>
           </div>
           {{template "track" .Track}}
         </li>
       {{end}}
     </ul>
   {{else}}
-    <div class="k-help">{{.Empty}}</div>
+    <div class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</div>
   {{end}}
 </div>
 {{end}}
 
 
 {{define "widget-sparkline"}}
-<div class="k-card flex h-full flex-col justify-between gap-2 overflow-hidden px-4 py-3">
-  <div class="flex items-baseline justify-between gap-2">
-    {{if .Label}}<span class="k-stat-label k-truncate">{{.Label}}</span>{{end}}
+<div data-tone="{{.Tone}}" class="k-card flex h-full flex-col justify-between gap-2 overflow-hidden px-4 py-3">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    {{if .Label}}<span class="k-stat-label wrap-anywhere">{{.Label}}</span>{{end}}
     {{/* Fixed rather than k-stat-value, which scales with the card. A stat is
          its number, so growing it is right there; here the chart is the
          subject and a 48px last reading shouts over the shape it belongs to. */}}
     {{if .Spark}}
-      <span class="k-truncate text-2xl font-semibold tracking-tight tabular-nums">{{.Spark.Last}}</span>
+      <span class="k-help">Latest <span class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{{.Spark.Last}}{{.Unit}}</span></span>
     {{end}}
   </div>
   {{if .Spark}}
@@ -352,7 +432,7 @@
          numbers below are the axis this deliberately does not draw. */}}
     <div class="k-spark-plot">
       <svg class="k-spark" viewBox="0 0 100 32" preserveAspectRatio="none"
-           role="img" aria-label="{{.Label}}: {{.Spark.Points}} points, from {{.Spark.Low}} to {{.Spark.High}}">
+           role="img" aria-label="{{.Label}}: {{.Spark.Points}} points, from {{.Spark.Low}}{{.Unit}} to {{.Spark.High}}{{.Unit}}">
         {{if .Spark.Area}}<path class="k-spark-area" d="{{.Spark.Area}}" />{{end}}
         <polyline class="k-spark-line" points="{{.Spark.Line}}" />
       </svg>
@@ -360,25 +440,31 @@
            the very next element, and CSS sibling rules between them. The
            band is a button so a keyboard reaches it too, since a mouse-only
            way to read a value is not a way to read a value. */}}
-      {{range .Spark.Hover}}
-        <button type="button" class="k-spark-band" style="left:{{.Left}};width:{{$.Spark.BandWidth}}"
-                aria-label="{{if .Label}}{{.Label}}: {{end}}{{.Value}}"></button>
+      {{/* htmx restores focus by ID when the next reading changes the value. */}}
+      {{range $i, $point := .Spark.Hover}}
+        <button type="button" id="spark-{{$.DOMID}}-{{$i}}" class="k-spark-band" style="left:{{.Left}};width:{{$.Spark.BandWidth}}"
+                aria-label="{{if .Label}}{{.Label}}: {{end}}{{.Value}}{{$.Unit}}"></button>
         <div class="k-chart-tooltip {{.Anchor}}" style="left:{{.Left}};top:{{.Top}}" aria-hidden="true">
           {{if .Label}}<span class="k-chart-tooltip-name">{{.Label}}</span>{{end}}
-          <span class="k-chart-tooltip-value">{{.Value}}</span>
+          <span class="k-chart-tooltip-value">{{.Value}}{{$.Unit}}</span>
         </div>
         <span class="k-spark-dot" style="left:{{.Left}};top:{{.Top}}" aria-hidden="true"></span>
       {{end}}
     </div>
-    <div class="k-help flex justify-between gap-2">
-      <span>{{.Spark.Low}}</span>
+    {{if and .Spark.FirstLabel .Spark.LastLabel (gt .Spark.Points 1)}}
+      <div class="k-help flex justify-between gap-2 wrap-anywhere">
+        <span>{{.Spark.FirstLabel}}</span><span class="text-right">{{.Spark.LastLabel}}</span>
+      </div>
+    {{end}}
+    <div class="k-help flex flex-wrap gap-x-3 text-xs tabular-nums">
+      <span>Scale min {{.Spark.Low}}{{.Unit}}</span>
+      <span>Scale max {{.Spark.High}}{{.Unit}}</span>
       {{if .Spark.Crowded}}<span>{{.Spark.Points}} points, too many to point at</span>{{end}}
-      <span>{{.Spark.High}}</span>
     </div>
   {{else if .Problem}}
     {{template "widget-problem" .}}
   {{else}}
-    <div class="k-help">{{.Empty}}</div>
+    <div class="k-help">{{if .EmptyProse}}{{template "prose" .EmptyProse}}{{else}}{{.Empty}}{{end}}</div>
   {{end}}
 </div>
 {{end}}

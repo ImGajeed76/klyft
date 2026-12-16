@@ -50,12 +50,12 @@ Result = "{{ touched }}"
 func submitFlow(t *testing.T, s *Server, target string) string {
 	t.Helper()
 
-	w := post(t, s, "/klyfts/flow/submit",
-		url.Values{formField(0, "target"): {target}}, unlocked())
+	w := submitSteps(t, s, "/klyfts/flow",
+		url.Values{formField(0, "target"): {target}}, 0)
 	if w.Code != http.StatusOK {
 		t.Fatalf("submit: got %d", w.Code)
 	}
-	return awaitSubmit(t, s, w.Body.String())
+	return awaitSubmit(t, s, w)
 }
 
 // echoUpstream hands the caller's own Authorization header back in the body.
@@ -220,9 +220,9 @@ target = "{{ target }}"
 
 	onRequest, _ := s.runs.Get(submitFlow(t, s, "web-01"))
 
-	w := post(t, s, "/klyfts/atsite/submit",
-		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
-	atSite, _ := s.runs.Get(awaitSubmit(t, s, w.Body.String()))
+	w := submitSteps(t, s, "/klyfts/atsite",
+		url.Values{formField(0, "target"): {"web-01"}}, 0)
+	atSite, _ := s.runs.Get(awaitSubmit(t, s, w))
 
 	if onRequest.Outcome != atSite.Outcome {
 		t.Errorf("disabled on the request reports %q, at the call site %q",
@@ -247,6 +247,7 @@ target = { required = true }
 [send]
 method = "POST"
 path = "/touch/{{ target }}"
+[response]
 success = "{{ false }}"
 error = "{{ 'the upstream refused it' }}"
 
@@ -332,9 +333,9 @@ target = "{{ target }}"
 	}
 
 	// Same shape, no meta block.
-	w := post(t, s, "/klyfts/plain/submit",
-		url.Values{formField(0, "target"): {"web-01"}}, unlocked())
-	plain := awaitSubmit(t, s, w.Body.String())
+	w := submitSteps(t, s, "/klyfts/plain",
+		url.Values{formField(0, "target"): {"web-01"}}, 0)
+	plain := awaitSubmit(t, s, w)
 	if body := panelFor(t, s, plain, KindKlyft); strings.Contains(body, "/result/") {
 		t.Errorf("a klyft with no meta offers a result href: %s", body)
 	}
@@ -397,7 +398,7 @@ func TestAResultAskedForBeforeItExistsGoesToTheRunPage(t *testing.T) {
 
 	// Registered directly rather than by submitting, so the test does not race
 	// a real run to reach it before it finishes.
-	s.runs.StartKlyft("stillgoing", "flow", "Touched web-01", []string{"write"})
+	s.runs.StartKlyft("stillgoing", s.conf().Klyft["flow"], "")
 
 	w := get(t, s, "/klyfts/flow/result/stillgoing", unlocked())
 	if w.Code != http.StatusSeeOther {
@@ -433,7 +434,6 @@ func TestAFormAndARequestAnswerTheSameInputTheSameWay(t *testing.T) {
 	for _, tc := range []struct {
 		name, decl, want string
 	}{
-		{"a fixed value", `{ value = "from-value" }`, "from-value"},
 		{"a default", `{ default = "from-default" }`, "from-default"},
 		{"an env variable", `{ env = "KLYFT_PROBE_VALUE" }`, "from-env"},
 		{
@@ -441,13 +441,7 @@ func TestAFormAndARequestAnswerTheSameInputTheSameWay(t *testing.T) {
 			`{ env = "KLYFT_PROBE_UNSET", default = "from-default" }`,
 			"from-default",
 		},
-		// env with value is refused at load, so this is the whole precedence
-		// question that a declaration can actually pose.
-		{
-			"a value winning over a default",
-			`{ value = "from-value", default = "from-default" }`,
-			"from-value",
-		},
+		{"env wins over a default", `{ env = "KLYFT_PROBE_VALUE", default = "from-default" }`, "from-env"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			up := newUpstream(t)
@@ -488,9 +482,11 @@ use = "probe"
 			}
 
 			// The request's side: what actually went on the wire.
-			w := post(t, s, "/klyfts/flow/submit",
-				url.Values{formField(0, "shown"): {"ignored"}}, unlocked())
-			awaitSubmit(t, s, w.Body.String())
+			values := url.Values{formField(0, "shown"): {"ignored"}}
+			carryDisplay(page, values)
+			nextStep(t, s, "/klyfts/flow", values, unlocked())
+			w := post(t, s, "/klyfts/flow/submit", values, unlocked())
+			awaitSubmit(t, s, w)
 
 			if !slices.Contains(up.calls(), "/probe/"+tc.want) {
 				t.Errorf("the request asked for %v, want /probe/%s", up.calls(), tc.want)
@@ -506,11 +502,20 @@ use = "probe"
 // to press.
 func TestAFinishedRunWithNoResultStillOffersAPrimaryAction(t *testing.T) {
 	up := newUpstream(t)
+	repeatIsPrimary := func(t *testing.T, body string) bool {
+		t.Helper()
+		before, _, found := strings.Cut(body, ">Run another<")
+		start := strings.LastIndex(before, "<a ")
+		if !found || start < 0 {
+			t.Fatal("missing Run another link")
+		}
+		return strings.Contains(before[start:], "k-btn-primary")
+	}
 
 	t.Run("no result to go to", func(t *testing.T) {
 		s := newServer(t, up, fixture())
 		body := get(t, s, "/klyfts/flow/run/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
-		if !strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+		if !repeatIsPrimary(t, body) {
 			t.Error("the flow ends with no primary action")
 		}
 	})
@@ -518,7 +523,7 @@ func TestAFinishedRunWithNoResultStillOffersAPrimaryAction(t *testing.T) {
 	t.Run("a result to go to", func(t *testing.T) {
 		s := newServer(t, up, metaFixture())
 		body := get(t, s, "/klyfts/flow/run/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
-		if strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+		if repeatIsPrimary(t, body) {
 			t.Error("two primary actions: Run another competes with See results")
 		}
 	})
@@ -526,7 +531,7 @@ func TestAFinishedRunWithNoResultStillOffersAPrimaryAction(t *testing.T) {
 	t.Run("the result screen itself", func(t *testing.T) {
 		s := newServer(t, up, metaFixture())
 		body := get(t, s, "/klyfts/flow/result/"+submitFlow(t, s, "web-01"), unlocked()).Body.String()
-		if strings.Contains(body, `class="k-btn k-btn-primary">Run another`) {
+		if repeatIsPrimary(t, body) {
 			t.Error("the end of the flow invites a one-click repeat of a write")
 		}
 	})
@@ -558,5 +563,108 @@ func TestAnOversizedKlyftPostIsRefusedRatherThanEmptied(t *testing.T) {
 	// The point of refusing the submit: nothing was started.
 	if calls := up.calls(); len(calls) != 0 {
 		t.Errorf("the submit fired %v on answers klyft never read", calls)
+	}
+}
+
+func TestSkippedStepsKeepAvailableTitlesWithoutSending(t *testing.T) {
+	files := fixture()
+	files["klyfts/flow.toml"] = `
+[[step]]
+form = "pick"
+
+[[submit]]
+use = "migrate"
+disabled = "{{ true }}"
+[submit.input]
+environment = "{{ target }}"
+
+[[submit]]
+use = "migrate"
+[submit.input]
+environment = "{{ target }}"
+
+[[submit]]
+use = "after"
+disabled = "{{ true }}"
+
+[[submit]]
+use = "cleanup"
+disabled = "{{ true }}"
+[submit.input]
+location = "{{ '' }}"
+`
+	files["requests/migrate.toml"] = `
+disabled = "{{ environment == 'staging' }}"
+[input]
+environment = { required = true }
+[send]
+path = "/migrate"
+[meta]
+title = "Migrations on {{ environment }}"
+Target = "{{ environment }}"
+`
+	files["requests/after.toml"] = `
+[send]
+path = "/after"
+[meta]
+title = "Finished {{ response.data[0].id }}"
+`
+	files["requests/cleanup.toml"] = `
+[input]
+location = { required = true }
+[send]
+path = "/cleanup"
+[meta]
+title = "Cleanup"
+`
+	up := newUpstream(t)
+	s := newServer(t, up, files)
+	rec, ok := s.runs.Get(submitFlow(t, s, "staging"))
+	if !ok || len(rec.Steps) != 4 {
+		t.Fatalf("expected all four skipped steps to be recorded, got %#v", rec)
+	}
+	for i, want := range []string{"Migrations on staging", "Migrations on staging", "", "Cleanup"} {
+		step := rec.Steps[i]
+		if step.Title != want || step.Outcome != string(run.OutcomeSkipped) || len(step.Details) != 0 {
+			t.Errorf("step %d should be skipped with title %q and no results, got %#v", i, want, step)
+		}
+		reason := "This step was disabled for this run."
+		if i == 1 {
+			reason = "This request was disabled for this run."
+		}
+		if step.Message != reason {
+			t.Errorf("step %d reason = %q, want %q", i, step.Message, reason)
+		}
+	}
+	if calls := up.calls(); len(calls) != 0 {
+		t.Errorf("naming skipped steps sent %v", calls)
+	}
+}
+
+func TestPollOnlyReplacesStepsUntilDone(t *testing.T) {
+	s := newServer(t, newUpstream(t), metaFixture())
+	s.runs.StartKlyft("running", s.conf().Klyft["flow"], "")
+	poll := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/klyfts/flow/run/running", nil)
+		r.Host = localHost
+		r.Header.Set("HX-Trigger", "run-steps")
+		r.AddCookie(unlocked())
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	w := poll()
+	if w.Header().Get("HX-Retarget") != "#run-steps" || w.Header().Get("HX-Reselect") != "#run-steps" {
+		t.Error("poll would replace the spinning indicator")
+	}
+	_, steps, found := strings.Cut(w.Body.String(), `id="run-steps"`)
+	steps, _, _ = strings.Cut(steps, "</ol>")
+	if !found || !strings.Contains(steps, `hx-get="/klyfts/flow/run/running"`) || strings.Contains(steps, ">Running<") {
+		t.Error("step list must rearm polling without the Running heading")
+	}
+	s.runs.FinishKlyft("running", &run.Result{Outcome: run.OutcomeOK}, nil)
+	w = poll()
+	if w.Header().Get("HX-Retarget") != "" || w.Header().Get("HX-Reselect") != "" || !strings.Contains(w.Body.String(), ">Done<") {
+		t.Error("completion must replace the entire progress view")
 	}
 }

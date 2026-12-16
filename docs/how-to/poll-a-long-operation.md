@@ -29,7 +29,7 @@ docolin:
 # Poll a long-running operation
 
 !!! info "In one line"
-    Add `[send.poll]` naming a second request to check with, `until` for when it is over, and `success` for whether it worked.
+    Add `[poll]` naming a second request to check with, `until` for when it is over, and `success` for whether it worked.
 
 Plenty of APIs answer a write immediately with a task id and do the actual work afterwards. Without help, klyft would report such a request as finished the moment the id came back, which is true and useless: the deploy has not happened yet.
 
@@ -81,7 +81,7 @@ An endpoint that starts the work and returns some handle, and an endpoint that r
        method = "POST"
        path = "/deployments"
 
-       [send.poll]
+       [poll]
        use = "task-status"
        interval = "2s"
        until = "{{ poll.state == 'finished' }}"
@@ -93,7 +93,7 @@ An endpoint that starts the work and returns some handle, and an endpoint that r
        This is the part that makes one mechanism cover every async API. The outer request's `response` is in scope here, so the id it just handed back becomes the id you poll with.
 
        ```toml title="requests/deploy.toml"
-       [send.poll.input]
+       [poll.input]
        task = "{{ response.data.task }}"  # (1)!
        ```
 
@@ -132,7 +132,7 @@ They answer different questions, and conflating them is the mistake worth avoidi
 Add `error` to control the message shown when `success` is false:
 
 ```toml
-[send.poll]
+[poll]
 error = "{{ poll.message }}"
 ```
 
@@ -166,11 +166,11 @@ error = "{{ poll.message }}"
 
     - **`poll` is undefined in my expression**
 
-      `poll` exists only inside `until`, `success` and `error`. In `[send.poll.input]` you are wiring *before* the first poll, so what is in scope there is the outer request's `response` and its inputs.
+      `poll` is available in the poll conditions and the final `[output]` and `[meta]`. In `[poll.input]` you are wiring *before* the first poll, so what is in scope there is the outer request's `response` and its inputs.
 
     - **The poll fires but the id is wrong**
 
-      `response` in `[send.poll.input]` is the reply to the outer request. If your API wraps the id, reach into it: `{{ response.data.task }}` rather than `{{ response.data }}`.
+      `response` in `[poll.input]` is the reply to the outer request. If your API wraps the id, reach into it: `{{ response.data.task }}` rather than `{{ response.data }}`.
 
 ## See also
 

@@ -253,7 +253,7 @@ func (s *Server) runRowView(item storedRun, expanded map[string]bool) web.RunRow
 	// Only a request has details of its own. A klyft's row expands to the
 	// requests it ran, each of which carries its own.
 	if !row.IsKlyft && (len(item.Details) > 0 || item.Message != "") {
-		row.PopoverID = "run-details-" + item.ID
+		row.DialogID = "run-details-" + item.ID
 	}
 
 	for i, st := range item.Steps {
@@ -267,7 +267,7 @@ func (s *Server) runRowView(item storedRun, expanded map[string]bool) web.RunRow
 			Details: st.Details,
 		}
 		if len(st.Details) > 0 || st.Message != "" {
-			step.PopoverID = "run-step-" + item.ID + "-" + strconv.Itoa(i)
+			step.DialogID = "run-step-" + item.ID + "-" + strconv.Itoa(i)
 		}
 		row.Steps = append(row.Steps, step)
 	}

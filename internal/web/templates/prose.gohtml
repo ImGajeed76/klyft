@@ -1,0 +1,34 @@
+{{/* Only authored spans get markup. Every value and URL passes through
+     html/template's normal escaping, including the label of a link. */}}
+{{define "prose" -}}
+  {{- range . -}}
+    {{- if eq .Kind "bold" -}}<strong>{{.Text}}</strong>
+    {{- else if eq .Kind "italic" -}}<em>{{.Text}}</em>
+    {{- else if eq .Kind "code" -}}<code class="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{{.Text}}</code>
+    {{- else if eq .Kind "link" -}}{{template "configured-link" .}}
+    {{- else -}}{{.Text}}{{- end -}}
+  {{- end -}}
+{{- end}}
+
+{{define "configured-link" -}}
+  {{- if validLink .Href -}}
+    <a class="k-text-link" data-config-link href="{{.Href}}"{{if .NewTab}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Text}}</a>
+  {{- else -}}{{.Text}}{{- end -}}
+{{- end}}
+
+{{define "external-link"}}
+<dialog id="external-link" class="k-confirm k-overlay" closedby="any" aria-labelledby="external-heading" aria-describedby="external-destination">
+  <h2 id="external-heading" class="text-base font-medium">Open external link?</h2>
+  <p class="mt-2 text-sm">You’re about to visit <strong class="font-semibold wrap-anywhere" dir="ltr" data-external-host></strong>.</p>
+  <p id="external-destination" dir="ltr" class="mt-1 max-h-32 overflow-auto text-sm text-muted-foreground wrap-anywhere"></p>
+  <div class="mt-5 flex flex-col gap-2">
+    <button type="button" class="k-btn k-btn-primary h-auto min-h-8 py-1" data-open-link>Open once</button>
+    <button type="button" class="k-btn k-btn-secondary h-auto min-h-8 py-1 wrap-anywhere" data-trust-site></button>
+    <button type="button" class="k-btn k-btn-quiet" commandfor="external-link" command="close" autofocus>Cancel</button>
+  </div>
+  <label class="mt-4 flex cursor-pointer items-center gap-2 border-t border-border pt-4 text-sm">
+    <input type="checkbox" class="k-check shrink-0" data-allow-all>
+    Don’t ask again for any external links
+  </label>
+</dialog>
+{{end}}

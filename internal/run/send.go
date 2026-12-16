@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,11 +137,54 @@ func putResponse(scope map[string]any, body []byte, status int) {
 // A body that is not JSON is exposed as text rather than being an error, since
 // plenty of APIs answer errors in HTML and a config should be able to say so.
 func responseValue(body []byte) any {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
 	var decoded any
-	if err := json.Unmarshal(body, &decoded); err == nil {
-		return decoded
+	// Decode accepts a stream. A response must be one complete JSON value.
+	if decoder.Decode(&decoded) != nil || len(bytes.Trim(body[decoder.InputOffset():], " \t\r\n")) != 0 {
+		return string(body)
 	}
-	return string(body)
+	value, err := responseNumbers(decoded)
+	if err != nil {
+		return string(body)
+	}
+	return value
+}
+
+// Keep ordinary JSON numbers as floats for Expr. Past the safe integer range
+// a float can alias adjacent IDs, so recover the integer from its original token.
+func responseNumbers(value any) (any, error) {
+	switch v := value.(type) {
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil || (f > -1<<53 && f < 1<<53) {
+			return f, err
+		}
+		if n, err := v.Int64(); err == nil {
+			return n, nil
+		}
+		if n, err := strconv.ParseUint(v.String(), 10, 64); err == nil {
+			return n, nil
+		}
+		return f, nil
+	case []any:
+		for i, item := range v {
+			n, err := responseNumbers(item)
+			if err != nil {
+				return nil, err
+			}
+			v[i] = n
+		}
+	case map[string]any:
+		for key, item := range v {
+			n, err := responseNumbers(item)
+			if err != nil {
+				return nil, err
+			}
+			v[key] = n
+		}
+	}
+	return value, nil
 }
 
 // statusMessage is how a failure reads in the run panel. One place, so the

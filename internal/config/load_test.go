@@ -116,15 +116,12 @@ span = 4
 	}
 }
 
-// TestLoadIDIsBasenameNotPath is the property that makes "organise however you
-// like" true: a file can move between subdirectories without breaking
-// references to it.
-func TestLoadIDIsBasenameNotPath(t *testing.T) {
+func TestNamespaceIDs(t *testing.T) {
 	root := writeConfig(t, map[string]string{
 		"klyft.toml":                          minimalGlobal,
-		"requests/vm/lifecycle/clone.toml":    "[send]\nmethod = \"POST\"\npath = \"/clone\"\n",
+		"vm/lifecycle/requests/clone.toml":    "[send]\nmethod = \"POST\"\npath = \"/clone\"\n",
 		"requests/shallow.toml":               "[send]\npath = \"/shallow\"\n",
-		"forms/deeply/nested/here/form1.toml": "[[element]]\nname = \"a\"\ntype = \"text\"\n",
+		"deeply/nested/here/forms/form1.toml": "[[element]]\nname = \"a\"\ntype = \"text\"\n",
 	})
 
 	cfg, diags, err := Load(root)
@@ -135,53 +132,35 @@ func TestLoadIDIsBasenameNotPath(t *testing.T) {
 		t.Fatalf("unexpected errors: %v", summaries(diags))
 	}
 
-	if cfg.Request["clone"] == nil {
+	if cfg.Request["vm/lifecycle/clone"] == nil {
 		t.Errorf("nested request should be addressable as \"clone\", got %v", cfg.Request)
 	}
 	if cfg.Request["shallow"] == nil {
 		t.Errorf("missing \"shallow\", got %v", cfg.Request)
 	}
-	if cfg.Form["form1"] == nil {
+	if cfg.Form["deeply/nested/here/form1"] == nil {
 		t.Errorf("deeply nested form should be addressable as \"form1\", got %v", cfg.Form)
 	}
 	// The file path is still recorded, because diagnostics need to point at it.
-	if got := cfg.Request["clone"].File; got != "requests/vm/lifecycle/clone.toml" {
+	if got := cfg.Request["vm/lifecycle/clone"].File; got != "vm/lifecycle/requests/clone.toml" {
 		t.Errorf("File: got %q", got)
 	}
 }
 
-// TestLoadRejectsDuplicateBasename is the cost of basename ids, so the error has
-// to name both files or it is useless.
-func TestLoadRejectsDuplicateBasename(t *testing.T) {
+func TestTypeDirectoriesHoldDefinitionsDirectly(t *testing.T) {
 	root := writeConfig(t, map[string]string{
-		"klyft.toml":                minimalGlobal,
-		"requests/vm/clone.toml":    "[send]\npath = \"/a\"\n",
-		"requests/lxc/clone.toml":   "[send]\npath = \"/b\"\n",
-		"requests/keep-me-too.toml": "[send]\npath = \"/c\"\n",
+		"klyft.toml":              minimalGlobal,
+		"requests/vm/clone.toml":  "[send]\npath='/a'",
+		"vm/requests/clone.toml":  "[send]\npath='/b'",
+		"lxc/requests/clone.toml": "[send]\npath='/c'",
 	})
-
-	_, diags, err := Load(root)
+	cfg, ds, err := Load(root)
 	if err != nil {
-		t.Fatalf("Load: %v", err)
+		t.Fatal(err)
 	}
-	if !diags.HasErrors() {
-		t.Fatal("want a duplicate-id error, got none")
-	}
-
-	var dup *Diagnostic
-	for i := range diags {
-		if strings.Contains(diags[i].Summary, "duplicate id") {
-			dup = &diags[i]
-		}
-	}
-	if dup == nil {
-		t.Fatalf("no duplicate-id diagnostic in %v", summaries(diags))
-	}
-	if !strings.Contains(dup.Detail, "requests/lxc/clone.toml") {
-		t.Errorf("detail should name the file that claimed the id first, got %q", dup.Detail)
-	}
-	if !strings.Contains(dup.File, "requests/vm/clone.toml") {
-		t.Errorf("diagnostic should be located at the colliding file, got %q", dup.File)
+	wantError(t, ds, "put the namespace before requests")
+	if cfg.Request["vm/clone"] == nil || cfg.Request["lxc/clone"] == nil {
+		t.Fatal("distinct namespaced IDs lost")
 	}
 }
 
@@ -198,14 +177,14 @@ func TestLoadRejectsUnknownTopLevelDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !hasSummaryContaining(diags, "not a recognised config directory") {
+	if !hasSummaryContaining(diags, "outside a recognised config directory") {
 		t.Fatalf("want an unknown-directory error, got %v", summaries(diags))
 	}
 
 	// A rejection without a fix is only half an error message.
 	var hinted bool
 	for _, d := range diags {
-		if strings.Contains(d.Summary, "not a recognised") && strings.Contains(d.Hint, "requests") {
+		if strings.Contains(d.Summary, "outside a recognised") && strings.Contains(d.Hint, "requests") {
 			hinted = true
 		}
 	}

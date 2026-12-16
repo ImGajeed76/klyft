@@ -68,7 +68,24 @@ accent = "blue"
 radius = "small"
 ```
 
+## Constants
+
+```toml title="klyft.toml"
+[constants]
+regions = ["eu", "us"]
+
+[constants.tones]
+live = "good"
+failed = "bad"
+```
+
+Use `global.regions` or `global.tones[row.status]` in any unit. Only this table is available through `global`. An unknown literal key fails verification. A computed key is looked up at runtime.
+
+Each definition file can also declare its own `[constants]`. Read those names directly. A local `regions` can coexist with `global.regions`. Constants hold literal TOML data and cannot contain expressions. No input, element, calculation or imported output can overwrite a local constant. The root name `global` is reserved.
+
 ## Top level
+
+Use the exact spelling shown for configuration keys. Klyft rejects `[Input]` and `[[Submit]]` because the schema requires `[input]` and `[[submit]]`. Names you choose for constants, data fields and output keys keep their case.
 
 | Field | Type | Default | Meaning |
 | ------- | ------ | ------- | ------- |
@@ -108,20 +125,23 @@ The default is 55938 because that is KLYFT on a phone keypad.
 
 ## `[[credential]]`
 
-A secret attached to outgoing requests. Credentials are global.
+Declare one block per credential and give each a unique name. Unlock shows every `input = true` field in declaration order. All are required. Credentials with `env` stay off the form.
+
+By default, requests to the configured API include all credentials. Set [`send.credential`](request.md#send) to select a subset for a request. Unlock still asks for every prompted field.
 
 | Field | Type | Meaning |
 | -------- | ---------- | ------- |
 | `name` | string | How it is named in expressions, as `credential.<name>`. |
 | `input` | boolean | Ask the visitor on first use. |
+| `type` | string | With `input = true`, use `text` for a visible username or `secret` for a masked value. The default is `secret`. Text values can appear in API data and result rows. Both types support Unicode and use the same cookie and forwarding rules. |
 | `env` | string | Read from the process environment instead of asking. |
 | `label` | string | The field's label on the unlock screen. |
-| `help` | string | The line under that field. |
+| `help` | string | Placeholder shown while the field is empty. |
 | `attach` | string | `header`, `cookie`, or `query`. |
 | `header` | string | The header name, when `attach = "header"`. |
 | `cookie` | string | The cookie name, when `attach = "cookie"`. |
 | `query` | string | The parameter name, when `attach = "query"`. |
-| `value` | expression | What is actually sent. |
+| `value` | expression | What is sent. Omit it to send the value as entered. |
 
 `value` is what lets a bare token be wrapped in whatever scheme the upstream wants:
 

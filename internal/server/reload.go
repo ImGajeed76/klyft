@@ -7,35 +7,26 @@ import (
 	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
-// live holds the config every request reads.
-//
-// An atomic pointer rather than a mutex because reads vastly outnumber writes:
-// every request reads it, and a reload happens when someone edits a file.
+// Publish the config and everything compiled for it in one operation.
 type live struct {
-	current  atomic.Pointer[config.Config]
-	compiled atomic.Pointer[eval.Cache]
+	current atomic.Pointer[generation]
+}
+
+type generation struct {
+	cfg     *config.Config
+	cache   *eval.Cache
+	actions *actionCodec
 }
 
 // Config returns the configuration in force.
-func (l *live) Config() *config.Config { return l.current.Load() }
+func (l *live) Config() *config.Config { return l.current.Load().cfg }
 
 // Cache returns the expression cache belonging to the current config.
-func (l *live) Cache() *eval.Cache { return l.compiled.Load() }
+func (l *live) Cache() *eval.Cache { return l.current.Load().cache }
 
-// Swap installs a new configuration.
-//
-// The whole thing is replaced at once, so no request can ever see half of one
-// config and half of another. The expression cache is replaced with it, because
-// a cached compile belongs to the config it came from and keeping it would let
-// a stale expression outlive the file it was written in.
-//
-// A request already in flight keeps the config it started with, since it holds
-// its own pointer. That is deliberate: a klyft flow part way through should
-// finish against the definitions it began with rather than switch underneath
-// the person running it.
+// Swap installs a new configuration. Actions already accepted keep their snapshot.
 func (l *live) Swap(cfg *config.Config) {
-	l.current.Store(cfg)
-	l.compiled.Store(eval.NewCache())
+	l.current.Store(&generation{cfg: cfg, cache: eval.NewCache(), actions: newActionCodec(cfg)})
 }
 
 // Reload validates a config directory and installs it if it is sound.

@@ -3,6 +3,7 @@ package run
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 // What a run reports: the values it declared, the meta describing it, and the
-// scrub that keeps a credential out of all of it.
+// scrub that keeps a secret out of all of it.
 
 // RenderTitle renders a meta block's title, or "" when there is none or it will
 // not evaluate: a description that fails to render must not fail the run.
@@ -30,7 +31,80 @@ func (e *Executor) RenderTitle(meta map[string]config.Expr, scope eval.Scope) st
 		e.warn("meta title could not be evaluated", "expr", string(expr), "error", err)
 		return ""
 	}
-	return e.redact(text)
+	return e.redactSecrets(text)
+}
+
+// SkippedTitle names a submit disabled at its call site. Resolve the same
+// private inputs as Do, without building the request or rendering its results.
+// Even broken wiring must leave the skip intact.
+func (e *Executor) SkippedTitle(r *config.Request, wiring map[string]config.Expr, scope eval.Scope) string {
+	if r.Meta[config.MetaTitle].IsZero() {
+		return ""
+	}
+	title, err := e.cache.Get(string(r.Meta[config.MetaTitle]))
+	if err != nil {
+		return ""
+	}
+	// Limit input resolution to what the title needs. An unrelated missing
+	// required value must not discard an otherwise usable description.
+	subset := *r
+	subset.InputOrder = e.titleInputs(r, wiring, title)
+	resolved, err := e.builder.resolveInputs(&subset, wiring, scope, nil, nil)
+	if err != nil {
+		return ""
+	}
+	return e.availableTitle(r, withInputs(nil, resolved))
+}
+
+// A default can only read earlier inputs. One backwards pass therefore finds
+// its dependencies too, then the ordinary resolver runs in declaration order.
+func (e *Executor) titleInputs(r *config.Request, wiring map[string]config.Expr, title *eval.Template) []string {
+	needed := make(map[string]bool)
+	for _, name := range title.Deps() {
+		needed[name] = true
+	}
+	var inputs []string
+	for _, name := range slices.Backward(r.InputOrder) {
+		if !needed[name] {
+			continue
+		}
+		inputs = append(inputs, name)
+		decl := r.Input[name]
+		if !wiring[name].IsZero() || !decl.Default.IsExpr() {
+			continue
+		}
+		if decl.Env != "" {
+			if _, set := os.LookupEnv(decl.Env); set {
+				continue
+			}
+		}
+		if t, err := e.cache.Get(string(decl.Default.Expr)); err == nil {
+			for _, dep := range t.Deps() {
+				needed[dep] = true
+			}
+		}
+	}
+	slices.Reverse(inputs)
+	return inputs
+}
+
+// A skipped request never has a response. Keep the ID fallback when a title
+// depends on an absent value instead of interpolating "undefined".
+func (e *Executor) availableTitle(r *config.Request, scope eval.Scope) string {
+	title := r.Meta[config.MetaTitle]
+	if title.IsZero() {
+		return ""
+	}
+	t, err := e.cache.Get(string(title))
+	if err != nil {
+		return ""
+	}
+	for _, dep := range t.Deps() {
+		if scope[dep] == nil {
+			return ""
+		}
+	}
+	return e.RenderTitle(r.Meta, scope)
 }
 
 // RenderDetails renders the rest of a meta block, in the order the file wrote
@@ -48,7 +122,7 @@ func (e *Executor) RenderDetails(
 		if text == "" {
 			continue
 		}
-		out = append(out, Detail{Name: name, Value: e.redact(text)})
+		out = append(out, Detail{Name: name, Value: e.redactSecrets(text)})
 	}
 	if len(out) == 0 {
 		return nil
@@ -56,21 +130,33 @@ func (e *Executor) RenderDetails(
 	return out
 }
 
-// redact replaces every credential value with a marker.
+// Diagnostics may be logged. Mask visible credentials here as well.
 func (e *Executor) redact(text string) string {
+	text = e.redactSecrets(text)
+	for _, username := range e.usernames {
+		text = strings.ReplaceAll(text, username, "[redacted]")
+	}
+	return text
+}
+
+func (e *Executor) redactSecrets(text string) string {
 	for _, secret := range e.secrets {
 		text = strings.ReplaceAll(text, secret, "[redacted]")
 	}
 	return text
 }
 
-// secretValues collects the raw credential values worth scrubbing.
-func secretValues(credentials map[string]string) []string {
-	out := make([]string, 0, len(credentials))
-	for _, v := range credentials {
-		out = addSecret(out, v)
+// Only explicitly visible credentials can match ordinary data.
+func (e *Executor) maskCredentials(credentials map[string]string) {
+	for name, value := range credentials {
+		if e.global != nil && slices.ContainsFunc(e.global.Credential, func(c config.Credential) bool {
+			return c.Name == name && c.Type == "text"
+		}) {
+			e.usernames = addSecret(e.usernames, value)
+		} else {
+			e.noteSecret(value)
+		}
 	}
-	return out
 }
 
 // addSecret adds one value and the forms it takes on the wire.
@@ -133,13 +219,28 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 		if v == nil {
 			continue
 		}
-		out[name] = e.redactValue(v)
+		clean, changed := e.scrub(v)
+		if changed {
+			res.redactedOutputs = append(res.redactedOutputs, name)
+		}
+		out[name] = clean
 	}
 	res.Outputs = out
 	return nil
 }
 
-// redactValue scrubs credential values out of whatever shape an output carries.
+// TakePrivate removes an output before the rest enter the shared scope.
+// An unavailable or altered code cannot be offered for copying.
+func (r *Result) TakePrivate(name string) string {
+	value, isText := r.Outputs[name].(string)
+	delete(r.Outputs, name)
+	if !isText || slices.Contains(r.redactedOutputs, name) {
+		return ""
+	}
+	return value
+}
+
+// scrub removes secrets from whatever shape an output carries.
 //
 // An output is where a value leaves the request for the caller's scope, and from
 // there a widget and the page, which is the last point a token an upstream
@@ -148,12 +249,8 @@ func (e *Executor) collectOutputs(r *config.Request, scope eval.Scope, res *Resu
 // map[string]any, but an expression may hand back anything expr's own builtins
 // produce, and split returns []string. A key is scrubbed too, since a body can
 // carry the token as one.
-func (e *Executor) redactValue(v any) any {
-	clean, _ := e.scrub(v)
-	return clean
-}
-
-// scrub copies rather than rewriting in place, and reports whether it changed
+//
+// It copies rather than rewriting in place, and reports whether it changed
 // anything so an unaffected value is returned as it came.
 //
 // The response stays in scope for every later output, so scrubbing it in place
@@ -165,7 +262,7 @@ func (e *Executor) scrub(v any) (any, bool) {
 		return v, false
 	}
 	if text, ok := v.(string); ok {
-		clean := e.redact(text)
+		clean := e.redactSecrets(text)
 		return clean, clean != text
 	}
 
@@ -209,7 +306,7 @@ func (e *Executor) scrubMap(shape reflect.Value, v any) (any, bool) {
 		// A body can carry the token as a key, so the key moves too.
 		newKey, renamed := key, false
 		if name, ok := key.Interface().(string); ok {
-			if fixed := e.redact(name); fixed != name {
+			if fixed := e.redactSecrets(name); fixed != name {
 				newKey, renamed, changed = reflect.ValueOf(fixed).Convert(key.Type()), true, true
 			}
 		}

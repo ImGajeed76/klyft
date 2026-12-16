@@ -19,7 +19,7 @@ func TestSetIsComplete(t *testing.T) {
 func TestIconsUsedByTemplates(t *testing.T) {
 	used := []string{
 		"layout-dashboard", "server", "plus", "menu", "sun", "moon",
-		"chevron-right", "chevron-down", "check", "x",
+		"chevron-right", "chevron-left", "chevron-down", "check", "x",
 		"circle-alert", "triangle-alert", "info",
 		"loader-circle", "refresh-cw", "rotate-cw", "play",
 		Fallback,

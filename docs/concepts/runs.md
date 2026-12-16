@@ -43,7 +43,7 @@ A run is either one request or a whole klyft, and the panel treats them differen
 === "A klyft"
     Started by submitting. Opening it lists the requests the klyft ran, is running, and has still to run, each with its own outcome and timing. Opening one of *those* shows that request's metadata.
 
-A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog. A klyft with a [result screen](../reference/klyft.md#the-result-screen) also carries an icon left of its runtime, which leaves the panel for it. A `[meta]` holding nothing but a `title` has no result screen, so it has no icon either.
+A klyft's row is marked with a stacked icon and opens in place; a request's row opens a dialog. Choose **Results** beside the runtime to open the klyft’s [result screen](../reference/klyft.md#the-result-screen). A `[meta]` holding only a `title` has no result screen.
 
 ## Five outcomes, not two
 
@@ -55,7 +55,8 @@ A klyft's row is marked with a stacked icon and opens in place; a request's row 
 | `failed` | It ran, and the answer was no. | Read the upstream's message. This is the API refusing, not klyft breaking. |
 | `error` | The request could not be made or the response could not be understood. | Check connectivity, the base URL, TLS. Nothing reached the API, or nothing came back that klyft could parse. |
 | `timed out` | klyft stopped waiting. | Check upstream. See the warning below. |
-| `skipped` | It never ran: `disabled` was true, or a required input had no value yet. A `required` input whose `env` variable is unset and which declares no `default` is an `error` instead. | Usually correct and nothing to do. |
+| `skipped` | Explicitly disabled, or a collection request waiting for a required input. | Check the condition and the supplied values. |
+| `partial failure` | A submit chain includes successful and failed calls. | Inspect each step before deciding whether to run it again. |
 
 !!! warning "Timed out never means cancelled"
     When klyft stops waiting, it stops *waiting*. It does not cancel anything, and it cannot: an HTTP API that accepted a job has the job. The operation is very likely still running upstream, which is why the outcome is worded the way it is and why the panel says so rather than reporting a failure.
@@ -121,7 +122,9 @@ A klyft declares the same block for itself, and gets a [result screen](../refere
 
 Two ways to clear it, because wanting one is not wanting the other. The **trash button** in the panel header drops the list and nothing else. **Forget** drops it along with your credentials, since a locked instance should not still be showing what the last person did, and it only appears on an instance that asked you for credentials at all: where those come from the environment, the trash button is the only one.
 
-The id of a run is 128 random bits, and **the id is the capability**: whoever holds it can fetch that run's result. That is what lets klyft have no accounts, no sessions and no way for one visitor's runs to reach another.
+A run ID contains 128 random bits. Anyone with the result link can read the ordinary result rows. Treat the link as private.
+
+[One-time outputs](../reference/klyft.md#copying-public-and-one-time-results) also require an HttpOnly cookie from the submitting browser. The server keeps unclaimed values separately in memory for up to 15 minutes after completion. They stay out of the browser's run history.
 
 A consequence worth knowing: closing the tab mid-flight loses what the browser had not yet recorded, and a server restart makes an in-flight run unrecoverable. klyft marks such a run as lost rather than leaving it spinning forever.
 
@@ -132,5 +135,5 @@ A consequence worth knowing: closing the tab mid-flight loses what the browser h
 
 ## See also
 
-- [Request files](../reference/request.md), for `[send.poll]` and `[meta]` in full.
+- [Request files](../reference/request.md), for `[poll]` and `[meta]` in full.
 - [Polling a long operation](../how-to/poll-a-long-operation.md), the task version of this page.

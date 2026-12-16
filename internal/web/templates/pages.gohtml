@@ -2,7 +2,7 @@
      empty widgets mean empty data when the upstream is actually down. */}}
 {{define "notice"}}
 {{with .Notice}}
-<div class="k-card mb-4 flex items-start gap-3 border-destructive/40 px-4 py-3">
+<div {{if .FocusOnNavigation}}role="alert" tabindex="-1" {{end}}class="k-card mb-4 flex items-start gap-3 border-destructive/40 px-4 py-3">
   <span class="mt-0.5 flex-none text-destructive">{{icon "circle-alert" 16}}</span>
   <div class="min-w-0 text-sm">
     <p>{{.Text}}</p>
@@ -15,34 +15,21 @@
 {{end}}
 
 
-{{/* ---------------------------------------------------------------------------
-     The credential prompt.
-
-     klyft holds no accounts. This asks for whatever the config declared as an
-     input credential, says what format it wants, and explains where the value
-     goes, because a bare password box with no context is the fastest way to
-     make someone close the tab.
-     --------------------------------------------------------------------- */}}
+{{/* The credential prompt. Keep storage details available before submission. */}}
 {{define "unlock"}}{{template "head" .}}
 <body class="min-h-screen">
 
-<main class="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-6 px-6 py-12">
+{{/* Center the heading and form. Opening the explanation uses the space
+     below them so the disclosure stays under the pointer. */}}
+<main class="mx-auto grid min-h-screen w-full max-w-sm grid-cols-1 grid-rows-[1fr_auto_auto_1fr] p-6">
 
-  <div class="flex items-center gap-2">
-    {{mark 20}}
-    <span class="text-lg font-semibold tracking-tight">{{.SiteTitle}}</span>
-  </div>
-
-  <div>
-    <h1 class="k-title">Unlock</h1>
-    <p class="k-help mt-1">
-      klyft has no accounts of its own. It forwards what you paste here and lets
-      the upstream decide what you can do.
-    </p>
-  </div>
+  <h1 class="k-title row-start-2 mb-6 flex items-center justify-center gap-2">
+    <span aria-hidden="true">{{mark 24}}</span>
+    <span class="min-w-0 wrap-anywhere"><span class="sr-only">Unlock </span>{{.SiteTitle}}</span>
+  </h1>
 
   {{with .Unlock}}
-    <form method="post" action="/unlock" class="flex flex-col gap-5">
+    <form method="post" action="/unlock" class="row-start-3 flex flex-col gap-5">
       {{if .Error}}
         <div class="k-card border-destructive/40 px-3 py-2 text-sm text-destructive">
           {{.Error}}
@@ -55,8 +42,8 @@
              same thing twice. */}}
         <div class="flex flex-col gap-2">
           <label class="k-label" for="f-{{.Name}}">{{.Label}}</label>
-          <input class="k-control" type="password" id="f-{{.Name}}" name="{{.Name}}"
-                 autocomplete="off" spellcheck="false" required
+          <input class="k-control" type="{{if .Visible}}text{{else}}password{{end}}" id="f-{{.Name}}" name="{{.Name}}"
+                 autocomplete="off" autocapitalize="none" spellcheck="false" required
                  {{if .Help}}placeholder="{{.Help}}"{{end}}>
         </div>
       {{end}}
@@ -65,10 +52,16 @@
     </form>
   {{end}}
 
-  <p class="k-help">
-    Stored in a cookie this page's JavaScript cannot read, and sent only to the
-    configured upstream.
-  </p>
+  <details class="group row-start-4 mt-3 self-start">
+    <summary class="k-summary relative mx-auto flex w-fit items-center justify-center rounded-lg px-7 py-2.5 text-center text-sm text-muted-foreground transition-colors hover:text-foreground">
+      <span class="absolute left-2 flex">{{template "disclosure-icon" .}}</span>
+      How credentials are used
+    </summary>
+    <p class="k-help mt-2 text-center text-balance">
+      Your browser stores credentials in cookies that page scripts can’t read.
+      They’re sent to the configured API. After unlocking, choose Forget in the navigation menu to remove them.
+    </p>
+  </details>
 
 </main>
 </body>

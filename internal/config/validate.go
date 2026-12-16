@@ -44,8 +44,9 @@ func Validate(cfg *Config) Diagnostics {
 }
 
 type validator struct {
-	cfg   *Config
-	diags *Diagnostics
+	capture map[string][]string
+	cfg     *Config
+	diags   *Diagnostics
 }
 
 // expr compiles one expression from config, reporting a located error.
@@ -63,6 +64,11 @@ func (v *validator) expr(file, where string, e Expr) *eval.Template {
 		})
 		return nil
 	}
+	for _, key := range t.MemberNames(BuiltinGlobal) {
+		if _, ok := v.cfg.Global.Constants[key]; !ok {
+			v.diags.Errorf(file, 0, "%s reads unknown global constant %q", where, key)
+		}
+	}
 	return t
 }
 
@@ -77,7 +83,15 @@ func (v *validator) checkScope(file, where string, t *eval.Template, scope *Scop
 	}
 
 	for _, dep := range t.Deps() {
-		if allowed[dep] || scope.Has(dep) {
+		if dep == BuiltinGlobal || allowed[dep] {
+			continue
+		}
+		if origin, ok := scope.names[dep]; ok {
+			// Inline poll sends see the response from the first request.
+			// Only caller bindings need to travel with the button.
+			if v.capture != nil && origin != fromResponse {
+				v.captureRead(dep, t)
+			}
 			continue
 		}
 		v.diags.Add(Diagnostic{
@@ -146,6 +160,7 @@ func (v *validator) checkGlobal() {
 	g := &v.cfg.Global
 	file := GlobalFile
 
+	v.checkData(file, "global", g.Constants)
 	v.checkTheme(file, g.Theme)
 	v.checkBaseURL(file, g.API.BaseURL)
 
@@ -192,7 +207,7 @@ func (v *validator) checkGlobal() {
 			})
 		}
 
-		v.checkAttach(file, c)
+		v.checkCredential(file, c)
 
 		// The wrapper around the secret, rendered every time a request attaches
 		// this credential. Unchecked, a mistake here surfaces on the first call
@@ -223,8 +238,11 @@ func (v *validator) checkGlobal() {
 	}
 }
 
-// checkAttach makes sure a credential says where it goes.
-func (v *validator) checkAttach(file string, c *Credential) {
+// Prompt settings and attachment are independent of the credential's name.
+func (v *validator) checkCredential(file string, c *Credential) {
+	if c.Type != "" && (!c.Input || (c.Type != "text" && c.Type != "secret")) {
+		v.diags.Errorf(file, 0, "credential %q type requires input = true and must be text or secret", c.Name)
+	}
 	switch c.Attach {
 	case AttachHeader:
 		if c.Header == "" {
@@ -281,7 +299,9 @@ func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
 			})
 		}
 	case e.Klyft != "":
-		if _, ok := v.cfg.Klyft[e.Klyft]; !ok {
+		if k, ok := v.cfg.Klyft[e.Klyft]; ok {
+			v.checkDeclaredInputs(file, where, k.Input, nil, NewScope(), k.File, queryInputs)
+		} else {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,

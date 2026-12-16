@@ -1,6 +1,10 @@
 package config
 
-import "github.com/BurntSushi/toml"
+import (
+	"github.com/BurntSushi/toml"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
+)
 
 // InputDecl declares one value a unit requires from its caller.
 //
@@ -24,15 +28,27 @@ type InputDecl struct {
 	// a secret reaches a request without being written into a config file that
 	// lives in version control.
 	Env string `toml:"env"`
-
-	// Value fixes the input to a constant, for a value the caller has no say in.
-	Value Value `toml:"value"`
 }
 
 // AnswersItself reports whether the declaration supplies a value without the
 // caller saying anything, which is what excuses a call site from wiring it.
 func (d InputDecl) AnswersItself() bool {
-	return !d.Default.IsZero() || !d.Value.IsZero() || d.Env != ""
+	if d.Env != "" {
+		return true
+	}
+	if !d.Required {
+		return !d.Default.IsZero()
+	}
+	if !d.Default.IsExpr() {
+		return d.Default.Literal != nil && d.Default.Literal != ""
+	}
+	// A nil or empty literal cannot satisfy a required input.
+	// Leave computed defaults to runtime and syntax errors to checkInputDecls.
+	t, err := eval.Compile(string(d.Default.Expr))
+	if err != nil {
+		return true
+	}
+	return !t.IsEmptyLiteral()
 }
 
 // Poll describes how to wait for an operation that outlives its response.
@@ -46,6 +62,8 @@ func (d InputDecl) AnswersItself() bool {
 // resource until its own status field says ready. All three are expressed by
 // pointing Use at a request file and wiring its inputs from the first response.
 type Poll struct {
+	Pass []string `toml:"pass"`
+	Send *Send    `toml:"send"`
 	// Use names the request file to poll with.
 	Use string `toml:"use"`
 
@@ -100,22 +118,15 @@ type Send struct {
 	// explicitly.
 	Credential []string `toml:"credential"`
 
-	// Success decides whether the response counts as working. Defaults to an
-	// HTTP status below 400, which is almost always right and almost never
-	// written; it exists for APIs that answer 200 with an error in the body.
-	Success Expr `toml:"success"`
-
-	// Error names which part of a failed response is worth showing, with the
-	// response in scope. Without it the whole body is shown, since which part
-	// of a failure means something is knowable only from the API.
-	Error Expr `toml:"error"`
-
 	Header map[string]Value `toml:"header"`
 	Query  map[string]Value `toml:"query"`
 	Body   map[string]Value `toml:"body"`
+}
 
-	// Poll makes this request async. See Poll.
-	Poll *Poll `toml:"poll"`
+// Response interprets the original HTTP exchange before polling.
+type Response struct {
+	Success Expr `toml:"success"`
+	Error   Expr `toml:"error"`
 }
 
 // Request is one HTTP call klyft knows how to make, with a declared interface.
@@ -125,7 +136,15 @@ type Send struct {
 // another request's poll block, because call sites adapt to it rather than the
 // other way round.
 type Request struct {
-	// ID is the file's basename without extension.
+	// Captures lists the fields an inline action needs per name. A nil
+	// field list means the action needs the entire value.
+	Captures   map[string][]string `toml:"-"`
+	Constants  map[string]any      `toml:"constants"`
+	InputOrder []string            `toml:"-"`
+	Inline     bool                `toml:"-"`
+	Response   Response            `toml:"response"`
+	Poll       *Poll               `toml:"poll"`
+	// ID is the namespace and filename stem.
 	ID string `toml:"-"`
 	// File is the path relative to the config root, for diagnostics.
 	File string `toml:"-"`
@@ -163,7 +182,7 @@ const (
 //
 // Exported so a test builds a request exactly as the loader does. A request has
 // no interleaved arrays of tables, so unlike the other three kinds it needs no
-// block order; only its [meta] keys are order-sensitive, and the decoder does
+// block order; [input] and [meta] keys are order-sensitive, and the decoder does
 // not put that on the struct.
 func DecodeRequest(id, file, src string) (*Request, toml.MetaData, error) {
 	r := &Request{ID: id, File: file}
@@ -171,6 +190,7 @@ func DecodeRequest(id, file, src string) (*Request, toml.MetaData, error) {
 	if err != nil {
 		return nil, md, err
 	}
+	r.InputOrder = TableKeys(md, "input")
 	r.MetaOrder = TableKeys(md, MetaTable)
 	return r, md, nil
 }

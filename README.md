@@ -110,6 +110,10 @@ go build -o klyft ./cmd/klyft
 ./klyft serve  -config ./examples/skiff
 ```
 
+Enter any demo username and token on Unlock. Deploy a service, then choose
+**See results** to copy its deployment ID and a masked demo API key. Once you
+copy or reveal the key, save it before leaving Results. The key is fictional.
+
 Skiff is the example the reference and concept pages are written against, so
 what you read there is what this config does. The tutorial deliberately points
 at the GitHub API instead, so it needs nothing running at all.

@@ -77,6 +77,19 @@ Each block's output is stored against that block. The state visible at block N i
 
 Re-running a block **replaces** its output rather than adding to it. Change the `project` dropdown and the request below runs again; everything it produced last time is discarded. It cannot leave a stale `environments` behind for the element underneath to show.
 
+## When a choice depends on an API
+
+Imagine you selected Production. The next refresh might tell you several different things.
+
+| What the refresh established | What happens to the selection |
+| --- | --- |
+| The list could not load | Keep the key for retry. Withhold the answer from dependent operations. |
+| The list loaded and Production is gone | Clear the selection, even if another default is available. |
+| A rule for disabled options failed | Drop keys proven absent or disabled. Keep the others for retry. |
+| The key is valid but its label failed | A lookup can still use the key. An action that needs the displayed identity waits. |
+
+An API can return an empty list successfully. Looking up `{{ items[0].id }}` in that list still fails. Whether the lookup happens in a calculation, a step input or a form input default, a label that needs the missing ID shows **Unavailable**. The verified selection stays in place for retry.
+
 ## Why the constraint is worth it
 
 Writing blocks in order sounds like a small restriction. What it buys:
@@ -105,15 +118,34 @@ The rule is the same everywhere; only the vocabulary changes.
 
 | Kind | Blocks, in order | What a block adds to state |
 | ---- | ---------------- | -------------------------- |
-| `form` | `[[element]]`, `[[request]]` | An element adds its value under its `name`. A request adds the names in its `[output]`. |
-| `view` | `[[widget]]`, `[[request]]` | A widget adds nothing, it only displays. A request adds its outputs. |
-| `klyft` | `[[step]]`, `[[request]]` | A step adds what its form declared in `[output]`. A request adds its outputs. |
+| `form` | `[[element]]`, `[[request]]`, `[[compute]]` | Answers and named results. |
+| `view` | Form blocks plus `[[widget]]` and `[[section]]` | Filters add answers. Widgets display the current values. Sections start rows. |
+| `klyft` | `[[step]]`, `[[request]]`, `[[compute]]`, then `[[submit]]` and `[[compute]]` | Inline steps share scope. Standalone forms and requests contribute only declared outputs. |
 
-A `request` file is not a sequence, so it does not follow this pattern. It is one call with a declared interface: inputs in, one HTTP exchange, outputs out.
+## Saving a calculation
 
-## Submit is deliberately outside the order
+A `[[compute]]` assignment runs once when the walk reaches it. Later blocks read the saved value. Assignments in a block run in the order you wrote them.
 
-A klyft is steps, then submit, then what it leaves behind. The `[[submit]]` entries are not part of the block order: they always run after every step, in their own order. Neither is `[meta]`, which straddles them: its `title` renders as soon as the steps are walked, so the run panel has a label while the work is going, and every other key renders once the submits are done and their outputs exist.
+```toml
+[[request]]
+use = "./list-live"
+
+[[compute]]
+live = "{{ len(deployments) }}"
+
+[[request]]
+use = "./list-archived"
+
+[[compute]]
+archived = "{{ len(deployments) }}"
+total = "{{ live + archived }}"
+```
+
+Both requests return `deployments`. The second replaces the list while `live` still holds the first count. A fresh walk recomputes both counts.
+
+## Submission starts at the first submit
+
+A step or collection request after the first `[[submit]]` is a verification error. Calculations after that point run during submission and can read earlier submit outputs. The title in `[meta]` reads collected values before the first submit. Remaining entries read the available results when the chain ends.
 
 ```mermaid
 graph LR

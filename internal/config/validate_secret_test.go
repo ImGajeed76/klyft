@@ -109,3 +109,37 @@ use = "r"
 		"fixed = \"{{ 'always this' }}\"\n",
 		"title = \"Ran\"\nT = \"{{ fixed }}\"\n")))
 }
+
+func TestStandaloneFailureMessagesRespectSecretWiring(t *testing.T) {
+	files := map[string]string{
+		"klyft.toml": minimalGlobal,
+		"klyfts/flow.toml": `
+[[step]]
+[[step.element]]
+type="secret"
+name="token"
+[[submit]]
+use="start"
+input.key="{{ token }}"
+`,
+		"requests/start.toml": `
+[input]
+key={required=true}
+alias={default="{{ key }}"}
+[send]
+path="/start"
+[response]
+error="{{ alias }}"
+[poll]
+until="{{ true }}"
+error="{{ key }}"
+[poll.send]
+path="/status"
+`,
+	}
+	d := loadAndValidate(t, files)
+	wantError(t, d, "response error reads a value that carries a secret element")
+	wantError(t, d, "poll error reads a value that carries a secret element")
+	files["klyfts/flow.toml"] = "[[submit]]\nuse='start'\ninput.key='public'"
+	wantNoErrors(t, loadAndValidate(t, files))
+}

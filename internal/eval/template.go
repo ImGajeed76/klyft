@@ -85,10 +85,27 @@ func (t *Template) LiteralString() (string, bool) {
 	if t.isConstant() {
 		return t.constantText(), true
 	}
-	if len(t.parts) == 1 && t.parts[0].program != nil && t.parts[0].program.isLiteral {
+	if t.single && t.parts[0].program.isStringLiteral {
 		return t.parts[0].program.literal, true
 	}
 	return "", false
+}
+
+// IsEmptyLiteral reports whether every part is an empty string or a literal
+// nil. Both render as empty text. Computed expressions stay undecided at load.
+func (t *Template) IsEmptyLiteral() bool {
+	for _, p := range t.parts {
+		if p.literal != "" || p.program != nil && !p.program.isEmptyLiteral {
+			return false
+		}
+	}
+	return true
+}
+
+// IsTrueLiteral recognizes an unconditional true without evaluating a
+// potentially time-dependent expression before the submit chain runs.
+func (t *Template) IsTrueLiteral() bool {
+	return t.single && t.parts[0].program.isTrueLiteral
 }
 
 // Deps returns the names this template reads, sorted and deduplicated.
@@ -148,6 +165,21 @@ func Compile(src string) (*Template, error) {
 		rest = remainder
 	}
 
+	t.trimIndentation()
 	t.single = len(t.parts) == 1 && t.parts[0].program != nil
 	return t, nil
+}
+
+func (t *Template) trimIndentation() {
+	// Only a single expression can lose the surrounding indentation.
+	parts := t.parts
+	if len(parts) > 1 && parts[0].program == nil && strings.TrimSpace(parts[0].literal) == "" {
+		parts = parts[1:]
+	}
+	if last := len(parts) - 1; last > 0 && parts[last].program == nil && strings.TrimSpace(parts[last].literal) == "" {
+		parts = parts[:last]
+	}
+	if len(parts) == 1 && parts[0].program != nil {
+		t.parts = parts
+	}
 }

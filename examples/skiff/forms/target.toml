@@ -1,41 +1,31 @@
-# What to deploy, and where.
-#
-# The form declares what it needs. Nothing is inherited from the step before
-# it, so this file is the complete list of what a caller has to wire.
+export = ["service", "version", "migrate"]
 
 [input]
 project = { required = true }
 
-# Reruns whenever project changes, because its wiring reads project. Nothing
-# declares that dependency; it is derived from the expression.
 [[request]]
-use = "list-environments"
-
-  [request.input]
-  project = "{{ project }}"
+use = "./list-environments"
+pass = ["project"]
 
 [[element]]
 name = "environment"
 type = "select"
 label = "Environment"
+help = "Project: **{{ project }}**"
 options = "{{ environments }}"
-option_value = "id"
-option_label = "name"
-disabled = "{{ len(environments ?? []) == 0 }}"
+option_key = "{{ option.id }}"
+option_label = "{{ option.name }}"
+required = true
 
-  [[element.validate]]
-  required = true
-  message = "Pick an environment"
+  [element.messages]
+  required = "Pick an environment"
 
 [[element]]
 name = "service"
 type = "select"
 label = "Service"
-options = "{{ ['web', 'api', 'worker', 'docs', 'cron'] }}"
-
-  [[element.validate]]
-  required = true
-  message = "Pick a service"
+options = ["web", "api", "worker", "docs", "cron"]
+required = true
 
 [[element]]
 name = "version"
@@ -43,16 +33,11 @@ type = "text"
 label = "Version"
 help = "The commit to build"
 placeholder = "a3f9c21"
+required = true
+pattern = "[0-9a-f]{7}"
 
-  # A version is a short commit hash, so it is seven hex characters. The
-  # pattern reaches the browser as a real HTML attribute, so the field goes
-  # invalid as you type rather than only on submit.
-  [[element.validate]]
-  required = true
-  minlength = 7
-  maxlength = 7
-  pattern = "[0-9a-f]{7}"
-  message = "Seven hexadecimal characters, as `git rev-parse --short` prints"
+  [element.messages]
+  pattern = "Enter seven hexadecimal characters."
 
 [[element]]
 name = "migrate"
@@ -61,7 +46,4 @@ label = "Run migrations after deploying"
 default = false
 
 [output]
-environment = "{{ environment }}"
-service = "{{ service }}"
-version = "{{ version }}"
-migrate = "{{ migrate }}"
+environment = "{{ environment.id }}"

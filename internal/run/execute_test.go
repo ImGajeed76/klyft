@@ -138,6 +138,7 @@ func TestSuccessExpressionOverridesStatus(t *testing.T) {
 [send]
 method = "POST"
 path = "/x"
+[response]
 success = "{{ response.ok }}"
 `), nil, nil)
 
@@ -165,7 +166,7 @@ func TestDisabledRequestIsSkipped(t *testing.T) {
 	}
 }
 
-// A condition written against a fixed value, which is the shape the reference
+// A condition written against a constant, which is the shape the reference
 // example uses.
 func TestDisabledReadsTheRequestsOwnInputs(t *testing.T) {
 	for _, tc := range []struct {
@@ -179,7 +180,7 @@ func TestDisabledReadsTheRequestsOwnInputs(t *testing.T) {
 			up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
 
 			res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t,
-				"disabled = \"{{ mode == 'off' }}\"\n\n[input]\nmode = { value = \""+tc.pinned+"\" }\n\n"+
+				"disabled = \"{{ mode == 'off' }}\"\n\n[constants]\nmode = \""+tc.pinned+"\"\n\n"+
 					"[send]\npath = \"/x\"\n"), nil, nil)
 
 			if res.Outcome != tc.wantOutcome {
@@ -229,7 +230,7 @@ exitstatus = "{{ response.data.exitstatus }}"
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 timeout = "30s"
@@ -237,7 +238,7 @@ until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 error = "{{ poll.exitstatus }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data }}"
 
 [output]
@@ -290,14 +291,14 @@ exitstatus = "{{ response.data.exitstatus }}"
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 error = "{{ poll.exitstatus }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data }}"
 `)
 
@@ -341,13 +342,13 @@ status = "{{ response.data.status }}"
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 timeout = "5ms"
 until = "{{ poll.status == 'stopped' }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data }}"
 `)
 
@@ -385,7 +386,7 @@ func TestPollTargetMissingIsAnError(t *testing.T) {
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "nowhere"
 interval = "1ms"
 until = "{{ poll.status == 'stopped' }}"
@@ -501,14 +502,14 @@ project = { required = true }
 method = "POST"
 path = "/projects/{{ project }}/rollback"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 timeout = "30s"
 until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 
-[send.poll.input]
+[poll.input]
 project = "{{ project }}"
 task = "{{ response.data }}"
 `)
@@ -794,14 +795,14 @@ exitstatus = "{{ response.data.exitstatus }}"
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 timeout = "30s"
 until = "{{ poll.status == 'stopped' }}"
 success = "{{ poll.exitstatus == 'OK' }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data }}"
 `)
 
@@ -838,13 +839,13 @@ status = "{{ response.data.status }}"
 method = "POST"
 path = "/clone"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 timeout = "60ms"
 until = "{{ poll.status == 'stopped' }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data }}"
 `)
 
@@ -1110,6 +1111,7 @@ func TestAnErrorExpressionThatProducesNothingSaysSo(t *testing.T) {
 		{"on a request", `
 [send]
 path = "/fail"
+[response]
 error = "{{ '' }}"
 `},
 		{"on a poll", `
@@ -1117,7 +1119,7 @@ error = "{{ '' }}"
 method = "POST"
 path = "/start"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 until = "{{ true }}"
@@ -1243,8 +1245,9 @@ func TestADisabledRequestIsSkippedEvenWhenItsWireWouldNotBuild(t *testing.T) {
 	res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
 disabled = "{{ !resize }}"
 
+[constants]
+resize = false
 [input]
-resize = { value = false }
 disk = {}
 
 [send]
@@ -1302,11 +1305,43 @@ token = { env = "KLYFT_TEST_DEFINITELY_NOT_SET", required = true }
 path = "/thing"
 `), nil, nil)
 
-	if res.Outcome != OutcomeSkipped || res.Message != "disabled" {
-		t.Errorf("outcome %s (%q), want skipped (\"disabled\")", res.Outcome, res.Message)
+	if res.Outcome != OutcomeSkipped || res.Message != "This request was disabled for this run." {
+		t.Errorf("expected a disabled request, got %s (%q)", res.Outcome, res.Message)
 	}
 	if n := up.requests.Load(); n != 0 {
 		t.Errorf("upstream saw %d calls", n)
+	}
+}
+
+// A missing input cannot change a disabled condition that only reads constants.
+func TestDisabledFromConstantsWithMissingInput(t *testing.T) {
+	for _, disabled := range []string{"off", "global.paused", "off && global.paused"} {
+		t.Run(disabled, func(t *testing.T) {
+			up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
+			exec := newExecutor(t, up.URL, nil)
+			exec.Submitting = true
+			exec.global.Constants = map[string]any{"paused": true}
+			first := decodeRequest(t, `
+disabled = "{{ `+disabled+` }}"
+[constants]
+off = true
+[input]
+token = { env = "KLYFT_TEST_NOT_SET_EVER", required = true }
+[send]
+path = "/first"
+[meta]
+title = "Paused: {{ off }}"
+`)
+			caller := eval.Scope{"off": false, "global": map[string]any{"paused": false}}
+			res := exec.Do(t.Context(), first, nil, caller)
+			if res.Outcome != OutcomeSkipped || res.Title != "Paused: true" {
+				t.Fatalf("expected a skipped request with its own title, got %s %q (%s)", res.Outcome, res.Title, res.Message)
+			}
+			next := decodeRequest(t, "[send]\npath='/second'")
+			if res = exec.Do(t.Context(), next, nil, caller); res.Outcome != OutcomeOK || up.requests.Load() != 1 {
+				t.Fatalf("expected only the second request, got %s with %d calls", res.Outcome, up.requests.Load())
+			}
+		})
 	}
 }
 
@@ -1315,8 +1350,9 @@ func TestADisabledFallbackDoesNotReadTheCallersScope(t *testing.T) {
 	req := `
 disabled = "{{ off }}"
 
+[constants]
+off = false
 [input]
-off = { value = false }
 token = { env = "KLYFT_TEST_NOT_SET_EVER", required = true }
 
 [send]
@@ -1359,14 +1395,14 @@ which = "{{ task }}"
 method = "POST"
 path = "/go"
 
-[send.poll]
+[poll]
 use = "task-status"
 interval = "1ms"
 until = "{{ poll.state == 'stopped' }}"
 success = "{{ false }}"
 error = "task [{{ poll.which }}]"
 
-[send.poll.input]
+[poll.input]
 task = "{{ 'Task:1234' }}"
 `), nil, nil)
 
@@ -1391,7 +1427,7 @@ func TestADisabledConditionThatReadsAnInputCannotAnswerWithoutOne(t *testing.T) 
 			up := newUpstream(t, jsonHandler(http.StatusOK, map[string]any{}))
 
 			res := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t,
-				"disabled = \""+tc.disabled+"\"\n\n[input]\nmode = { value = \"live\" }\n"+
+				"disabled = \""+tc.disabled+"\"\n\n[input]\nmode = { default = \"live\" }\n"+
 					"token = { env = \"KLYFT_TEST_NOT_SET_EVER\", required = true }\n\n"+
 					"[send]\nmethod = \"POST\"\npath = \"/create\"\n"), nil, nil)
 
@@ -1446,6 +1482,7 @@ path = "/x"
 	declared := newExecutor(t, up.URL, nil).Do(t.Context(), decodeRequest(t, `
 [send]
 path = "/x"
+[response]
 error = "{{ join(response.errors, '; ') }}"
 `), nil, nil)
 	if !strings.Contains(declared.Message, "disk full; quota exceeded") {
@@ -1487,7 +1524,7 @@ value = "{{ credential.token }}"
 
 	// int() of a string fails, and expr names the value it could not convert.
 	res := e.Do(t.Context(), decodeRequest(t,
-		"[send]\npath = \"/echo\"\nerror = \"{{ int(response.seen) }}\"\n"), nil, nil)
+		"[send]\npath = \"/echo\"\n[response]\nerror = \"{{ int(response.seen) }}\"\n"), nil, nil)
 
 	if !strings.Contains(res.Message, "[redacted]") {
 		t.Errorf("the message was not scrubbed, got %q", res.Message)
@@ -1499,5 +1536,40 @@ value = "{{ credential.token }}"
 	}
 	if len(logged) == 0 {
 		t.Fatal("nothing was warned, so this pins nothing")
+	}
+}
+
+func TestInlinePollKeepsOriginalAndFinalResponses(t *testing.T) {
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/start":
+			writeJSON(w, http.StatusAccepted, map[string]string{"task": "ab"})
+		case "/jobs/ab":
+			writeJSON(w, http.StatusOK, map[string]string{"result": "ready"})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	req := decodeRequest(t, `
+[input]
+z = {default = "jobs"}
+a = {default = "{{ z }}"}
+[send]
+path="/start"
+[response]
+success="{{ http_status == 202 }}"
+[poll]
+until="{{ poll.http_status == 200 }}"
+timeout="1s"
+[poll.send]
+path="/{{ a }}/{{ response.task }}"
+[output]
+summary="{{ response.task }}/{{ poll.response.result }}"
+[meta]
+Result="{{ poll.response.result }}"
+`)
+	res := newExecutor(t, up.URL, nil).Do(t.Context(), req, nil, nil)
+	if res.Outcome != OutcomeOK || res.Outputs["summary"] != "ab/ready" || len(res.Details) != 1 || res.Details[0].Value != "ready" {
+		t.Fatalf("got %+v", res)
 	}
 }

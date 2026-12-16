@@ -15,9 +15,7 @@ import (
 // GlobalFile is the name of the top-level configuration file.
 const GlobalFile = "klyft.toml"
 
-// Directory names for the four file kinds. These are fixed; everything below
-// them is free-form and flattened, so a config can be organised however its
-// author likes without any reference breaking when a file moves.
+// Reserved directory names determine the file kind.
 const (
 	DirRequests = "requests"
 	DirForms    = "forms"
@@ -79,60 +77,9 @@ func Load(root string) (*Config, Diagnostics, error) {
 		View:    make(map[string]*View),
 	}
 
-	checkTopLevel(fsys, &diags)
 	loadGlobal(fsys, cfg, &diags)
-
-	for _, unit := range unitDirs {
-		loadUnitDir(fsys, unit, cfg, &diags)
-	}
-
+	loadNamespace(fsys, ".", cfg, &diags)
 	return cfg, diags, nil
-}
-
-// checkTopLevel rejects unrecognised entries at the config root.
-//
-// A typo like `request/` instead of `requests/` would otherwise load nothing at
-// all while reporting the config as valid, and finding that out costs an hour.
-func checkTopLevel(fsys fs.FS, diags *Diagnostics) {
-	entries, err := fs.ReadDir(fsys, ".")
-	if err != nil {
-		diags.Errorf("", 0, "cannot read the config directory: %v", err)
-		return
-	}
-
-	known := make(map[string]bool, len(unitDirs))
-	for _, d := range unitDirs {
-		known[d] = true
-	}
-
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-
-		if e.IsDir() {
-			if !known[name] {
-				diags.Add(Diagnostic{
-					Severity: SeverityError,
-					File:     name + "/",
-					Summary:  fmt.Sprintf("%q is not a recognised config directory", name),
-					Detail:   "klyft only looks in: " + strings.Join(unitDirs, ", "),
-					Hint:     hintNearest(name, unitDirs),
-				})
-			}
-			continue
-		}
-
-		if name != GlobalFile && strings.HasSuffix(name, ".toml") {
-			diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     name,
-				Summary:  fmt.Sprintf("%q sits at the config root, where only %s belongs", name, GlobalFile),
-				Detail:   "Every other file goes in one of: " + strings.Join(unitDirs, ", "),
-			})
-		}
-	}
 }
 
 // loadGlobal reads klyft.toml.
@@ -159,84 +106,71 @@ func loadGlobal(fsys fs.FS, cfg *Config, diags *Diagnostics) {
 		return
 	}
 	cfg.Global.PortWritten = md.IsDefined("server", "port")
-	reportUnknownKeys(diags, GlobalFile, md, globalKeys())
+	checkKeys(diags, GlobalFile, md, &cfg.Global, globalKeys())
+	for i := range cfg.Global.Sidebar {
+		item := &cfg.Global.Sidebar[i]
+		item.View = strings.TrimPrefix(item.View, "./")
+		item.Klyft = strings.TrimPrefix(item.Klyft, "./")
+	}
 }
 
-// loadUnitDir walks one of the four unit directories.
-//
-// Nesting below the directory is free-form and flattened: a file's id is its
-// basename, not its path, so moving requests/clone.toml to requests/vm/clone.toml
-// never breaks a reference to "clone". The cost is that basenames must be unique
-// within a kind, which is checked here.
-func loadUnitDir(fsys fs.FS, unit string, cfg *Config, diags *Diagnostics) {
-	if _, err := fs.Stat(fsys, unit); err != nil {
-		// A config need not use every kind. A missing directory is not a
-		// problem; an unreadable one is.
-		if errors.Is(err, fs.ErrNotExist) {
-			return
-		}
-		diags.Errorf(unit+"/", 0, "cannot read: %v", err)
-		return
-	}
-
-	// seen maps an id to the file that already claimed it, so a duplicate can
-	// name both files rather than just complaining about the second.
-	seen := make(map[string]string)
-
-	var files []string
-	err := fs.WalkDir(fsys, unit, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			diags.Errorf(p, 0, "cannot read: %v", err)
-			return nil
-		}
-		if d.IsDir() || strings.HasPrefix(d.Name(), ".") {
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".toml") {
-			diags.Warnf(p, 0, "ignored: klyft only reads .toml files")
-			return nil
-		}
-		files = append(files, p)
-		return nil
-	})
+// Namespaces contain other namespaces and the four reserved type directories.
+func loadNamespace(fsys fs.FS, dir string, cfg *Config, d *Diagnostics) {
+	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
-		diags.Errorf(unit+"/", 0, "cannot walk: %v", err)
+		d.Errorf(dir, 0, "cannot read: %v", err)
 		return
 	}
-
-	// Sorted by full path, which WalkDir does not give: it sorts per directory,
-	// so requests/a.toml and requests/a/b.toml arrive in the opposite order.
-	// Without this, which file a duplicate id blames depends on the nesting.
-	slices.Sort(files)
-
-	for _, p := range files {
-		id := strings.TrimSuffix(path.Base(p), ".toml")
-
-		if prior, dup := seen[id]; dup {
-			diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     p,
-				Summary:  fmt.Sprintf("duplicate id %q", id),
-				Detail: fmt.Sprintf(
-					"Already defined by %s.\nA unit's id is its file's basename, not its path, so two files\nnamed %s.toml collide even in different subdirectories.",
-					prior, id),
-				Hint: "Rename one of them.",
-			})
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		seen[id] = p
+		file := path.Join(dir, name)
+		switch {
+		case entry.IsDir() && slices.Contains(unitDirs, name):
+			loadUnits(fsys, dir, name, cfg, d)
+		case entry.IsDir():
+			loadNamespace(fsys, file, cfg, d)
+		case file != GlobalFile && strings.HasSuffix(name, ".toml"):
+			d.Add(Diagnostic{Severity: SeverityError, File: file, Summary: fmt.Sprintf("%q sits outside a recognised config directory", file), Detail: "Use one of: " + strings.Join(unitDirs, ", "), Hint: hintNearest(path.Base(dir), unitDirs)})
+		}
+	}
+}
 
-		data, readErr := fs.ReadFile(fsys, p)
-		if readErr != nil {
-			diags.Errorf(p, 0, "cannot read: %v", readErr)
+func loadUnits(fsys fs.FS, ns, kind string, cfg *Config, d *Diagnostics) {
+	dir := path.Join(ns, kind)
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		d.Errorf(dir, 0, "cannot read: %v", err)
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		decodeUnit(unit, id, p, string(data), cfg, diags)
+		file := path.Join(dir, name)
+		if entry.IsDir() {
+			d.Errorf(file, 0, "put the namespace before %s, which holds files directly", kind)
+			continue
+		}
+		if !strings.HasSuffix(name, ".toml") {
+			d.Warnf(file, 0, "ignored: klyft only reads .toml files")
+			continue
+		}
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			d.Errorf(file, 0, "cannot read: %v", err)
+			continue
+		}
+		decodeUnit(kind, path.Join(ns, strings.TrimSuffix(name, ".toml")), file, string(data), cfg, d)
 	}
 }
 
 // decodeUnit parses one file into its kind and records document block order.
 func decodeUnit(unit, id, file, src string, cfg *Config, diags *Diagnostics) {
+	n := normalizer{file: file, id: id, d: diags, cfg: cfg}
 	switch unit {
 	case DirRequests:
 		v, md, err := DecodeRequest(id, file, src)
@@ -244,43 +178,63 @@ func decodeUnit(unit, id, file, src string, cfg *Config, diags *Diagnostics) {
 			addTOMLError(diags, file, err)
 			return
 		}
-		reportUnknownKeys(diags, file, md, requestKeys())
+		if !checkKeys(diags, file, md, v, requestKeys()) {
+			return
+		}
+		n.poll(v.Poll)
 		cfg.Request[id] = v
 
 	case DirForms:
 		v := &Form{ID: id, File: file}
-		md, err := toml.Decode(src, v)
-		if err != nil {
-			addTOMLError(diags, file, err)
+		md, ok := n.decodeOrdered(src, v, formKeys())
+		if !ok {
 			return
 		}
-		reportUnknownKeys(diags, file, md, formKeys())
-		v.Blocks = BlockOrder(md, BlockElement, BlockRequest)
+		v.InputOrder = TableKeys(md, "input")
+		n.form(v, md.Keys())
 		cfg.Form[id] = v
 
 	case DirKlyfts:
 		v := &Klyft{ID: id, File: file}
-		md, err := toml.Decode(src, v)
-		if err != nil {
-			addTOMLError(diags, file, err)
+		md, ok := n.decodeOrdered(src, v, klyftKeys())
+		if !ok {
 			return
 		}
-		reportUnknownKeys(diags, file, md, klyftKeys())
 		v.MetaOrder = TableKeys(md, MetaTable)
-		v.Blocks = BlockOrder(md, BlockStep, BlockRequest)
+		n.klyft(v, md)
 		cfg.Klyft[id] = v
 
 	case DirViews:
 		v := &View{ID: id, File: file}
-		md, err := toml.Decode(src, v)
-		if err != nil {
-			addTOMLError(diags, file, err)
+		md, ok := n.decodeOrdered(src, v, viewKeys())
+		if !ok {
 			return
 		}
-		reportUnknownKeys(diags, file, md, viewKeys())
-		v.Blocks = BlockOrder(md, BlockWidget, BlockRequest)
+		n.view(v, md)
 		cfg.View[id] = v
 	}
+}
+
+// Keep the parsed document until the order checks have seen the original
+// table shapes. Decoding into typed slices erases that distinction.
+func (n *normalizer) decodeOrdered(src string, unit any, known []string) (toml.MetaData, bool) {
+	var document toml.Primitive
+	md, err := toml.Decode(src, &document)
+	if err != nil {
+		addTOMLError(n.d, n.file, err)
+		return md, false
+	}
+	if !checkKeys(n.d, n.file, md, unit, known) || !n.validBlocks(md) {
+		return md, false
+	}
+	if (md.IsDefined(BlockStep) || md.IsDefined(BlockWidget)) && !n.validNestedBlocks(md, document) {
+		return md, false
+	}
+	if err := md.PrimitiveDecode(document, unit); err != nil {
+		addTOMLError(n.d, n.file, err)
+		return md, false
+	}
+	return md, true
 }
 
 // addTOMLError turns a decode failure into a located diagnostic.
@@ -303,24 +257,18 @@ func addTOMLError(diags *Diagnostics, file string, err error) {
 	diags.Errorf(file, 0, "%v", err)
 }
 
-// reportUnknownKeys turns keys the decoder did not recognise into errors.
-//
-// Silently ignoring an unrecognised key is the worst failure mode a config
-// language has. A key mistyped by one letter would read as valid, its field
-// would quietly keep the zero value, and the only symptom would be behaviour
-// nobody can explain. The decoder already tracks what it could not place, so the
-// work here is refusing to throw that away.
-func reportUnknownKeys(diags *Diagnostics, file string, md toml.MetaData, known []string) {
-	undecoded := md.Undecoded()
-	if len(undecoded) == 0 {
-		return
-	}
-
-	keys := make([]string, 0, len(undecoded))
-	for _, k := range undecoded {
-		keys = append(keys, k.String())
+// checkKeys rejects unknown schema names before normalization can use a
+// different block order from the one the decoder saw.
+func checkKeys(diags *Diagnostics, file string, md toml.MetaData, unit any, known []string) bool {
+	fields := make(schemaFields)
+	var keys []string
+	for _, k := range md.Keys() {
+		if unknown := fields.unknownKey(unit, k); unknown != nil {
+			keys = append(keys, unknown.String())
+		}
 	}
 	slices.Sort(keys)
+	keys = slices.Compact(keys)
 
 	for _, k := range keys {
 		d := Diagnostic{
@@ -335,6 +283,7 @@ func reportUnknownKeys(diags *Diagnostics, file string, md toml.MetaData, known 
 		}
 		diags.Add(d)
 	}
+	return len(keys) == 0
 }
 
 // hintNearest suggests the closest recognised name, so a typo gets a fix rather

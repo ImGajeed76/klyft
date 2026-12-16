@@ -66,7 +66,7 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
 
     3. **Describe the one call we need.**
 
-       The filename is the request's id, so this is the request `list-repos`.
+       At the config root this request has ID `list-repos`.
 
        ```toml title="requests/list-repos.toml"
        [input]
@@ -166,7 +166,7 @@ You should end up with this:
 
 Four ideas, and they are most of klyft.
 
-**The filename is the id.** `requests/list-repos.toml` is the request `list-repos`, which is what `use = "list-repos"` refers to. There is no registry to keep in step.
+**IDs include the namespace.** `requests/list-repos.toml` is the request `list-repos`, which is what `use = "list-repos"` refers to. There is no registry to keep in step.
 
 **A request declares an interface.** `[input]` is everything it needs, `[output]` is everything it gives back. The raw response never leaves the request; only `repos` does. That is what makes the same file reusable from a form, a klyft's submit, or another request's polling loop.
 

@@ -27,40 +27,45 @@ func isLastStep(steps []klyftStep, walked klyftState, step int) bool {
 	return !steps[len(steps)-1].review
 }
 
-// landOn resolves which step is actually drawn.
-//
-// A walk stops at the first enabled step at or after the one asked for, so a
-// disabled step already sends a reader forward. Going back it has to send them
-// the other way instead, which needs a second walk because the first one drew
-// the wrong step.
-func (s *Server) landOn(
-	ctx context.Context, k *config.Klyft, values formValues, creds map[string]string,
-	want int, back bool, walked *klyftState,
-) int {
-	if walked.index == want {
-		return want
-	}
+// A walk draws the first visible step at or after limit. Back across a
+// hidden step keeps the preceding visible controls instead.
+type walkTarget struct {
+	limit           int
+	validateThrough int
+	back            bool
+	submitting      bool
+}
 
-	if back {
-		if before, ok := walked.before(want); ok {
-			*walked = s.walkKlyft(ctx, k, values, before, creds)
-			return before
-		}
-	}
-	if walked.index >= 0 {
-		return walked.index
-	}
+// Only a step preceding a redraw or Back can skip display-only reads.
+// Review and validation always need the complete controls.
+func (t walkTarget) answersOnly(index, steps int) bool {
+	return t.limit < steps && index < t.limit && index > t.validateThrough
+}
 
-	// Nothing was drawn, so every step from here on is disabled: fall back to
-	// the review, or to the last step anyone got to.
-	steps := s.klyftSteps(k)
-	if last := len(steps) - 1; steps[last].review {
-		return last
+// A submit without review can only leave the step that displayed Run.
+// If a pending edit reveals more steps, draw the first as Next would.
+func submitTarget(k *config.Klyft, from int) walkTarget {
+	if !k.ShowsReview() && from >= 0 && from < len(k.Step) {
+		return walkTarget{limit: from + 1, validateThrough: from, submitting: true}
 	}
-	if n := len(walked.reached); n > 0 {
-		return walked.reached[n-1]
+	return walkTarget{limit: len(k.Step), validateThrough: len(k.Step), submitting: true}
+}
+
+func (st klyftState) landingStep(k *config.Klyft) int {
+	if st.index >= 0 {
+		return st.index
 	}
-	return 0
+	// Every remaining step is hidden. Fall back to review or the last
+	// visible step when review is disabled.
+	if k.ShowsReview() {
+		return len(k.Step)
+	}
+	step, ok := st.before(len(k.Step))
+	if !ok && len(k.Step) > 0 {
+		// The empty form can offer Run, but is distinct from step zero.
+		return -1
+	}
+	return step
 }
 
 // klyftStep is one page of the flow, either a form or the generated review.
@@ -68,10 +73,12 @@ type klyftStep struct {
 	title  string
 	form   *config.Form
 	review bool
+	direct bool
 
-	// disabled is read against the klyft's scope at that point, so it can depend
+	// visible is read against the klyft's scope at that point, so it can depend
 	// on what earlier steps handed back.
-	disabled config.Expr
+	visible               config.Expr
+	visibilityUnavailable bool
 
 	// wiring is the step's [step.input] block: the only way a value reaches
 	// this form. Nothing is inherited from the surrounding scope.
@@ -85,14 +92,19 @@ type klyftStep struct {
 func (s *Server) klyftSteps(k *config.Klyft) []klyftStep {
 	out := make([]klyftStep, 0, len(k.Step)+1)
 	for i := range k.Step {
+		form := k.Step[i].Inline
+		if form == nil {
+			form = s.conf().Form[k.Step[i].Form]
+		}
 		out = append(out, klyftStep{
-			title:    stepTitle(&k.Step[i], i),
-			form:     s.conf().Form[k.Step[i].Form],
-			wiring:   k.Step[i].Input,
-			disabled: k.Step[i].Disabled,
+			title:   stepTitle(&k.Step[i], i),
+			direct:  !k.ShowsReview(),
+			form:    form,
+			wiring:  k.Step[i].Input,
+			visible: k.Step[i].Visible,
 		})
 	}
-	if k.ShowsReview() || len(out) == 0 {
+	if k.ShowsReview() {
 		out = append(out, klyftStep{title: "Review", review: true})
 	}
 	return out
@@ -114,13 +126,22 @@ func klyftTitle(k *config.Klyft) string {
 
 // klyftState is what one pass over a klyft produced.
 type klyftState struct {
+	bad                 complaint
+	review              []web.ReviewItem
+	confirm             string
+	submitChanged       bool
+	collectionFailed    bool
+	decisionUnavailable bool
+	unavailableRows     map[string]bool
+	confirmProse        eval.Prose
+	firstLoadFailure    int
 	// scope is what the klyft has collected: every step's outputs, and every
 	// request block the walk reached.
 	scope eval.Scope
 	// elements are the controls of the step the walk stopped at.
 	elements []web.ElementView
-	// index is where the walk landed: the first enabled step at or after the one
-	// asked for, or -1 if it never landed.
+	// index is the first failed step or the visible step we landed on.
+	// It stays -1 if the walk reached the end of collection.
 	index int
 	// reached and skipped are the enabled and disabled step indices, for every
 	// step the blocks named, not only those up to the drawn one.
@@ -139,137 +160,211 @@ func (st klyftState) before(index int) (int, bool) {
 	return 0, false
 }
 
-// walkBlocks runs a klyft's blocks in document order, calling onStep for each
-// step it reaches up to the one at limit.
-//
-// It scans past that step to find which later ones are disabled, so the stepper
-// can drop them at once. Nothing past the drawn step may fetch: those requests
-// are declared for steps nobody has filled in.
-//
-// Only reads happen here. Writes live in submit.
-func (s *Server) walkBlocks(
-	ctx context.Context, k *config.Klyft, limit int, creds map[string]string,
-	onStep func(st klyftStep, index int, scope eval.Scope, ahead bool),
-) (eval.Scope, walkTrail) {
-	scope := eval.Scope{}
+// A single pass supplies validation, review and submission. Re-fetching an
+// option list after validation could submit a different object than we checked.
+func (s *Server) walkKlyft(ctx context.Context, k *config.Klyft, values formValues, target walkTarget, creds map[string]string) klyftState {
 	steps := s.klyftSteps(k)
+	scope, _ := s.klyftInputs(k, values)
+	state := klyftState{bad: noComplaint, index: -1, scope: scope, firstLoadFailure: -1}
+	outer := bindings{values: scope, failed: make(map[string]bool)}
 	exec := s.executorFor(creds)
+	lastRequired := lastUnconditionalStep(steps)
+	var completePrevious func() []web.ElementView
 
-	trail := walkTrail{landed: -1}
-	seen := 0
-	for _, ref := range k.Blocks {
+	for pos, ref := range k.Blocks {
+		i := ref.Index
 		switch ref.Kind {
+		case config.BlockCompute:
+			s.compute(outer, ref, k.Compute)
 		case config.BlockRequest:
-			if trail.landed >= 0 || ref.Index >= len(k.Request) {
-				continue
+			if state.needsCollection(lastRequired) {
+				s.runFormRequest(ctx, exec, &k.Request[i], outer)
 			}
-			s.runBlock(ctx, exec, &k.Request[ref.Index], scope)
-
 		case config.BlockStep:
-			if seen >= len(steps) {
-				return scope, trail
-			}
-			// A disabled step keeps its index. Renumbering the steps after it
-			// would rebind every stored answer to a different control, because
-			// a value is posted under the step it belongs to.
-			if s.stepDisabled(steps[seen], scope) {
-				trail.skipped = append(trail.skipped, seen)
-				seen++
+			st := steps[i]
+			st.visibilityUnavailable = s.readsAny(st.visible, outer.failed)
+			if !s.shown(st.visible, outer.values, "step visible", st.title) {
+				s.finishStepVisibility(&state, st, outer.failed)
+				state.skipStep(i, target, completePrevious)
 				continue
 			}
-			trail.reached = append(trail.reached, seen)
-			onStep(steps[seen], seen, scope, trail.landed >= 0)
-			if trail.landed < 0 && seen >= limit {
-				trail.landed = seen
+			state.reached = append(state.reached, i)
+
+			if state.index >= 0 {
+				s.previewSteps(ctx, k, steps, pos, values, &state, outer)
+				return state
 			}
-			seen++
+			fetch := exec
+			completePrevious = nil
+			if target.answersOnly(i, len(k.Step)) && !s.stepNeedsRequests(st.form) {
+				fetch = nil
+				// A request used only for display (for example, help text) can
+				// wait until Back actually lands here. Keep this step's inputs
+				// so completing it never repeats earlier reads.
+				if target.back && st.form != nil && len(st.form.Request) != 0 {
+					previous := outer.clone()
+					completePrevious = func() []web.ElementView {
+						return s.buildStep(ctx, st, values, fieldPrefix(i), &klyftState{}, exec, previous)
+					}
+				}
+			}
+			elements := s.buildStep(ctx, st, values, fieldPrefix(i), &state, fetch, outer)
+			if !state.completedStep(elements, i, target, st, values) {
+				continue
+			}
+			// A hidden final step may take us straight to review. Keep the
+			// completed rows from this pass rather than repeating its reads.
+			if generatedReview(k) {
+				state.addReview(st.title, elements, len(k.Step))
+			}
 		}
 	}
-	return scope, trail
-}
-
-type walkTrail struct {
-	// landed is the step that got drawn: the first enabled one at or after the
-	// limit, or -1 if the blocks ran out first.
-	landed  int
-	reached []int
-	skipped []int
-}
-
-// stepDisabled reads a step's disabled expression. An unreadable one does not
-// hide the step: losing a step silently is worse than showing one too many.
-func (s *Server) stepDisabled(st klyftStep, scope eval.Scope) bool {
-	if st.disabled.IsZero() {
-		return false
-	}
-	return s.off(st.disabled, scope, "step disabled", st.title)
-}
-
-// walkKlyft collects what the step at limit needs to be drawn.
-//
-// A step already behind the reader is not drawn: its controls are answered, so
-// what it handed back is read from what the browser posted. Drawing it would
-// re-run its form's requests on every keystroke.
-func (s *Server) walkKlyft(
-	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
-) klyftState {
-	var state klyftState
-
-	var trail walkTrail
-	state.scope, trail = s.walkBlocks(ctx, k, limit, creds,
-		func(st klyftStep, index int, scope eval.Scope, ahead bool) {
-			wired := s.stepScope(st, scope)
-
-			// Behind the reader, or past them and only being sized up: read the
-			// answers back rather than drawing.
-			if ahead || (index < limit && !s.stepNeedsRequests(st.form)) {
-				answered := s.answeredScope(st.form, values, fieldPrefix(index), wired)
-				mergeScope(scope, s.formOutputs(st.form, answered))
-				return
-			}
-
-			elements, local := s.buildElements(ctx, st.form, values, fieldPrefix(index), wired, creds)
-			// At or past the limit is the step being drawn. It overshoots when
-			// the step asked for turned out to be disabled.
-			if index >= limit {
-				state.elements = elements
-			}
-			mergeScope(scope, s.formOutputs(st.form, local))
-		})
-
-	state.index, state.reached, state.skipped = trail.landed, trail.reached, trail.skipped
+	s.checkSubmission(k, target, &state, outer.failed)
 	return state
 }
 
-// checkKlyft finds the earliest step up to limit that is not ready to be left.
-//
-// Every step is drawn, because a complaint is what drawing one produces. That
-// is the cost of holding no server state, and it is paid on Next and submit
-// rather than on every keystroke.
-func (s *Server) checkKlyft(
-	ctx context.Context, k *config.Klyft, values formValues, limit int, creds map[string]string,
-) complaint {
-	bad := noComplaint
-
-	s.walkBlocks(ctx, k, limit, creds, func(st klyftStep, index int, scope eval.Scope, ahead bool) {
-		if ahead {
-			return
+// Once another visible step follows the landing step, this page cannot
+// submit. Only the step list still needs later answers. Keep those in a
+// scratch scope so skipped reads cannot invalidate the current form.
+func (s *Server) previewSteps(ctx context.Context, k *config.Klyft, steps []klyftStep, first int, values formValues, state *klyftState, outer bindings) {
+	// The first visible step was already counted. Only build answers
+	// through the last condition that could read them.
+	end := len(k.Blocks) - 1
+	for end > first {
+		ref := k.Blocks[end]
+		if ref.Kind == config.BlockStep && !steps[ref.Index].visible.IsZero() {
+			break
 		}
-		elements, local := s.drawStep(ctx, st, index, values, scope, creds)
-
-		if bad.Step < 0 {
-			for i := range elements {
-				if why := elementComplaint(&elements[i]); why != "" {
-					bad = complaint{Step: index, Field: elements[i].Field, Why: why}
-					break
+		end--
+	}
+	local := outer.clone()
+	for pos, ref := range k.Blocks[first:] {
+		switch ref.Kind {
+		case config.BlockCompute:
+			if first+pos < end {
+				s.compute(local, ref, k.Compute)
+			}
+		case config.BlockStep:
+			i := ref.Index
+			step := steps[i]
+			if pos > 0 {
+				if !s.shown(step.visible, local.values, "step visible", step.title) {
+					state.skipped = append(state.skipped, i)
+					continue
 				}
+				state.reached = append(state.reached, i)
+			}
+			if first+pos < end {
+				s.buildStep(ctx, step, values, fieldPrefix(i), &klyftState{}, nil, local)
 			}
 		}
-		// Not the step at limit: it is still being filled in, so it has not
-		// handed anything back yet.
-		if index < limit {
-			mergeScope(scope, s.formOutputs(st.form, local))
+	}
+}
+
+func (s *Server) checkSubmission(k *config.Klyft, target walkTarget, state *klyftState, failed map[string]bool) {
+	state.unavailableRows = s.unavailableReviewRows(k, failed)
+	// A generated review depends on the collected form as a whole.
+	// An outage can also hide a row or step, leaving no row to mark.
+	generatedUnavailable := generatedReview(k) && state.collectionFailed
+	state.decisionUnavailable = generatedUnavailable || s.readsAny(k.Button.Confirm.Expr, failed) || len(state.unavailableRows) > 0
+	if state.decisionUnavailable {
+		state.collectionFailed = true
+		return
+	}
+	if target.submitting && !state.collectionFailed && s.submissionUnavailable(k, failed) {
+		state.collectionFailed = true
+	}
+	state.confirm, state.confirmProse = s.confirmText(config.Action{Confirm: k.Button.Confirm}, state.scope)
+}
+
+func (s *Server) unavailableReviewRows(k *config.Klyft, failed map[string]bool) map[string]bool {
+	rows, custom := k.Review.(map[string]any)
+	if !custom || len(failed) == 0 {
+		return nil
+	}
+	missing := make(map[string]bool)
+	for _, name := range k.ReviewOrder {
+		if src, ok := rows[name].(string); ok && s.readsAny(config.Expr(src), failed) {
+			missing[name] = true
 		}
-	})
-	return bad
+	}
+	return missing
+}
+
+func (st *klyftState) skipStep(index int, target walkTarget, completePrevious func() []web.ElementView) {
+	st.skipped = append(st.skipped, index)
+	if !target.back || index != target.limit {
+		return
+	}
+	if previous, ok := st.before(index); ok {
+		st.index = previous
+		if completePrevious != nil {
+			st.elements = completePrevious()
+		}
+	}
+}
+
+// Keep the last visible controls even on submit. A changed confirmation
+// may need to return to them without fetching the answers a second time.
+func (st *klyftState) completedStep(elements []web.ElementView, index int, target walkTarget, step klyftStep, values formValues) bool {
+	st.elements = elements
+	// Keep actionable field feedback, even if a missing default also
+	// prevents a direct submission. The operator can still pick a value.
+	if index <= target.validateThrough {
+		st.bad = stepComplaint(elements, index)
+	}
+	// Without a review page this step is the only place where the
+	// user can see the name of the target before committing.
+	if step.direct && missingDecision(elements) {
+		st.collectionFailed = true
+		if target.submitting {
+			st.index = index
+			return false
+		}
+	}
+	// Draw a changed step from this same pass, including its current
+	// choices, before accepting even a valid default.
+	if st.bad.Step >= 0 || index >= target.limit || target.submitting && step.displayChanged(index, elements, values) {
+		st.index = index
+		return false
+	}
+	rememberSelections(values, elements)
+	for i := range elements {
+		if elements[i].ChoicesUnavailable && st.firstLoadFailure < 0 {
+			st.firstLoadFailure = index
+		}
+	}
+	return true
+}
+
+// A review is always reachable. Without one, an earlier step can become
+// the final step if every step after it is conditional.
+func lastUnconditionalStep(steps []klyftStep) int {
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i].visible.IsZero() {
+			return i
+		}
+	}
+	return -1
+}
+
+func (st klyftState) needsCollection(lastRequired int) bool {
+	if st.bad.Step >= 0 {
+		return false
+	}
+	if st.index < 0 {
+		return true
+	}
+	// The final button reads the complete collection scope, including
+	// requests between conditional steps or after hidden ones.
+	return st.index >= lastRequired && st.reached[len(st.reached)-1] == st.index
+}
+
+func stepComplaint(elements []web.ElementView, index int) complaint {
+	for i := range elements {
+		if why := elementComplaint(&elements[i]); why != "" {
+			return complaint{Step: index, Field: elements[i].Field, Why: why}
+		}
+	}
+	return noComplaint
 }

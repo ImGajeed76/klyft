@@ -1,8 +1,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
-	"strings"
+
+	"github.com/ImGajeed76/klyft/internal/eval"
 )
 
 // Validation of form files: the controls a form draws and the interface it
@@ -11,19 +13,28 @@ import (
 // checkForm validates a form and returns the names it exports.
 func (v *validator) checkForm(f *Form) {
 	file := f.File
-	scope := NewScope()
+	scope := v.base(file, f.Constants)
+	v.checkInputDecls(file, f.Input, f.InputOrder, scope)
+	v.formBlocks(f, scope)
+}
 
-	v.checkInputDecls(file, f.Input, scope)
-
+func (v *validator) formBlocks(f *Form, scope *Scope) {
+	file := f.File
 	elementNames := make(map[string]bool)
 
 	for _, ref := range f.Blocks {
 		switch ref.Kind {
+		case BlockCompute:
+			v.compute(file, ref, f.Compute, scope, nil)
 		case BlockElement:
 			if ref.Index >= len(f.Element) {
 				continue
 			}
-			v.checkElement(f, &f.Element[ref.Index], scope, elementNames)
+			e := &f.Element[ref.Index]
+			if e.Span != 0 || e.URL {
+				v.diags.Errorf(file, 0, "span and url require a view element")
+			}
+			v.checkElement(f, e, scope, elementNames)
 
 		case BlockRequest:
 			if ref.Index >= len(f.Request) {
@@ -34,6 +45,9 @@ func (v *validator) checkForm(f *Form) {
 	}
 
 	for _, name := range sortedMapKeys(f.Output) {
+		if name == BuiltinGlobal {
+			v.diags.Errorf(file, 0, "output cannot declare reserved name %q", name)
+		}
 		v.checkExprInScope(file, fmt.Sprintf("output %q", name), f.Output[name], scope)
 	}
 }
@@ -47,11 +61,11 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 	}
 
 	v.checkElementType(file, where, e, seen)
-	v.checkElementOptions(file, where, e)
+	v.checkElementOptions(file, where, e, scope)
 
 	// Everything on the element reads the scope as it stands before this
 	// element declares its own name, so a field cannot reference itself.
-	v.checkExprInScope(file, where+" options", e.Options, scope)
+	v.checkExprInScope(file, where+" options", e.Options.Expr, scope)
 	v.checkExprInScope(file, where+" visible", e.Visible, scope)
 	v.checkExprInScope(file, where+" disabled", e.Disabled, scope)
 	if t := v.exprOf(file, where+" text", e.Text); t != nil {
@@ -72,7 +86,7 @@ func (v *validator) checkElement(f *Form, e *Element, scope *Scope, seen map[str
 
 	if e.NamesAValue() {
 		seen[e.Name] = true
-		scope.Declare(e.Name, fromElement)
+		v.declare(file, scope, e.Name, fromElement)
 	}
 }
 
@@ -134,85 +148,111 @@ func (v *validator) checkElementType(file, where string, e *Element, seen map[st
 	}
 }
 
-// checkElementOptions checks how an element's choices are described.
-func (v *validator) checkElementOptions(file, where string, e *Element) {
+func (v *validator) checkElementOptions(file, where string, e *Element, scope *Scope) {
 	if !e.Type.HasOptions() {
-		if e.OptionValue != "" || e.OptionLabel != "" {
-			v.diags.Warnf(file, 0, "%s is a %s, so option_value and option_label are ignored", where, e.Type)
+		if !e.Options.IsZero() || e.OptionKey != "" || e.OptionLabel != "" || e.OptionDisabled != "" {
+			v.diags.Errorf(file, 0, "%s does not accept options", where)
 		}
 		return
 	}
-
 	if e.Options.IsZero() {
 		v.diags.Errorf(file, 0, "%s needs options", where)
 	}
-
-	// option_value alone is the ordinary "show the id" config: the label falls
-	// back to the value. option_label alone cannot work at all, because an
-	// object with no value field named is skipped and the control comes out
-	// empty.
-	if e.OptionValue == "" && e.OptionLabel != "" {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     file,
-			Summary:  where + " sets option_label without option_value",
-			Detail: "Every option would be dropped: klyft has no field to take the value\n" +
-				"from, so there is nothing to submit.",
-			Hint: "Add option_value, or drop both when the options are plain values.",
-		})
+	for _, field := range []struct {
+		name string
+		expr Expr
+	}{{"option_key", e.OptionKey}, {"option_label", e.OptionLabel}, {"option_disabled", e.OptionDisabled}} {
+		v.checkExprInScope(file, where+" "+field.name, field.expr, scope, "option")
+	}
+	if e.Options.Literal != nil {
+		v.staticOptions(file, where, e)
 	}
 }
 
-// checkValidateRules enforces the one structural rule about validation: only the
-// first rule may carry constraint fields, because only the first is lifted into
-// HTML attributes. A later one would be silently dropped by the renderer.
+func (v *validator) staticOptions(file, where string, e *Element) {
+	items, ok := eval.List(e.Options.Literal)
+	if !ok {
+		v.diags.Errorf(file, 0, "%s options must be a list", where)
+		return
+	}
+	if !e.OptionKey.IsZero() {
+		key, err := eval.Compile(string(e.OptionKey))
+		if err != nil {
+			return
+		}
+		for _, dep := range key.Deps() {
+			if dep != "option" {
+				return
+			}
+		}
+	}
+	cache := eval.NewCache()
+	seen := map[string]bool{}
+	for _, item := range items {
+		key, err := OptionKey(e, item, func(expr Expr) (any, error) { return cache.Eval(string(expr), eval.Scope{"option": item}) })
+		if err != nil {
+			v.diags.Errorf(file, 0, "%s: %v", where, err)
+			return
+		}
+		if seen[key] {
+			v.diags.Errorf(file, 0, "%s has duplicate option key %q", where, key)
+			return
+		}
+		seen[key] = true
+	}
+}
+
 func (v *validator) checkValidateRules(file, where string, e *Element, scope *Scope) {
-	// A rule reads the element's own value, so its own name is in scope here
-	// even though it is not yet declared for later blocks.
 	local := scope.Clone()
 	if e.Name != "" {
 		local.Declare(e.Name, fromElement)
 	}
-
-	for i := range e.Validate {
-		rule := &e.Validate[i]
-
-		if i > 0 && rule.HasConstraints() {
-			v.diags.Add(Diagnostic{
-				Severity: SeverityError,
-				File:     file,
-				Summary: fmt.Sprintf("%s validate rule %d sets %s",
-					where, i+1, strings.Join(rule.ConstraintNames(), ", ")),
-				Detail: "Only the first validate rule's constraints become HTML attributes.\n" +
-					"Setting them later has no effect on the browser.",
-				Hint: "Move them into the first rule, or use check instead.",
-			})
-		}
-
-		if rule.Check.IsZero() && !rule.HasConstraints() {
-			v.diags.Errorf(file, 0, "%s validate rule %d does nothing", where, i+1)
-		}
-
-		// A pattern klyft cannot compile matches everything at run time, since
-		// rejecting every value a person types would be worse. That leaves the
-		// mistake invisible, so it is caught here instead.
-		if src, ok := rule.Pattern.Literal.(string); ok && src != "" {
-			if _, err := CompileHTMLPattern(src); err != nil {
-				v.diags.Add(Diagnostic{
-					Severity: SeverityError,
-					File:     file,
-					Summary:  fmt.Sprintf("%s validate rule %d has a pattern that will not compile", where, i+1),
-					Detail:   err.Error(),
-				})
-			}
-		}
-
-		for _, f := range rule.Fields() {
-			at := where + " validate " + f.Name
-			if t := v.exprOf(file, at, f.Value); t != nil {
-				v.checkScope(file, at, t, local)
-			}
-		}
-		v.checkExprInScope(file, where+" validate "+FieldCheck, rule.Check, local)
+	fields := map[string]bool{}
+	for _, f := range e.Fields() {
+		fields[f.Name] = true
+		v.checkExprInScope(file, where+" "+f.Name, f.Value.Expr, local)
 	}
+	for _, name := range sortedMapKeys(e.Messages) {
+		if !fields[name] {
+			v.diags.Errorf(file, 0, "%s has a message for missing constraint %q", where, name)
+		}
+		v.checkExprInScope(file, where+" messages "+name, e.Messages[name].Expr, local)
+	}
+	if src, ok := e.Pattern.Literal.(string); ok && src != "" {
+		if _, err := CompileHTMLPattern(src); err != nil {
+			v.diags.Errorf(file, 0, "%s has a pattern that will not compile: %v", where, err)
+		}
+	}
+	for i, rule := range e.Validate {
+		if rule.Check.IsZero() {
+			v.diags.Errorf(file, 0, "%s validate rule %d does nothing without check", where, i+1)
+		}
+		if rule.Message.IsZero() {
+			v.diags.Errorf(file, 0, "%s validate rule %d requires a message", where, i+1)
+		}
+		v.checkExprInScope(file, where+" validate check", rule.Check, local)
+		v.checkExprInScope(file, where+" validate message", rule.Message.Expr, local)
+	}
+}
+
+// OptionKey identifies an item on the wire. The caller retains the typed item.
+func OptionKey(e *Element, item any, resolve func(Expr) (any, error)) (string, error) {
+	key := item
+	if _, ok := item.(map[string]any); ok {
+		if e.OptionKey.IsZero() {
+			return "", errors.New("object options require option_key")
+		}
+		var err error
+		key, err = resolve(e.OptionKey)
+		if err != nil {
+			return "", fmt.Errorf("option_key: %w", err)
+		}
+	}
+	switch key.(type) {
+	case string, int, int64, uint64, float64, bool:
+		if s := eval.Stringify(key); s != "" {
+			return s, nil
+		}
+	}
+	return "", errors.New("option_key must be a nonempty scalar")
 }

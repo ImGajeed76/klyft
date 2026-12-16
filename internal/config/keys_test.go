@@ -74,3 +74,58 @@ func TestAHintNeverOffersBackTheNameItRejected(t *testing.T) {
 		t.Errorf("hint for a typo: %q", got)
 	}
 }
+
+func TestSchemaKeysAreCaseSensitive(t *testing.T) {
+	for _, tc := range []struct{ file, source, key string }{
+		{"klyft.toml", "[api]\nBase_URL='https://example.test'", "api.Base_URL"},
+		{"requests/start.toml", "[Input]\ntarget={required=true}\n[send]\npath='/start'", "Input"},
+		{"klyfts/run.toml", "[[Submit]]\n[Submit.send]\npath='/start'", "Submit"},
+		{"forms/f.toml", "input.Target.Required=true", "input.Target.Required"},
+		{"views/v.toml", `
+[[widget]]
+type="table"
+source=[{id=1}]
+[[widget.column]]
+type="actions"
+[[widget.column.action]]
+label="Start"
+[widget.column.action.send]
+Path="/start"
+`, "widget.column.action.send.Path"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			files := map[string]string{"klyft.toml": minimalGlobal}
+			files[tc.file] = tc.source
+			wantError(t, loadAndValidate(t, files), `unknown key "`+tc.key+`"`)
+		})
+	}
+}
+
+func TestSchemaCasingLeavesUserDataAlone(t *testing.T) {
+	wantNoErrors(t, loadAndValidate(t, map[string]string{
+		"klyft.toml": minimalGlobal,
+		"requests/start.toml": `
+[constants]
+Input={Submit=true}
+[input]
+Required={default={Default=[{Required=1}]}}
+[send]
+path="/start"
+[send.header]
+X-Example="demo"
+[send.body]
+Submit={Path="test", Header=[{Type="custom"}]}
+[output]
+ResponseKey="{{ response }}"
+`,
+		"views/v.toml": `
+[[compute]]
+Title={Value="text"}
+[[widget]]
+type="table"
+source=[{Column={Label="one"}}]
+[[widget.column]]
+value="{{ row.Column.Label }}"
+`,
+	}))
+}

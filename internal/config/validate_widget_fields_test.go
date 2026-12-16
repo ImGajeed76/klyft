@@ -62,7 +62,7 @@ func TestAColumnOnlyClaimsATypeACellCanDraw(t *testing.T) {
 		return "[[widget]]\ntype = \"table\"\nsource = \"{{ [] }}\"\n\n  [[widget.column]]\n" + column
 	}
 
-	for _, kind := range []string{"progress", "bar", "sparkline"} {
+	for _, kind := range []string{"stat", "bar", "sparkline"} {
 		wantError(t, widgetView(t, table(
 			"  label = \"C\"\n  type = \""+kind+"\"\n  value = \"{{ row }}\"\n")),
 			"has unknown type "+`"`+kind+`"`)
@@ -74,9 +74,28 @@ func TestAColumnOnlyClaimsATypeACellCanDraw(t *testing.T) {
 			"  label = \"C\"\n  type = \""+kind+"\"\n  value = \"{{ row }}\"\n")))
 	}
 
-	// A cell draws a tone only on a badge. The widget list would send an author
-	// to a bar, and a column cannot be one.
+	// A link does not draw a tone. Only suggest types a cell can draw.
 	wantError(t, widgetView(t, table(
-		"  label = \"C\"\n  value = \"{{ row }}\"\n  tone = \"{{ 'good' }}\"\n")),
-		"sets a tone, which only a badge reads")
+		"  type = 'link'\n  href = '/details'\n  label = \"C\"\n  value = \"{{ row }}\"\n  tone = \"{{ 'good' }}\"\n")),
+		"sets a tone, which only a badge, progress or text reads")
+}
+
+func TestDisabledOnlyAppliesToButtons(t *testing.T) {
+	const widget = "[[widget]]\n"
+	const column = widget + "type='table'\nsource=[{id='one'}]\n[[widget.column]]\n"
+	const link = "type='link'\nvalue='Open'\nhref='/open'\n"
+	const disabled = "disabled='{{ true }}'\n"
+	for _, tc := range []struct{ name, source string }{
+		{"link widget", widget + link},
+		{"link column", column + link},
+		{"text widget", widget + "type='text'\nvalue='Text'\n"},
+		{"default column", column + "value='{{ row.id }}'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantError(t, widgetView(t, tc.source+disabled), "sets disabled but is not a button")
+		})
+	}
+	const button = "type='button'\nlabel='Open'\n" + disabled
+	wantNoErrors(t, widgetView(t, widget+button+"[widget.send]\npath='/open'"))
+	wantNoErrors(t, widgetView(t, column+button+"[widget.column.send]\npath='/open'"))
 }

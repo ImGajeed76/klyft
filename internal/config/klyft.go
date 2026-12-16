@@ -2,7 +2,12 @@ package config
 
 // Step is one page of a klyft: a form, wired to the klyft's state.
 type Step struct {
-	Title string `toml:"title"`
+	Pass    []string  `toml:"pass"`
+	Element []Element `toml:"element"`
+	Compute []Compute `toml:"compute"`
+	Request []UseRef  `toml:"request"`
+	Inline  *Form     `toml:"-"`
+	Title   string    `toml:"title"`
 
 	// Form is the id of the form this step renders.
 	Form string `toml:"form"`
@@ -11,8 +16,8 @@ type Step struct {
 	// like every other call site.
 	Input map[string]Expr `toml:"input"`
 
-	// Disabled skips this step when it evaluates true.
-	Disabled Expr `toml:"disabled"`
+	// Visible determines whether this step participates in the walk.
+	Visible Expr `toml:"visible"`
 }
 
 // Klyft is a task that changes something.
@@ -24,16 +29,21 @@ type Step struct {
 // Requests may be interleaved with steps to fetch data the steps need, and they
 // follow the same top-to-bottom rule as everywhere else.
 type Klyft struct {
-	ID   string `toml:"-"`
-	File string `toml:"-"`
+	Constants   map[string]any       `toml:"constants"`
+	Compute     []Compute            `toml:"compute"`
+	Input       map[string]InputDecl `toml:"input"`
+	InputOrder  []string             `toml:"-"`
+	Submission  []BlockRef           `toml:"-"`
+	ReviewOrder []string             `toml:"-"`
+	Button      Button               `toml:"button"`
+	ID          string               `toml:"-"`
+	File        string               `toml:"-"`
 
 	Title string `toml:"title"`
 	Icon  string `toml:"icon"`
 
-	// Review controls the generated review section shown before submit. It
-	// lists the values collected from element blocks, so a klyft never needs a
-	// hand-written summary form. Nil means shown.
-	Review *bool `toml:"review"`
+	// Review is a boolean or a table of labels and expressions.
+	Review any `toml:"review"`
 
 	Step    []Step   `toml:"step"`
 	Request []UseRef `toml:"request"`
@@ -45,18 +55,29 @@ type Klyft struct {
 	// the work is still going.
 	Meta map[string]Expr `toml:"meta"`
 
+	Copy      []string `toml:"copy"`
 	MetaOrder []string `toml:"-"`
 
-	// Blocks is the document order of Step and Request entries. Submit entries
-	// are not included: they always run after every step, in their own order.
+	// Blocks holds collection order. Submission starts at the first submit.
 	Blocks []BlockRef `toml:"-"`
 }
 
-// ShowsReview reports whether the generated review section is rendered.
-func (k *Klyft) ShowsReview() bool { return boolOr(k.Review, true) }
+// ShowsReview includes the review page that holds Run in a flow with no steps.
+// Submission needs the same review marker even after a live reload.
+func (k *Klyft) ShowsReview() bool { return len(k.Step) == 0 || k.Review != false }
 
 // MetaKeys returns the meta keys except title, in file order.
 func (k *Klyft) MetaKeys() []string { return metaKeys(k.MetaOrder) }
 
 // HasResult reports whether this klyft has anything to show once it has run.
-func (k *Klyft) HasResult() bool { return len(k.MetaKeys()) > 0 }
+func (k *Klyft) HasResult() bool { return len(k.MetaKeys()) > 0 || k.HasOneTime() }
+
+// HasOneTime reports whether this flow can issue private result values.
+func (k *Klyft) HasOneTime() bool {
+	for i := range k.Submit {
+		if len(k.Submit[i].Once) > 0 {
+			return true
+		}
+	}
+	return false
+}

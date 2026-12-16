@@ -72,15 +72,15 @@ func TestReviewItemPerType(t *testing.T) {
 		Name: "enabled", Kind: string(config.ElementToggle), Value: web.ToggleOn,
 		Values: []string{"", web.ToggleOn}, Checked: true,
 	})
-	if toggle.Value != web.ToggleOn {
-		t.Errorf("toggle = %q, want %q", toggle.Value, web.ToggleOn)
+	if toggle.Value != "Yes" {
+		t.Errorf("checked toggle = %q, want Yes", toggle.Value)
 	}
 
 	multi := reviewItem(&web.ElementView{
 		Name: "picked", Kind: string(config.ElementMultiselect),
-		Value: "beta", Values: []string{"alpha", "beta"},
+		Options: []web.OptionView{{Label: "Alpha", Selected: true}, {Label: "Beta", Selected: true}},
 	})
-	if multi.Value != "alpha, beta" {
+	if multi.Value != "Alpha, Beta" {
 		t.Errorf("multiselect = %q, want both", multi.Value)
 	}
 
@@ -95,9 +95,39 @@ func TestReviewItemPerType(t *testing.T) {
 	}
 }
 
-func TestReviewItemShowsAnOffToggleAsFalse(t *testing.T) {
+func TestReviewItemShowsAnOffToggleAsNo(t *testing.T) {
 	off := reviewItem(&web.ElementView{Name: "start", Kind: string(config.ElementToggle)})
-	if off.Value != web.ToggleOff {
-		t.Errorf("off toggle = %q, want %q", off.Value, web.ToggleOff)
+	if off.Value != "No" {
+		t.Errorf("unchecked toggle = %q, want No", off.Value)
+	}
+}
+
+func TestAutomaticReviewSuppressesOnlyRedundantSingleRowHeadings(t *testing.T) {
+	var state klyftState
+	project := web.ElementView{Name: "project", Label: "Project", Collects: true}
+	region := web.ElementView{Name: "region", Label: "Region", Collects: true}
+	state.addReview("Project", []web.ElementView{{Kind: "label"}, project}, 3)
+	state.addReview("Destination", []web.ElementView{region}, 3)
+	state.addReview("Project", []web.ElementView{project, region}, 3)
+	groups := make([]string, 0, len(state.review))
+	for _, item := range state.review {
+		groups = append(groups, item.Group)
+	}
+	if !slices.Equal(groups, []string{"", "Destination", "Project", ""}) {
+		t.Errorf("review headings %q", groups)
+	}
+}
+
+func TestCustomReviewKeepsToggleExpressionOutput(t *testing.T) {
+	s := newServer(t, newUpstream(t), fixture())
+	k := &config.Klyft{
+		Review:      map[string]any{"Enabled": "{{ flag }}"},
+		ReviewOrder: []string{"Enabled"},
+	}
+	for _, want := range []string{"true", "false"} {
+		got := s.reviewItems(k, klyftState{scope: map[string]any{"flag": want == "true"}})
+		if len(got) != 1 || got[0].Value != want {
+			t.Errorf("custom review for %q = %+v", want, got)
+		}
 	}
 }

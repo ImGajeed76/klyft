@@ -51,10 +51,10 @@ value = "Bearer {{ credential.token }}" # (4)!
 3. One of `header`, `cookie`, or `query`, with the matching field name beside it.
 4. What is actually sent, so a bare token can be wrapped in whatever scheme the upstream expects. Compiled at load, with only `credential` in scope: the block is global, so it cannot know which request is attaching it.
 
-!!! info "klyft does not hand a credential back"
-    Every message klyft records, in the run panel, a request's outputs and the log, has the credential values klyft is holding replaced with `[redacted]` first, including their percent-encoded forms. An upstream that echoes a rejected token back is covered by the same pass.
+!!! info "Where redaction applies"
+    Use `type = "text"` for a visible username. If a username is also an environment ID such as `staging`, that ID stays intact in request outputs, titles and result rows. Use `secret`, the default, for tokens and passwords.
 
-    A value under six characters is left alone deliberately: scrubbing a credential of `1` would blank every digit in every message.
+    klyft replaces matching secret values and their percent-encoded forms with `[redacted]` in outputs and run details. Request diagnostics also mask visible usernames. These replacements apply to values at least six bytes long. Masking a credential of `1` would blank every digit in every message.
 
     The one message that names an endpoint, the transport error, does not rely on that at all. It is built from a URL rendered with every credential blank, so there is nothing in it to recognise.
 
@@ -130,9 +130,11 @@ Omit the field and the default rule applies.
 
     klyft neither checks this nor reports it. Which credentials a request carries is decided in the file, so read what a wrapper reads before naming it on a request that leaves the base URL.
 
-## klyft authorizes nothing
+## Who can act
 
-klyft has no permission model, no roles, and no notion of who a visitor is. It enforces nothing the API does not already enforce.
+On an internal deployment, the operator maintains the TOML and the configured API decides which requests to allow. With personal tokens, the API can apply each person's permissions. With a shared environment token, it sees one identity for everyone using that token. klyft has no accounts or roles of its own.
+
+Suppose an operator can deploy to both staging and production. The API can accept either request. The operator still needs to know which environment a button targets. That is why klyft pauses a row action when it cannot resolve the configured row name.
 
 !!! warning "Hiding a control is presentation, not protection"
     Setting `visible` or `disabled` on a button changes what a page draws. It does not stop anything. Anyone who can reach a klyft instance can reach its endpoints, and the only thing standing between them and the upstream is the upstream's own authorization.

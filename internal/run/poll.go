@@ -15,10 +15,15 @@ import (
 //
 // Reaching the timeout stops waiting; it does not cancel anything upstream,
 // which is why the outcome is "timed out" and never "cancelled".
-func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope, res *Result) error {
-	p := r.Send.Poll
+func (e *Executor) poll(ctx context.Context, r *config.Request, resultScope eval.Scope, res *Result) error {
+	p := r.Poll
 
-	target := e.lookupRequest(p.Use)
+	var target *config.Request
+	if p.Send != nil {
+		target = &config.Request{Inline: true, Send: *p.Send}
+	} else {
+		target = e.lookupRequest(p.Use)
+	}
 	if target == nil {
 		return fmt.Errorf("poll uses request %q, which is not loaded", p.Use)
 	}
@@ -26,6 +31,11 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 	interval := max(p.Interval.Or(DefaultPollInterval), MinPollInterval)
 	timeout := p.Timeout.Or(DefaultPollTimeout)
 	deadline := e.now().Add(timeout)
+
+	// Every attempt addresses the job using the original request's response
+	// and inputs. Only conditions, outputs and metadata see the latest poll
+	// result in place of a caller binding named "poll".
+	sendScope := cloneScope(resultScope)
 
 	// lastErr lets a timed-out wait name the failure; fails drives the backoff.
 	var lastErr error
@@ -46,7 +56,7 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 			return err
 		}
 
-		inputs, err := e.builder.resolveInputs(target, p.Input, scope, nil)
+		inputs, err := e.builder.resolveInputs(target, p.Input, sendScope, nil, nil)
 		if err != nil {
 			return fmt.Errorf("building poll request: %w", err)
 		}
@@ -66,17 +76,16 @@ func (e *Executor) poll(ctx context.Context, r *config.Request, scope eval.Scope
 		}
 		lastErr, fails = nil, 0
 
-		pollScope := cloneScope(scope)
-		pollScope[config.BuiltinPoll] = pollValue(target, inputs, body, status, e.cache)
+		resultScope[config.BuiltinPoll] = pollValue(target, inputs, body, status, e.cache)
 
-		done, err := e.cache.EvalBool(string(p.Until), pollScope)
+		done, err := e.cache.EvalBool(string(p.Until), resultScope)
 		if err != nil {
 			return fmt.Errorf("poll until: %w", err)
 		}
 		if !done {
 			continue
 		}
-		return e.pollFinished(p, pollScope, res)
+		return e.pollFinished(p, resultScope, res)
 	}
 }
 

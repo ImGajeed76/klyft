@@ -176,7 +176,8 @@ type SparkView struct {
 	Points int
 	// High, Low and Last are the values worth printing beside a shape that has
 	// no axis to read them off.
-	High, Low, Last string
+	High, Low, Last       string
+	FirstLabel, LastLabel string
 
 	// Hover is one band per point, or empty for a series too long to point at.
 	Hover []SparkPoint
@@ -220,7 +221,8 @@ func Sparkline(series []SparkDatum, pinnedLow, pinnedHigh *float64) *SparkView {
 	}
 
 	out := &SparkView{
-		Points:  len(series),
+		Points:     len(series),
+		FirstLabel: series[0].Label, LastLabel: series[len(series)-1].Label,
 		High:    trim(high),
 		Low:     trim(low),
 		Last:    trim(series[len(series)-1].Value),

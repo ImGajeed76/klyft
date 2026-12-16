@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"math"
-	"slices"
 	"strconv"
 
 	"github.com/ImGajeed76/klyft/internal/config"
@@ -23,31 +22,21 @@ import (
 // The chain never blocks. A request missing a value it needs is skipped, its
 // outputs stay unset, and the elements below simply render with nothing. That
 // is why a select can be empty rather than the page refusing to draw.
-// It also returns the form's scope after every block, which is what [output]
-// is evaluated over.
+// The final scope feeds [output]. The last return value tells the submit
+// walk whether any collected answer or validation rule relied on a failed read.
 func (s *Server) buildElements(
 	ctx context.Context,
-	form *config.Form, values formValues, prefix string, scope eval.Scope, creds map[string]string,
-) ([]web.ElementView, eval.Scope) {
-	if form == nil {
-		return nil, nil
-	}
-
-	// Only what the step wired: a value another step posted must not stand in
-	// for it.
-	local := make(eval.Scope, len(scope)+len(form.Element))
-	maps.Copy(local, scope)
-
-	// The visitor's credentials, not none: a form's requests go to the same
-	// upstream as everything else, and without them every option list is
-	// silently empty.
-	exec := s.executorFor(creds)
+	form *config.Form, values formValues, prefix string, local bindings, exec *run.Executor,
+) ([]web.ElementView, bool) {
 	out := make([]web.ElementView, 0, len(form.Element))
+	collectionFailed := false
 
 	for _, ref := range form.Blocks {
 		switch ref.Kind {
+		case config.BlockCompute:
+			s.compute(local, ref, form.Compute)
 		case config.BlockRequest:
-			if ref.Index < len(form.Request) {
+			if exec != nil && ref.Index < len(form.Request) {
 				s.runFormRequest(ctx, exec, &form.Request[ref.Index], local)
 			}
 
@@ -57,21 +46,15 @@ func (s *Server) buildElements(
 			}
 			e := &form.Element[ref.Index]
 
-			view, visible := s.buildElement(e, values, prefix, local)
+			view, visible, unavailable := s.buildElement(e, values, prefix, local)
+			collectionFailed = collectionFailed || unavailable
 			if !visible {
 				continue
 			}
 			out = append(out, view)
-
-			// An element contributes its value to what follows, so a later
-			// block can depend on it, and reads the scope from before this
-			// point.
-			if e.NamesAValue() {
-				local[e.Name] = elementValue(e.Type, view.Values, view.Value)
-			}
 		}
 	}
-	return out, local
+	return out, collectionFailed
 }
 
 func toggleOn(value string) bool { return value == web.ToggleOn }
@@ -98,6 +81,11 @@ func elementValue(t config.ElementType, all []string, single string) any {
 	switch t {
 	case config.ElementMultiselect:
 		return anyList(all)
+	case config.ElementNumber:
+		if value, ok := atofOK(single); ok && !math.IsInf(value, 0) && !math.IsNaN(value) {
+			return value
+		}
+		return nil
 	case config.ElementToggle:
 		return toggleOn(single)
 	default:
@@ -105,31 +93,12 @@ func elementValue(t config.ElementType, all []string, single string) any {
 	}
 }
 
-// runFormRequest executes one request block inside a form, merging its outputs
-// into the scope the blocks below will see.
-//
-// ctx must be the visitor's: a form redraws on every keystroke, so a call on a
-// background context outlives the render that wanted it and runs to its full
-// send timeout with nobody waiting.
 func (s *Server) runFormRequest(
-	ctx context.Context, exec *run.Executor, call *config.UseRef, local eval.Scope,
+	ctx context.Context, exec *run.Executor, call *config.UseRef, local bindings,
 ) {
 	res := s.runBlock(ctx, exec, call, local)
-	if res == nil {
-		return
-	}
-	switch res.Outcome {
-	case run.OutcomeOK:
-		// Nothing to say.
-	case run.OutcomeSkipped:
-		// Ordinary: something it needs has not been chosen yet.
-	default:
-		// Not fatal, the elements below simply render with nothing. But
-		// swallowing it is how a permanently empty dropdown becomes
-		// unexplainable.
-		s.log.Warn("form request",
-			"request", call.Use,
-			"outcome", string(res.Outcome), "message", res.Message)
+	if res != nil && res.Outcome != run.OutcomeOK && res.Outcome != run.OutcomeSkipped {
+		s.log.Warn("form request", "request", call.Use, "outcome", string(res.Outcome), "message", res.Message)
 	}
 }
 
@@ -143,50 +112,59 @@ func anyList(in []string) []any {
 	return out
 }
 
-// buildElement evaluates one control. The second return is whether it renders
-// at all.
+// buildElement returns the control, whether to draw it and whether a
+// failed dependency prevents submission. A hidden control can still matter
+// when an outage hides it and the user has already chosen a value.
 func (s *Server) buildElement(
-	e *config.Element, values formValues, prefix string, scope eval.Scope,
-) (web.ElementView, bool) {
+	e *config.Element, values formValues, prefix string, local bindings,
+) (view web.ElementView, visible, unavailable bool) {
+	scope, failed := local.values, local.failed
+	field := fieldName(prefix, e.Name)
+	if e.Type.HasOptions() {
+		values.restorePriorSelection(field)
+	}
+	// Conditions see the previous binding, even if the control replaces
+	// a name that was missing because an earlier request failed.
+	unavailable = e.NamesAValue() && s.readsAny(e.Visible, failed)
 	if !s.elementVisible(e, scope) {
-		return web.ElementView{}, false
+		// No replacement occurred. Keep the earlier binding and add
+		// only the condition that could make this control take its place.
+		if e.NamesAValue() {
+			for names := range local.dependencies {
+				if s.readsAny(e.Visible, names) {
+					names[e.Name] = true
+				}
+			}
+		}
+		return web.ElementView{}, false, unavailable
 	}
+	unavailable = unavailable || s.readsAny(e.Disabled, failed)
 
-	view := web.ElementView{
-		Kind:        string(e.Type),
-		Name:        e.Name,
-		Field:       fieldName(prefix, e.Name),
-		Label:       e.Label,
-		Help:        s.text(e.Help, scope),
+	view = web.ElementView{
+		Kind:  string(e.Type),
+		Name:  e.Name,
+		Field: field,
+		Label: e.Label,
+
 		Placeholder: e.Placeholder,
-		Text:        s.text(e.Text, scope),
 	}
 
+	view.Help, view.HelpProse = s.prose(e.Help, scope)
+	view.Text, view.TextProse = s.prose(e.Text, scope)
 	view.Disabled = s.off(e.Disabled, scope, "element disabled", e.Name)
 
-	// A posted value wins over a default: the default is what to start from,
-	// not what to keep reverting to.
-	view.Values = values.All(view.Field)
-	switch {
-	case values.Has(view.Field):
-		view.Value = values.One(view.Field)
-	case !e.Default.IsZero():
-		view.Value = s.text(e.Default, scope)
+	s.populateAnswer(&view, e, values, local)
+	validationScope := withOwnValue(scope, e, &view)
+	s.applyValidation(&view, e, validationScope)
+	view.RequiredMessage, view.RequiredProse = s.prose(e.Messages[config.FieldRequired], validationScope)
+	view.HasMessages = len(e.Messages) != 0
+	if !e.NamesAValue() {
+		return view, true, false
 	}
-
-	view.Checked = e.Type == config.ElementToggle && toggleOn(view.Value)
-	view.Collects = e.Type.CollectsValue()
-
-	if e.Type.HasOptions() {
-		selected := view.Values
-		if len(selected) == 0 && view.Value != "" {
-			selected = []string{view.Value}
-		}
-		view.Options = s.buildOptions(e, selected, scope)
-	}
-	s.applyValidation(&view, e, withOwnValue(scope, e, &view))
-
-	return view, true
+	view.AnswerUnavailable = unavailable || view.ChoicesUnavailable || view.AnswerUnavailable
+	s.publishControl(local, e, &view)
+	// Validation can read the control's own answer.
+	return view, true, failed[e.Name] || (!view.Disabled && s.validationUnavailable(e, failed))
 }
 
 // elementVisible answers whether a control is part of the form at this point.
@@ -246,132 +224,67 @@ func withOwnValue(scope eval.Scope, e *config.Element, view *web.ElementView) ev
 	}
 	out := make(eval.Scope, len(scope)+1)
 	maps.Copy(out, scope)
-	out[e.Name] = elementValue(e.Type, view.Values, view.Value)
+	out[e.Name] = view.Answer
 	return out
 }
 
-// buildOptions evaluates an element's choices.
-//
-// An option is either a plain value, in which case it is both the stored value
-// and the visible label, or an object whose fields the config names. klyft does
-// not guess which field is which, because it cannot.
-func (s *Server) buildOptions(e *config.Element, selected []string, scope eval.Scope) []web.OptionView {
-	raw, err := s.exprCache().Eval(string(e.Options), scope)
-	if err != nil {
-		s.log.Warn("element options", "element", e.Name, "error", err)
-		return nil
-	}
-
-	items, ok := eval.List(raw)
-	if !ok {
-		return nil
-	}
-
-	out := make([]web.OptionView, 0, len(items))
-	for _, item := range items {
-		opt := web.OptionView{}
-
-		fields, isObject := item.(map[string]any)
-		switch {
-		case isObject && e.OptionValue != "":
-			opt.Value = eval.Stringify(fields[e.OptionValue])
-			opt.Label = eval.Stringify(fields[e.OptionLabel])
-		case isObject:
-			// An object with no field names declared has nothing klyft can
-			// sensibly show, so it is skipped rather than rendered as a Go map.
-			continue
-		default:
-			opt.Value = eval.Stringify(item)
-			opt.Label = opt.Value
-		}
-
-		if opt.Label == "" {
-			opt.Label = opt.Value
-		}
-		opt.Selected = slices.Contains(selected, opt.Value)
-		out = append(out, opt)
-	}
-	return out
-}
-
-// applyValidation lifts the first rule's constraints into HTML attributes and
-// evaluates the rest server-side.
-//
-// Only the first rule's constraints become attributes, because only one set can
-// be. Later rules carry checks, which the server owns.
 func (s *Server) applyValidation(view *web.ElementView, e *config.Element, scope eval.Scope) {
-	for i := range e.Validate {
-		rule := &e.Validate[i]
-
-		if i == 0 {
-			for _, f := range rule.Fields() {
-				if !f.Constraint {
-					continue
-				}
-				s.applyConstraint(view, f, scope)
-			}
+	if view.Disabled {
+		return
+	}
+	for _, f := range e.Fields() {
+		s.applyConstraint(view, f, scope)
+	}
+	if view.Invalid {
+		return
+	}
+	if view.Value == "" && (view.Required || !emptyIsAnAnswer(e.Type)) {
+		return
+	}
+	if field, message := s.constraintFailure(view); field != "" {
+		view.Invalid = true
+		view.Message = message
+		if custom, spans := s.prose(e.Messages[field], scope); custom != "" {
+			view.MessageProse = spans
+			view.Message = custom
 		}
-
-		// An empty box is a field nobody has reached yet, and complaining about
-		// it before they get there is noise; `required` is what says it must be
-		// filled. A toggle and a multiselect are different: off and none are
-		// answers, so a check on them has to run.
-		if view.Value == "" && !emptyIsAnAnswer(e.Type) {
-			continue
-		}
-
-		// Length, bounds, step and pattern are checked here, not just rendered:
-		// a browser check is a convenience, and anything can post this form.
-		if i == 0 && !s.constraintsHold(view) {
-			view.Invalid = true
-			view.Message = s.text(rule.Message, scope)
-			return
-		}
-
-		if rule.Check.IsZero() {
-			continue
-		}
+		return
+	}
+	for _, rule := range e.Validate {
 		ok, err := s.exprCache().EvalBool(string(rule.Check), scope)
-		if err != nil {
-			s.log.Warn("element check", "element", e.Name, "error", err)
-			continue
-		}
-		if !ok {
+		if err != nil || !ok {
 			view.Invalid = true
-			view.Message = s.text(rule.Message, scope)
+			view.Message, view.MessageProse = s.prose(rule.Message, scope)
 			return
 		}
 	}
 }
 
-// constraintsHold checks a value against the constraints already resolved onto
-// the view.
-//
-// Mirrors HTML: runes for length, numeric bounds, a step counted from min, and
-// a pattern matched against the whole value.
-func (s *Server) constraintsHold(v *web.ElementView) bool {
+func (s *Server) constraintFailure(v *web.ElementView) (string, string) {
 	value := v.Value
-
 	if n, ok := atoiOK(v.MinLength); ok && len([]rune(value)) < n {
-		return false
+		return config.FieldMinLength, "Enter at least " + v.MinLength + " characters."
 	}
 	if n, ok := atoiOK(v.MaxLength); ok && len([]rune(value)) > n {
-		return false
+		return config.FieldMaxLength, "Enter at most " + v.MaxLength + " characters."
 	}
-
-	if num, err := strconv.ParseFloat(value, 64); err == nil {
-		if bound, ok := atofOK(v.Min); ok && num < bound {
-			return false
+	if num, ok := atofOK(value); ok && !math.IsInf(num, 0) && !math.IsNaN(num) {
+		if bound, has := atofOK(v.Min); has && num < bound {
+			return config.FieldMin, "Enter a value of at least " + v.Min + "."
 		}
-		if bound, ok := atofOK(v.Max); ok && num > bound {
-			return false
+		if bound, has := atofOK(v.Max); has && num > bound {
+			return config.FieldMax, "Enter a value of at most " + v.Max + "."
 		}
 		if !stepHolds(v, num) {
-			return false
+			return config.FieldStep, "Use increments of " + v.Step + "."
 		}
+	} else if v.Kind == string(config.ElementNumber) {
+		return config.FieldStep, "Enter a number."
 	}
-
-	return s.patternHolds(v.Pattern, value)
+	if !s.patternHolds(v.Pattern, value) {
+		return config.FieldPattern, "Use the requested format."
+	}
+	return "", ""
 }
 
 // stepHolds checks a number lands on the step grid.
@@ -466,4 +379,22 @@ func (s *Server) applyConstraint(view *web.ElementView, f config.RuleField, scop
 	case config.FieldPattern:
 		view.Pattern = rendered
 	}
+}
+
+func (s *Server) publishControl(local bindings, e *config.Element, view *web.ElementView) {
+	local.set(e.Name, binding{value: view.Answer, unavailable: view.AnswerUnavailable})
+	for _, effect := range local.effects {
+		replaceDependency(effect.names, e.Name, s.controlReads(e, view, effect.names))
+	}
+	if local.unidentified != nil {
+		replaceDependency(local.unidentified, e.Name, view.SelectedLabelUnavailable() || s.controlReads(e, view, local.unidentified))
+	}
+}
+
+// Only a live automatic default can change the value. Option expressions
+// use the same item scope as selection and review.
+func (s *Server) controlReads(e *config.Element, view *web.ElementView, names map[string]bool) bool {
+	choices, label := s.optionReads(e, names)
+	return choices || label || s.readsAny(e.Visible, names) || s.readsAny(e.Disabled, names) ||
+		view.Automatic && s.readsAny(e.Default.Expr, names)
 }

@@ -21,7 +21,7 @@ use = "project-metrics"
 type = "badge"
 span = 4
 label = "Plan"
-value = "{{ over_limit > 0 ? over_limit == 1 ? '1 service over limit' : string(over_limit) + ' services over limit' : 'Within plan' }}"
+value = "{{ over_limit > 0 ? string(over_limit) + ' over limit' : 'Within plan' }}"
 tone = "{{ over_limit > 0 ? 'bad' : 'good' }}"
 
 [[widget]]
@@ -42,20 +42,18 @@ value = "{{ window }}"
 # A line wants width, so it takes the row. Twenty-four points across a span of 4
 # would be a scribble.
 #
-# No max: a sparkline scales to its own extent, because its subject is the shape
-# over the range it covers. The two numbers under it are the axis it does not
-# draw.
+# A sparkline scales to the lowest and highest readings in the window.
 [[widget]]
 type = "sparkline"
 label = "Requests per hour"
 source = "{{ requests }}"
-value = "{{ count }}"
+value = "{{ row.count }}"
 
 # What a point is called when you hover it. Read from the reading itself, not
 # counted from its position: the window slides between refreshes, so a label
 # derived from `index` is right once and wrong ten seconds later. klyft cannot
 # know either way, which is why the config says it.
-row_name = "{{ hours_ago }}h ago"
+row_name = "{{ row.hours_ago }}h ago"
 
 empty = "Skiff has no request history for Atlas yet."
 
@@ -73,16 +71,17 @@ empty = "No plan reported."
 
 # One scale for every row, which is the only reason to draw them together.
 # Atlas's worker is over its limit, so its bar fills and its number still reads
-# 549.
+# 549 MB.
 [[widget]]
 type = "bar"
 span = 8
 label = "Memory per service"
+unit = "MB"
 source = "{{ services }}"
-row_name = "{{ service }}"
-value = "{{ memory_mb }}"
+row_name = "{{ row.service }}"
+value = "{{ row.memory_mb }}"
 max = "{{ memory_limit }}"
-tone = "{{ memory_mb > memory_limit ? 'bad' : memory_mb * 10 >= memory_limit * 8 ? 'warn' : 'good' }}"
+tone = "{{ row.memory_mb > memory_limit ? 'bad' : row.memory_mb * 10 >= memory_limit * 8 ? 'warn' : 'good' }}"
 empty = "Nothing deployed, so nothing is using memory."
 
 # The same services the bars draw, as numbers you can read off rather than
@@ -90,29 +89,28 @@ empty = "Nothing deployed, so nothing is using memory."
 # Worth both here because they are answering different questions.
 [[widget]]
 type = "table"
-span = 8
 label = "Services"
 source = "{{ services }}"
-row_name = "{{ service }}"
+row_name = "{{ row.service }}"
 empty = "Nothing deployed to Atlas."
 
   [[widget.column]]
   label = "Service"
-  value = "{{ service }}"
+  value = "{{ row.service }}"
 
   [[widget.column]]
   label = "Requests"
-  value = "{{ requests }}"
+  value = "{{ row.requests }}"
 
   [[widget.column]]
   label = "Memory"
-  value = "{{ memory_mb }} MB"
+  value = "{{ row.memory_mb }} MB"
 
   [[widget.column]]
   label = "Within plan"
   type = "badge"
-  value = "{{ memory_mb > memory_limit ? 'over' : 'ok' }}"
-  tone = "{{ memory_mb > memory_limit ? 'bad' : 'good' }}"
+  value = "{{ row.memory_mb > memory_limit ? 'over' : 'ok' }}"
+  tone = "{{ row.memory_mb > memory_limit ? 'bad' : 'good' }}"
 
 # Secondary, not primary: nothing on this page is urgent, and the loudest thing
 # on a dashboard should not be the button that changes something.

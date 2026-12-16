@@ -1,6 +1,10 @@
 package web
 
-import "github.com/ImGajeed76/klyft/internal/run"
+import (
+	"strconv"
+
+	"github.com/ImGajeed76/klyft/internal/run"
+)
 
 // The run panel, rendered from the ids the browser posted up: what the server
 // still holds for each, and what the browser stored for the rest.
@@ -98,14 +102,14 @@ type RunRowView struct {
 	// nothing worth linking to.
 	ResultHref string
 
-	// Details are the pairs a request recorded, shown in its popover.
+	// Details are the pairs a request recorded, shown in its dialog.
 	Details []run.Detail
 
 	// Steps are the requests a klyft ran.
 	Steps []RunStepRowView
 
-	// PopoverID names the details popover, empty when there is nothing to open.
-	PopoverID string
+	// DialogID names the details dialog, empty when there is nothing to open.
+	DialogID string
 
 	// StepsID names the list a klyft expands to, for the checkbox that reveals
 	// it and for the label that points at it.
@@ -116,7 +120,7 @@ type RunRowView struct {
 }
 
 // Opens reports whether the row has anything behind it.
-func (r RunRowView) Opens() bool { return r.IsKlyft || r.PopoverID != "" }
+func (r RunRowView) Opens() bool { return r.IsKlyft || r.DialogID != "" }
 
 // RunStepRowView is one request inside a klyft's row.
 type RunStepRowView struct {
@@ -127,8 +131,28 @@ type RunStepRowView struct {
 	Elapsed string
 	Message string
 
-	Details   []run.Detail
-	PopoverID string
+	Details  []run.Detail
+	DialogID string
+}
+
+// ResultRow presents a finished step in What ran. The same step can also
+// appear in the Runs panel, so the two dialogs must have distinct IDs.
+func (s RunStepView) ResultRow(index int) RunStepRowView {
+	row := RunStepRowView{
+		Label:   s.Request,
+		Outcome: s.Outcome,
+		Badge:   s.Badge,
+		Message: s.Message,
+		Details: s.Details,
+	}
+	if s.Title != "" {
+		row.Label = s.Title
+		row.Titled = true
+	}
+	if len(s.Details) > 0 || s.Message != "" {
+		row.DialogID = "result-step-" + strconv.Itoa(index)
+	}
+	return row
 }
 
 // OutcomeLost is what a run becomes when the browser remembers starting it and

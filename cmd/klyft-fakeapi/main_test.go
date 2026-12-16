@@ -19,15 +19,10 @@ func TestConcurrentPollingAndDeploying(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 
-	// Start something to poll, so the state a poller mutates actually exists.
+	// Race the first list read after completion against task polls and writes.
 	task := postTask(t, srv.URL+"/v1/deployments",
 		`{"project":"corvus","environment":"staging","service":"web","version":"a3f9c21"}`)
-
-	// Already due, so every poller takes the branch that writes State. Left in
-	// the future the write never happens and this test races nothing.
-	f.mu.Lock()
-	f.tasks[task].Done = time.Now().Add(-time.Second)
-	f.mu.Unlock()
+	finishTask(t, f, task)
 
 	var wg sync.WaitGroup
 	for range 8 {
@@ -117,26 +112,29 @@ func TestWritesNeedTheirMethod(t *testing.T) {
 	}
 }
 
-// A task reports finished once its deadline passes, which is what klyft's poll
-// loop waits for.
-func TestATaskFinishes(t *testing.T) {
-	f := newFake(0)
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-
-	id := postTask(t, srv.URL+"/v1/deployments/dep_8f21/redeploy", "")
-
+func finishTask(t *testing.T, f *fake, id string) {
+	t.Helper()
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tasks[id] == nil {
+		t.Fatalf("missing task %q", id)
+	}
 	f.tasks[id].Done = time.Now().Add(-time.Second)
-	f.mu.Unlock()
+}
 
+func checkTaskFinished(t *testing.T, url, id string) {
+	t.Helper()
 	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
-	res, err := http.Get(srv.URL + "/v1/tasks/" + id)
+	res, err := http.Get(url + "/v1/tasks/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decodeData[struct{ State string }](t, res).State; got != "finished" {
-		t.Errorf("state: got %q, want finished", got)
+	got := decodeData[struct {
+		State string
+		OK    bool
+	}](t, res)
+	if got.State != "finished" || !got.OK {
+		t.Errorf("task %q not successful: %+v", id, got)
 	}
 }
 
@@ -221,5 +219,72 @@ func TestAnIdleProjectStillReportsMetrics(t *testing.T) {
 	if len(got.Services) != 0 || got.Plan.Deployments != 0 {
 		t.Errorf("corvus reports %d services and %d deployments, want none",
 			len(got.Services), got.Plan.Deployments)
+	}
+}
+
+// The fake advances on reads. A client may read the list before polling the
+// task, and an older task may still be polled after a new action starts.
+func TestDeploymentFollowsLatestTask(t *testing.T) {
+	f := newFake(0)
+	f.deployments = nil
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+
+	list := srv.URL + "/v1/deployments"
+	row := func(want string) deployment {
+		t.Helper()
+		//nolint:noctx,bodyclose // local test server, decodeData drains and closes
+		res, err := http.Get(list + "?project=corvus")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := decodeData[[]deployment](t, res)
+		if len(rows) != 1 {
+			t.Fatalf("got %d Corvus deployments, want one", len(rows))
+		}
+		if rows[0].Status != want {
+			t.Errorf("deployment status %q, want %q", rows[0].Status, want)
+		}
+		return rows[0]
+	}
+
+	first := postTask(t, list, `{"project":"corvus","environment":"staging","service":"api","version":"b82f551"}`)
+	path := list + "/" + row("building").ID
+	finishTask(t, f, first)
+	checkTaskFinished(t, srv.URL, first)
+	row("live")
+
+	rebuild := postTask(t, path+"/redeploy", "")
+	row("building")
+	finishTask(t, f, rebuild)
+	row("live")
+
+	rollback := postTask(t, path+"/rollback", "")
+	checkTaskFinished(t, srv.URL, rebuild)
+	row("rolling back")
+	finishTask(t, f, rollback)
+	checkTaskFinished(t, srv.URL, rollback)
+	row("live")
+}
+
+func TestDeploymentReceipt(t *testing.T) {
+	f := newFake(0)
+	keys := map[string]bool{}
+	for range 2 {
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/deployments", strings.NewReader("{}")))
+		data := decodeData[map[string]string](t, w.Result())
+		id, key := data["id"], data["api_key"]
+		if id == "" || data["task"] == "" || key == "" || keys[key] || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("expected an ID, task and fresh demo key in an uncached creation response")
+		}
+		keys[key] = true
+		for _, path := range []string{"/v1/deployments", "/v1/tasks/" + data["task"]} {
+			w = httptest.NewRecorder()
+			f.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+			if strings.Contains(w.Body.String(), key) || (path == "/v1/deployments" && !strings.Contains(w.Body.String(), id)) {
+				t.Errorf("unexpected deployment identity or key in %s", path)
+			}
+		}
 	}
 }

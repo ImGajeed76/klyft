@@ -148,8 +148,8 @@ func TestThePanelDoesNotHandOutRunsItWasNotAskedAbout(t *testing.T) {
 	if strings.Contains(body, started.ID) {
 		t.Errorf("the panel volunteered a run id nobody asked for:\n%s", body)
 	}
-	if !strings.Contains(body, "Nothing has run from this browser yet") {
-		t.Errorf("an empty history should draw the empty state:\n%s", body)
+	if !strings.Contains(body, ">none yet<") || strings.Contains(body, "k-empty") || strings.Contains(body, "<ul") {
+		t.Errorf("an empty panel should report its state in the header alone:\n%s", body)
 	}
 
 	// The browser that does hold the id still gets it, which is the whole point

@@ -17,14 +17,14 @@ version = "{{ version }}"
 
 # A deploy outlives its response, so the request is asynchronous. The presence
 # of this block is what makes it so; there is no separate flag to contradict it.
-[send.poll]
-use = "task-status"
+[poll]
+use = "./task-status"
 interval = "2s"
 timeout = "180s"
 until = "{{ poll.state == 'finished' }}"
 success = "{{ poll.ok }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data.task }}"
 
 # Names the row in the runs panel. Rendered once from the inputs before
@@ -35,3 +35,5 @@ Project = "{{ project }}"
 
 [output]
 task = "{{ response.data.task }}"
+deployment_id = "{{ response.data.id }}"
+api_key = "{{ response.data.api_key }}"

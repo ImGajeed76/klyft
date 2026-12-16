@@ -65,7 +65,8 @@ func TestConstraintsHold(t *testing.T) {
 	s := &Server{log: slog.New(slog.DiscardHandler)}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := s.constraintsHold(&tc.view); got != tc.want {
+			field, _ := s.constraintFailure(&tc.view)
+			if got := field == ""; got != tc.want {
 				t.Errorf("constraintsHold(%+v) = %v, want %v", tc.view, got, tc.want)
 			}
 		})

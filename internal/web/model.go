@@ -3,6 +3,8 @@ package web
 import (
 	"html/template"
 
+	"github.com/ImGajeed76/klyft/internal/eval"
+
 	"github.com/ImGajeed76/klyft/internal/run"
 )
 
@@ -81,8 +83,11 @@ type Page struct {
 
 // KlyftView is a klyft mid-flight.
 type KlyftView struct {
-	ID    string
-	Title string
+	PostTo      string
+	HasPrevious bool
+	Button      ActionView
+	ID          string // URL-escaped for submit and progress paths.
+	Title       string
 
 	// Steps are every step, so the progress indicator can show where you are
 	// in the whole flow rather than only what is on screen.
@@ -128,11 +133,13 @@ type KlyftView struct {
 	// Result is the klyft's [meta], in file order. Empty when the run failed
 	// before producing anything; a klyft that declared none never reaches this
 	// screen at all.
-	Result []ReviewItem
+	Result  []ReviewItem
+	OneTime []OneTimeField
 
 	// ResultHref is where the run page's "See results" button goes. Empty when
 	// there is nothing to show, so the button is not drawn at all.
 	ResultHref string
+	RepeatHref string
 
 	// RunBadge is the class for RunOutcome, worked out here rather than in the
 	// template, the same as a step's.
@@ -180,7 +187,7 @@ func BadgeClassForOutcome(outcome string) string {
 	switch outcome {
 	case string(run.OutcomeOK):
 		return BadgeGood
-	case string(run.OutcomeFailed), string(run.OutcomeError):
+	case string(run.OutcomePartial), string(run.OutcomeFailed), string(run.OutcomeError):
 		return BadgeBad
 	// Warm for all three: klyft cannot say the work went wrong, only that it
 	// stopped watching. Timed out is having given up waiting, running is having
@@ -206,10 +213,19 @@ type HiddenValue struct {
 	Value string
 }
 
+// OneTimeField names a private result. Only an explicit POST can retrieve it.
+type OneTimeField struct {
+	Label string
+	Path  string
+}
+
 // ReviewItem is one collected value on the review step.
 type ReviewItem struct {
-	Label string
-	Value string
+	Copy       bool
+	ValueProse eval.Prose
+	Group      string
+	Label      string
+	Value      string
 	// Secret marks a value that must not be shown back, so a password does not
 	// appear in plain text on the confirmation screen.
 	Secret bool
@@ -225,7 +241,13 @@ const (
 
 // ElementView is one form control, evaluated and ready to draw.
 type ElementView struct {
-	Kind string
+	HelpProse, TextProse, MessageProse, RequiredProse eval.Prose
+	HasMessages                                       bool
+	Answer                                            any
+	RequiredMessage                                   string
+	Hidden                                            []HiddenValue
+	Automatic                                         bool
+	Kind                                              string
 
 	// Name is what the config calls this control, and what its own form's
 	// expressions read.
@@ -247,7 +269,14 @@ type ElementView struct {
 	Placeholder string
 	Text        string
 
-	Options []OptionView
+	Options            []OptionView
+	ChoicesUnavailable bool
+	// Preserve the answer's reliability at collection time. A later
+	// step may already have replaced the same name by review time.
+	AnswerUnavailable bool
+	// A reliable key can outlive a failed lookup of its display label.
+	LabelsUnavailable bool
+	SelectionRemoved  bool
 
 	Required bool
 	Disabled bool
@@ -273,6 +302,24 @@ type ElementView struct {
 	postTo string
 }
 
+// ServerValidation lets the server render custom messages, including ones
+// that are blank until the user clears the field.
+// Native validation would prevent the server from seeing that edit on Next.
+func (v KlyftView) ServerValidation() bool {
+	for i := range v.Elements {
+		if v.Elements[i].HasMessages {
+			return true
+		}
+	}
+	return false
+}
+
+// SelectedLabelUnavailable reports whether a selection needs a label
+// before it can identify an action target or appear in a review.
+func (e *ElementView) SelectedLabelUnavailable() bool {
+	return e.LabelsUnavailable && len(e.Values) > 0
+}
+
 // SetPostTo records where this control posts a change.
 func (e *ElementView) SetPostTo(url string) { e.postTo = url }
 
@@ -284,6 +331,7 @@ func (e ElementView) PostTo() string { return e.postTo }
 
 // OptionView is one choice in a select, multiselect, or radio.
 type OptionView struct {
+	Disabled bool
 	Value    string
 	Label    string
 	Selected bool
@@ -298,7 +346,8 @@ type OptionView struct {
 // There is no severity, because there is one reason a notice appears and it is
 // always bad news. A kind with a single value is a decision nobody makes.
 type Notice struct {
-	Text string
+	FocusOnNavigation bool
+	Text              string
 	// More counts additional problems beyond the one shown, so the banner can
 	// say there were others without listing all of them.
 	More int
@@ -319,9 +368,10 @@ type Unlock struct {
 
 // UnlockField is one credential a visitor must supply.
 type UnlockField struct {
-	Name  string
-	Label string
-	Help  string
+	Visible bool
+	Name    string
+	Label   string
+	Help    string
 }
 
 // NavEntry is one sidebar row.
@@ -339,10 +389,17 @@ type NavEntry struct {
 // happens in Go, so a template failure cannot be caused by a config author's
 // expression and a template cannot silently skip one.
 type WidgetView struct {
-	Type  string
-	Label string
-	Value string
-	Empty string
+	ValueProse, EmptyProse      eval.Prose
+	Element                     *ElementView
+	Unit, Tone                  string
+	NewTab                      bool
+	TableState                  []HiddenValue
+	Page, Pages, Previous, Next int
+	URL                         string
+	Type                        string
+	Label                       string
+	Value                       string
+	Empty                       string
 
 	// DOMID is unique within a page, for wiring a label to what it names. Not
 	// the label text: labels repeat and contain spaces.
@@ -394,19 +451,23 @@ type BarView struct {
 
 // ActionView is what a widget or a cell needs to be a button.
 type ActionView struct {
-	Icon     string
-	Post     string
-	Href     string
-	Confirm  string
-	Disabled bool
+	Filters        string
+	ConfirmProse   eval.Prose
+	Payload        string
+	Icon           string
+	Post           string
+	Href           string
+	Confirm        string
+	Disabled       bool
+	DisabledReason string
 
 	// Label is the button's own words, repeated on the one inside the confirm
 	// so it says what it does. Held here rather than read off the widget or the
 	// cell, which spell it differently, so the confirm has one shape to render.
 	Label string
 
-	// ConfirmID names the popover holding the question, and is set only when
-	// there is one. A confirming action draws as a trigger plus that popover,
+	// ConfirmID names the dialog holding the question, and is set only when
+	// there is one. A confirming action draws as a trigger plus that dialog,
 	// so the pair need an id to find each other.
 	ConfirmID string
 
@@ -417,7 +478,8 @@ type ActionView struct {
 
 // ColumnView is a table header.
 type ColumnView struct {
-	Label string
+	Align, Sort, Direction string
+	Label                  string
 }
 
 // RowView is one table row.
@@ -430,9 +492,14 @@ type RowView struct {
 // Kind decides which shape draws it, so the template branches on data rather
 // than re-deriving what a cell is from its contents.
 type CellView struct {
-	Kind string // "text", "badge", or "button"
-	Text string
-	Mono bool
+	Tone                   string
+	Align, Display, MenuID string
+	NewTab, IconOnly       bool
+	Track                  *TrackView
+	Actions                []CellView
+	Kind                   string // "text", "badge", or "button"
+	Text                   string
+	Mono                   bool
 
 	BadgeClass string
 

@@ -68,43 +68,47 @@ environment = "{{ environment }}"
 | -------- | ------- | ------- | ------- |
 | `title` | string | the id | Shown as the page heading and in the sidebar. |
 | `icon` | string | none | A [Lucide](https://lucide.dev/icons) name. |
-| `review` | boolean | `true` | Whether the generated review section is shown before submit. |
+| `copy` | list of strings | empty | Give these exact `[meta]` row labels a Copy button on Results. |
+| `review` | boolean or table | `true` | Whether the generated review section is shown before submit. |
 
-## `[[step]]`
+## `[input]` and `[[step]]`
 
-One page of the klyft: a form, wired to the klyft's state.
+Buttons can supply only inputs declared by the klyft. Use a default to populate a field from an input. An inline step shares scope with the klyft. Its elements, calculations and requests run in document order and contribute values directly.
 
-| Field | Type | Meaning |
-| ---------- | ---------- | ------- |
-| `title` | string | The step's name in the progress indicator. |
-| `form` | form id | The form this step renders. |
-| `input` | table | Wires the form's declared inputs from the klyft's scope. |
-| `disabled` | expression | Skip this step when true. |
+Sidebar links supply no inputs. Verification treats `default = ""`, `default = "{{ '' }}"` and `default = "{{ nil }}"` as empty for required inputs. If a required input has neither a default nor an environment source, open the klyft from a button that supplies it. **Run another** reuses the launch parameters and starts with fresh form answers.
 
-!!! danger "A step passes nothing it does not name"
-    A form does not receive what an earlier step collected, even when the names match exactly. klyft refuses to load a step that leaves an input unwired unless that input supplies its own value through `default`, `value` or `env`.
+```toml
+[input]
+initial_name = {}
 
-    That is what makes a form portable: its `[input]` block is the complete list of what it needs. See [Wiring and scope](../concepts/wiring.md#nothing-is-inherited).
+[[step]]
+title = "Name"
 
-A step contributes to state whatever its form declared in `[output]`.
+  [[step.element]]
+  type = "text"
+  name = "service"
+  default = "{{ initial_name }}"
+  required = true
+
+[[step]]
+title = "Settings"
+form = "./settings"
+pass = ["service"]
+visible = "{{ service != '' }}"
+```
+
+A standalone step declares `form` and wires the file’s inputs using `pass` or `[step.input]`. Only the form’s `export` and `[output]` values return. An inline step cannot also declare a form or input wiring.
 
 ### A skipped step keeps its place
 
-`disabled` reads the state as it stands where the step is written, so it can depend on what the steps above it collected. When it is true the step is not drawn, contributes no `[output]`, and cannot hold up the flow: a `required` field on a step nobody reaches never complains. Moving forward past it lands on the next step that is shown, and moving back lands on the previous one, so the step behind it stays reachable.
-
-The progress indicator follows the same answers. Change something that rules a later step out and it disappears from the indicator on the spot, without waiting for the reader to walk into it.
-
-!!! note "The position is fixed, the visibility is not"
-    A step keeps the position it was declared in whether or not it shows. Values are stored against the step that collected them, so renumbering the steps after a hidden one would rebind every answer to a different control.
-
-    Working out whether a later step shows never sends a request. A `[[request]]` written below the step on screen still waits until the reader gets there.
+When `visible` is false, navigation skips the step in both directions. The progress indicator omits it, its requests and calculations stay idle, and its answers stay out of validation and submission. Bringing it back restores those answers.
 
 ## `[[request]]`
 
-Requests may be interleaved with steps to fetch data the steps need, and they follow the same top-to-bottom rule as everywhere else: a request placed above a step can feed it, and one placed below cannot. A block below the step on screen does not run until the reader reaches the step it feeds.
+Place a request before the step that needs its data. The final button can also use data collected after the last visible step, including when later steps are hidden.
 
 !!! danger "Put only reads here"
-    A step is drawn again as someone types, so a request between steps fires on every keystroke. Writes belong in `[[submit]]`, which runs once.
+    Redrawing a step can also fetch choices for earlier steps so that their selected objects stay current. For example, if two steps each load one list, editing the second step can make two requests on each redraw. Writes belong in `[[submit]]`, which runs once.
 
     klyft does not check this and cannot: the method is no guide to what a request does, and a `GET` deletes things in plenty of APIs. A block written here is one you told klyft to run whenever the step draws.
 
@@ -124,52 +128,58 @@ projects = "{{ projects }}"
 
 ## `[[submit]]`
 
-The write. Submit entries are **not** part of the block order: they always run after every step, in the order they are written.
+When you press Run, klyft checks which steps and fields you saw. If an edit or a configuration reload reveals a new input, klyft shows it and waits for you to submit again. This also applies to fields with valid defaults or remembered answers. If a reload enables review or removes the last step, klyft shows the review page and waits for you to confirm.
 
-| Field | Type | Meaning |
-| ---------- | ---------- | ------- |
-| `use` | request id | Which request to fire. |
-| `input` | table | Wires that request's inputs from everything the klyft collected. |
-| `disabled` | expression | Skip this call when true. |
+Submission waits if a failed read affects an automatic answer, a validation rule, or which steps and controls you can use. This also applies when an automatic default fails to evaluate, for example when it looks up the first item of an empty list. With `review = false`, the form shows a recovered automatic answer before Run can use it. Editing a field replaces its automatic default. Independent answers remain usable.
 
-Several submit entries make a chain. Each one's outputs join the scope for the ones after it, so a later entry can read what an earlier one produced:
+Before the first write, klyft checks whether any submit depends on a failed read, including through a calculation or an earlier inline submit's output. An expression can supply a fallback during an outage, but that fallback cannot authorize a write. A call may skip or omit an output, so declaring a replacement alone cannot clear an earlier failure.
+
+The first `[[submit]]` starts submission. From this point the only execution blocks allowed are `[[submit]]` and `[[compute]]`. Calls run in order, including any polling. Use a file with `use`, `pass` and `[submit.input]`, or nest a request directly under the submit.
 
 ```toml
 [[submit]]
-use = "deploy"
+use = "./deploy"
+pass = ["project", "environment", "service", "version"]
 
-[submit.input]
-project = "{{ project }}"
-environment = "{{ environment }}"
-service = "{{ service }}"
-version = "{{ version }}"
+[[compute]]
+task_path = "/tasks/{{ task }}"
 
 [[submit]]
-use = "run-migrations"
-disabled = "{{ task == '' }}"   # (1)!
+on_error = "continue"
+disabled = "{{ task == nil }}"
 
-[submit.input]
-project = "{{ project }}"
-environment = "{{ environment }}"
+  [submit.send]
+  method = "POST"
+  path = "{{ task_path }}/notify"
 ```
 
-1. `task` is an output of `deploy` above, so this reads something that did not exist when the klyft started. Every input a submit wires must be one the request declares; only the names on the right come from the growing scope.
-
-!!! warning "A failing step stops the chain"
-    If a submit request does not succeed, the ones after it do not run, and the run panel shows them dropped rather than pending. klyft does not roll anything back, because it has no idea what undoing your API's operations would mean. Order submits so the least reversible one is last.
+!!! warning "A failure stops the chain by default"
+    `on_error = "continue"` records the failure and runs later blocks. A failed call contributes no outputs. A missing required input is an error. Only explicitly disabled calls are skipped. Successes mixed with failures produce `partial failure`. There is no automatic retry or rollback.
 
 ## The review step
 
-Before submit, klyft generates a review section listing everything the steps collected. You do not write it, and a klyft never needs a hand-built summary form.
+Omit `review` or set it to `true` for a summary grouped by step, in declaration order. It shows toggle answers as Yes or No, masks secrets, includes disabled controls and leaves out hidden controls and steps. Set `review = false` to put the submit button on the last visible step. A klyft with no declared steps always uses a review page for the button.
 
-- A `secret` element's value is never shown back.
-- A `multiselect` shows all of its values.
-- Set `review = false` to suppress the section entirely.
+If a failed read affects the generated summary, a custom review row or the confirmation prompt, klyft waits for the read to recover. Affected rows show **Unavailable**. If only a selected option’s label depends on the failed read, the generated review keeps the selected key and waits for the label. Press Run to retry. Check the restored information and confirm again to start the run.
 
-`review = false` suppresses the screen, not the submit. The flow then ends on its last step, which carries Run in place of Next. If the steps after it are disabled, the last one anyone can reach carries it instead.
+A `[review]` table replaces the automatic summary. Its labels appear in declaration order. Expressions can read collected values before submission. References to secrets, including calculations derived from them, fail verification.
 
-!!! warning "Nothing to confirm against"
-    Without the review there is no screen between the final field and the request going out. That is the point of turning it off, and it is worth being deliberate about for a klyft that deletes something: `confirm` belongs to a view's button, so a klyft reached from the sidebar has nothing else asking.
+```toml
+[review]
+Service = "{{ service }}"
+Version = "{{ version }}"
+
+[button]
+label = "Deploy"
+icon = "rocket"
+style = "default"
+confirm = "Deploy **{{ service }}** at `{{ version }}`?"
+```
+
+`[button]` configures the final action with or without a review. Its optional confirmation reads the same collected values.
+
+!!! warning "Use stable values in the confirmation"
+    klyft checks the prompt again before submitting. If an edit or a new response changes the text, klyft shows the updated form and asks you to confirm again. A timestamp that changes on every request can prevent submission.
 
 ## While it runs
 
@@ -186,11 +196,12 @@ What someone leaves with. A klyft describes its own result, and that description
 
 ```toml title="klyfts/deploy.toml"
 [meta]
-title = "Deploy {{ service }} to {{ environment }}"
+title = "Deploy {{ service }} to {{ project }}/{{ environment }}"
+Project = "{{ project }}"
 Service = "{{ service }}"
 Environment = "{{ environment }}"
 Version = "{{ version }}"
-Task = "{{ task }}"   # (1)!
+"Deployment ID" = "{{ deployment_id }}"   # (1)!
 ```
 
 1. An output of the `deploy` submit above, so this reads something no step could have known.
@@ -210,7 +221,7 @@ So a `title` may read only what the steps collected, while the pairs may read th
 !!! output "klyft verify" { type=danger }
     ```text
       ✗ klyfts/deploy.toml
-        meta "title" reads "task", which is not in scope here
+        meta "title" reads "deployment_id", which is not in scope here
 
           in scope here:  environment  migrate  project  service  version
     ```
@@ -218,15 +229,47 @@ So a `title` may read only what the steps collected, while the pairs may read th
 !!! danger "No credential here"
     A result is sent to the browser and kept in its storage, where it outlives the run. Naming a credential in `[meta]` is refused at load. Describe what the klyft produced, not what it authenticated with.
 
+### Copying public and one-time results
+
+Skiff returns a deployment ID and a demo API key when a deployment starts. The request declares both outputs. The klyft decides which to keep.
+
+```toml title="requests/deploy.toml, output excerpt"
+[output]
+deployment_id = "{{ response.data.id }}"
+api_key = "{{ response.data.api_key }}"
+```
+
+```toml title="klyfts/deploy.toml, result settings"
+# Set copy at the top of the file, before any tables.
+copy = ["Deployment ID"]
+
+[[submit]]
+use = "./deploy"
+pass = ["project", "environment", "service", "version"]
+
+  [submit.once]
+  "API key" = "api_key"
+
+[meta]
+"Deployment ID" = "{{ deployment_id }}"
+```
+
+Each entry in `[submit.once]` maps a label to one output name of that submit. Use a nonempty string output. klyft takes the value out of the submit outputs before updating the scope, so it cannot be read by later steps or saved through `[meta]`. Each label must be unique. A skipped or failed submit produces no private values. If secret redaction would change a value, klyft omits it so you cannot copy a partial key.
+
+!!! warning "Save the value before leaving"
+    Only the browser that submitted the run can retrieve the private value. Opening Results leaves it masked. **Copy** retrieves it without showing it. **Reveal** lets you see it and copy manually. If the browser has no clipboard API, only **Reveal** appears for a private value. If the browser denies a copy after retrieval, you can retry on the same page. The first retrieval removes the server copy, even if the connection drops. You can still hide, reveal or copy it in that page until you reload or leave. Changing the result settings on the same klyft applies to future runs. Unclaimed values expire after 15 minutes or on server restart. **Forget** clears the browser cookie needed to retrieve them.
+
+    Keep sensitive data out of ordinary metadata, other outputs and error messages. Copying puts the value on your system clipboard. The issuing API controls how long the key itself works.
+
 ### The result screen
 
 Once every submit has finished, the run screen offers **See results**. It goes forward only: the work has happened, and there is nothing left to change.
 
 - A key whose expression comes out empty is left off rather than shown blank.
-- A klyft that declares no keys besides `title` has no result screen, and the flow ends on the run screen.
+- A klyft needs at least one metadata row besides `title` or a `[submit.once]` entry to offer Results.
 - A failed run still has one, and leads with what went wrong. The facts its steps collected are still worth reading.
 
-The same screen is reachable later from the run panel, from an icon on the klyft's row.
+Choose **Results** on the klyft’s row in the Runs panel to return to this screen. Expand **What ran** to see the individual steps. A chevron marks each step that has recorded metadata or a message. Select that step to open the same details dialog as in Runs.
 
 ## See also
 

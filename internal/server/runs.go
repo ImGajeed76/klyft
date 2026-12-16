@@ -20,24 +20,29 @@ import (
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("request")
 
-	target, ok := s.conf().Request[name]
+	g := s.live.current.Load()
+	target, ok := g.cfg.Request[name]
 	if !ok {
 		http.Error(w, "no such request", http.StatusNotFound)
 		return
 	}
-	if !s.hasCredentials(r) {
+	creds, ok := g.checkCredentials(r)
+	if !ok {
 		http.Error(w, "not unlocked", http.StatusUnauthorized)
 		return
 	}
 
+	s.startAction(w, s.executorFrom(g, creds), target, scopeFromQuery(r.URL.Query()))
+}
+
+func (s *Server) startAction(w http.ResponseWriter, exec *run.Executor, target *config.Request, scope eval.Scope) {
+	name := target.ID
 	id, err := newRunID()
 	if err != nil {
 		http.Error(w, "could not start a run", http.StatusInternalServerError)
 		return
 	}
 
-	scope := scopeFromQuery(r.URL.Query())
-	creds := s.credentials(r)
 	s.runs.Start(id, name)
 
 	// Detached from the request context on purpose: the run outlives the HTTP
@@ -48,7 +53,6 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		// this, and a second ceiling overrode a config asking to wait longer.
 		ctx := context.Background()
 
-		exec := s.executorFor(creds)
 		exec.Describe = func(title string, details []run.Detail) {
 			s.runs.Describe(id, title, details)
 		}
@@ -89,10 +93,12 @@ func runStartedTrigger(id, name, kind string) string {
 			web.RunFieldID:      id,
 			web.RunFieldRequest: name,
 			web.RunFieldKind:    kind,
+			// A redraw can detach the triggering button before the response arrives.
+			"target": "body",
 		},
 	})
 	if err != nil {
-		// Three strings into a map of strings. Unreachable, and an empty header
+		// String fields only. Unreachable, and an empty header
 		// is better than a malformed one: htmx ignores it and the run is never
 		// shown. The id is in the body too, but the action asks for no swap, so
 		// nothing reads it.
@@ -114,31 +120,25 @@ func scopeFromQuery(q url.Values) eval.Scope {
 	return scope
 }
 
-// withInputs appends a button's wiring to where it points.
-//
-// A POST carries it as the query string the action reads; a link to a klyft
-// carries it as what the first step is prefilled from. Both are a URL, so both
-// go the same way, and a button with nothing wired keeps a clean one.
-func withInputs(target string, inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
-	q := encodeInputs(inputs, scope, s)
-	if q == "" {
-		return target
+// actionQuery builds the query shared by named actions and klyft links.
+// An intentionally blank value lets the destination choose its default.
+// A failed expression must withhold the entire destination instead.
+func (s *Server) actionQuery(a *config.Action, disabled config.Expr, local buttonScope) (string, bool) {
+	if s.actionUnavailable(*a, disabled, local) {
+		return "", false
 	}
-	return target + "?" + q
-}
-
-// encodeInputs renders a call site's wiring into query parameters.
-//
-// A pair that rendered to nothing is left out rather than sent empty. Present
-// beats a declared default at both ends, so a row missing the field would
-// otherwise blank whatever the callee said to fall back to, and the config
-// would say `default = "safe"` while the wire said "".
-func encodeInputs(inputs map[string]config.Expr, scope eval.Scope, s *Server) string {
-	q := make(url.Values, len(inputs))
-	for name, expr := range inputs {
-		if v := s.render(string(expr), scope); v != "" {
+	q := make(url.Values, len(a.Input))
+	for name, expr := range a.Input {
+		input := s.resolveValue(name, config.Value{Expr: expr}, bindings{values: local.values})
+		if input.unavailable {
+			return "", false
+		}
+		if v := eval.Stringify(input.value); v != "" {
 			q.Set(name, v)
 		}
 	}
-	return q.Encode()
+	if len(q) == 0 {
+		return "", true
+	}
+	return "?" + q.Encode(), true
 }

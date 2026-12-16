@@ -5,9 +5,18 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/run"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
+
+func testPlan(names ...string) *config.Klyft {
+	k := &config.Klyft{ID: "flow"}
+	for _, name := range names {
+		k.Submit = append(k.Submit, config.UseRef{Use: name})
+	}
+	return k
+}
 
 func outcomes(r *Run) []string {
 	out := make([]string, 0, len(r.Steps))
@@ -19,7 +28,7 @@ func outcomes(r *Run) []string {
 
 func TestRunStorePlanStaysInOrder(t *testing.T) {
 	s := NewRunStore()
-	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-service"})
+	r := s.StartKlyft("id", testPlan("clone-vm", "start-service"), "")
 
 	want := []string{"clone-vm:pending", "start-service:pending"}
 	if !slices.Equal(outcomes(r), want) {
@@ -48,7 +57,7 @@ func TestRunStorePlanStaysInOrder(t *testing.T) {
 
 func TestRunStoreDropPending(t *testing.T) {
 	s := NewRunStore()
-	r := s.StartKlyft("id", "create-vm", "Create VM", []string{"clone-vm", "start-service"})
+	r := s.StartKlyft("id", testPlan("clone-vm", "start-service"), "")
 
 	s.StepStarted("id", "clone-vm")
 	s.StepFinished("id", RunStep{Request: "clone-vm", Outcome: string(run.OutcomeFailed)})
@@ -64,7 +73,7 @@ func TestRunStoreDropPending(t *testing.T) {
 // filled separately, not have the first one overwritten twice.
 func TestRunStoreRepeatedRequest(t *testing.T) {
 	s := NewRunStore()
-	r := s.StartKlyft("id", "retry", "Retry", []string{"ping", "ping"})
+	r := s.StartKlyft("id", testPlan("ping", "ping"), "")
 
 	s.StepStarted("id", "ping")
 	s.StepFinished("id", RunStep{Request: "ping", Outcome: string(run.OutcomeFailed)})
@@ -96,7 +105,7 @@ func TestRunStoreSingleRequestHasNoSteps(t *testing.T) {
 // goroutine executing it writes the whole time. Run with -race.
 func TestRunStoreGetIsSafeWhileTheRunIsWrittenTo(t *testing.T) {
 	s := NewRunStore()
-	s.StartKlyft("id", "flow", "Flow", []string{"clone", "start"})
+	s.StartKlyft("id", testPlan("clone", "start"), "")
 
 	done := make(chan struct{})
 	go func() {
@@ -152,6 +161,9 @@ func TestTheRunStartedTriggerIsAlwaysParseable(t *testing.T) {
 			var got map[string]map[string]string
 			if err := json.Unmarshal([]byte(runStartedTrigger("abc123", name, KindRequest)), &got); err != nil {
 				t.Fatalf("header is not JSON: %v", err)
+			}
+			if got[web.RunStartedEvent]["target"] != "body" {
+				t.Error("run notification depends on the action button surviving a redraw")
 			}
 			if back := got[web.RunStartedEvent][web.RunFieldRequest]; back != name {
 				t.Errorf("request came back as %q, want %q", back, name)

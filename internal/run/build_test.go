@@ -379,8 +379,8 @@ value = "Bearer {{ credential.skiff_token }}"
 func TestInputResolutionOrder(t *testing.T) {
 	t.Run("a fixed value cannot be overridden by the caller", func(t *testing.T) {
 		req := decodeRequest(t, `
-[input]
-mode = { value = "pinned" }
+[constants]
+mode = "pinned"
 
 [send]
 path = "/x/{{ mode }}"

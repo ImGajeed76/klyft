@@ -17,14 +17,23 @@ port = 55938
 base_url = "http://127.0.0.1:8500/v1"
 timeout = "10s"
 
-# klyft holds no accounts of its own. The visitor pastes a Skiff API token and
-# klyft forwards it; Skiff decides what they may do. There is no authorization
-# logic here to get wrong, and no privileged service account to compromise.
+# The fake API accepts any two nonempty demo values.
+[[credential]]
+name = "skiff_user"
+input = true
+type = "text"
+label = "Username"
+help = "alex"
+attach = "header"
+header = "X-Skiff-User"
+value = "{{ credential.skiff_user }}"
+
 [[credential]]
 name = "skiff_token"
 input = true
-label = "Skiff API token"
-help = "anything; the fake upstream does not check it"
+type = "secret"
+label = "API token"
+help = "Any text works in this demo"
 attach = "header"
 header = "Authorization"
 value = "Bearer {{ credential.skiff_token }}"
@@ -61,3 +70,9 @@ klyft = "deploy"
 # in silence.
 [theme]
 preset = "bfDCFCGh6"
+
+[constants.tones]
+live = "good"
+building = "warn"
+"rolling back" = "warn"
+failed = "bad"

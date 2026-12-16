@@ -2,7 +2,19 @@ title = "Deployments"
 refresh = "10s"
 
 [[request]]
-use = "list-deployments"
+use = "./list-deployments"
+
+[[element]]
+name = "search"
+type = "text"
+label = "Filter by service"
+url = true
+
+[[compute]]
+filtered = "{{ filter(deployments ?? [], .service contains search) }}"
+
+[[section]]
+title = "Overview"
 
 # All three read the list already fetched above rather than asking Skiff
 # anything more.
@@ -10,79 +22,78 @@ use = "list-deployments"
 type = "stat"
 span = 4
 label = "Live"
-value = "{{ len(filter(deployments, .status == 'live')) }}"
+value = "{{ len(filter(filtered, .status == 'live')) }}"
 
 [[widget]]
 type = "stat"
 span = 4
 label = "Building"
-value = "{{ len(filter(deployments, .status == 'building')) }}"
+value = "{{ len(filter(filtered, .status == 'building')) }}"
 
 [[widget]]
 type = "stat"
 span = 4
 label = "Failed"
-value = "{{ len(filter(deployments, .status == 'failed')) }}"
+value = "{{ len(filter(filtered, .status == 'failed')) }}"
+
+[[section]]
+title = "Deployments"
 
 [[widget]]
 type = "table"
-source = "{{ deployments }}"
+source = "{{ filtered }}"
+page_size = 10
 empty = "Nothing deployed yet."
 
-# Names the row a button acts on, so "Redeploy" reads as "Redeploy web" to a
-# screen reader instead of the same three words on every line.
-row_name = "{{ service }}"
+# Services can share a name across projects, environments and versions.
+row_name = "{{ row.project }}/{{ row.environment }}/{{ row.service }} · {{ row.version }}"
 
   [[widget.column]]
   label = "Service"
-  value = "{{ service }}"
+  sortable = true
+  value = "{{ row.service }}"
+
+  [[widget.column]]
+  label = "Status"
+  type = "badge"
+  value = "{{ row.status }}"
+  tone = "{{ global.tones[row.status] ?? 'neutral' }}"
 
   [[widget.column]]
   label = "Project"
-  value = "{{ project }}"
+  value = "{{ row.project }}"
 
   [[widget.column]]
   label = "Environment"
-  value = "{{ environment }}"
+  value = "{{ row.environment }}"
 
   # mono is declared, not inferred: a commit hash is compared character by
   # character, and klyft cannot tell that by looking at it.
   [[widget.column]]
   label = "Version"
-  value = "{{ version }}"
+  value = "{{ row.version }}"
   mono = true
 
   [[widget.column]]
-  label = "Status"
-  type = "badge"
-  value = "{{ status }}"
-  tone = "{{ status == 'live' ? 'good' : status == 'failed' ? 'bad' : status == 'building' ? 'warn' : 'neutral' }}"
-
-  [[widget.column]]
   label = "Deployed"
-  value = "{{ deployed }}"
-
-  # Row fields are in scope here, which is what lets these requests stay
-  # generic enough to be called from a form as well.
-  [[widget.column]]
-  label = "Redeploy"
-  type = "button"
-  icon = "rotate-cw"
-  style = "outline"
-  request = "redeploy"
-
-    [widget.column.input]
-    deployment = "{{ id }}"
-    service = "{{ service }}"
+  value = "{{ row.deployed }}"
 
   [[widget.column]]
-  label = "Roll back"
-  type = "button"
-  icon = "undo-2"
-  style = "destructive"
-  request = "rollback"
-  confirm = "Roll {{ service }} back to the version before {{ version }}?"
+  type = "actions"
+  label = "Actions"
+  align = "right"
 
-    [widget.column.input]
-    deployment = "{{ id }}"
-    service = "{{ service }}"
+    [[widget.column.action]]
+    label = "Redeploy"
+    icon = "rotate-cw"
+    style = "outline"
+    request = "./redeploy"
+    input = { deployment = "{{ row.id }}", service = "{{ row.service }}" }
+
+    [[widget.column.action]]
+    label = "Roll back"
+    icon = "undo-2"
+    style = "destructive"
+    request = "./rollback"
+    confirm = "Roll back **{{ row.service }}** in **{{ row.project }}/{{ row.environment }}** to the version before `{{ row.version }}`?"
+    input = { deployment = "{{ row.id }}", service = "{{ row.service }}" }

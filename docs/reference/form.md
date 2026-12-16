@@ -48,20 +48,20 @@ name = "environment"
 type = "select"
 label = "Environment"
 options = "{{ environments }}"
-option_value = "id"
-option_label = "name"
+option_key = "{{ option.id }}"
+option_label = "{{ option.name }}"
 
 [output]
-environment = "{{ environment }}"
+environment = "{{ environment.id }}"
 ```
 
 ## Order matters
 
-`[[element]]` and `[[request]]` blocks interleave, and each affects only what comes after it. That is what lets a dropdown be filled by a call that depends on a field above it, while ruling out the reverse. See [the evaluation model](../concepts/model.md).
+`[[element]]`, `[[compute]]` and `[[request]]` blocks interleave, and each affects only what comes after it. That is what lets a dropdown be filled by a call that depends on a field above it, while ruling out the reverse. See [the evaluation model](../concepts/model.md).
 
 ## `[input]` and `[output]`
 
-Identical in shape to a request's, including the one-pass resolution: name order, each entry seeing only the siblings settled before it, whether or not the step wired them. `[input]` declares what the form needs from its step, and it receives only what the step wired. `[output]` names what goes back to the klyft; everything else stays local, so a scratch field used to filter a list never leaks upward.
+A step wires the form’s declared inputs. Defaults may read earlier inputs in declaration order. At the end of the form, `[output]` maps local values back to the caller. Put `export = ["service", "version"]` before the first table to export those names unchanged. Each name can be exported only once.
 
 ## `[[element]]`
 
@@ -105,7 +105,7 @@ Common fields, whatever the type:
 
     - **`number`**
 
-      A numeric field. `min`, `max` and `step` in a validate rule become real HTML attributes, so the browser participates.
+      A numeric field. `min`, `max` and `step` on the element become real HTML attributes, so the browser participates.
 
       ```toml
       [[element]]
@@ -114,10 +114,10 @@ Common fields, whatever the type:
       label = "Cores"
       default = 2
 
-      [[element.validate]]
       min = 1
       max = "{{ node_max_cores }}"
-      message = "Between 1 and {{ max_replicas }} in this environment."
+      [element.messages]
+      max = "Choose at most {{ node_max_cores }} cores."
       ```
 
     - **`select`**
@@ -160,82 +160,64 @@ Common fields, whatever the type:
 
 ### Options
 
-`select`, `multiselect` and `radio` take an `options` expression. It yields either a list of scalars, where each is both the stored value and the visible label, or a list of objects.
+Use a TOML array or an expression that returns a list. A scalar is its own key and default label. Objects need an `option_key` expression that returns a stable, unique, nonempty scalar. The label defaults to the key. Per-option expressions see both `option` and the earlier values in scope.
 
-=== "A list of scalars"
-    ```toml
-    [[element]]
-    name = "service"
-    type = "select"
-    options = "{{ ['web', 'api', 'worker'] }}"
-    ```
+```toml
+[[element]]
+type = "radio"
+name = "size"
+options = [
+  { id = "s", name = "Small", memory = 1024, available = true },
+  { id = "m", name = "Medium", memory = 2048, available = false },
+]
+option_key = "{{ option.id }}"
+option_label = "{{ option.name }}"
+option_disabled = "{{ !option.available }}"
+default = "s"
 
-    Each item is used as both value and label.
+[[element]]
+type = "number"
+name = "memory"
+default = "{{ size?.memory }}"
+```
 
-=== "A list of objects"
-    ```toml
-    [[element]]
-    name = "environment"
-    type = "select"
-    options = "{{ environments }}"
-    option_value = "id"
-    option_label = "name"
-    ```
+The browser sends a key. The server looks it up among the current enabled choices. The field holds the **whole item**, so use `size.id` to send the ID. A multiselect holds a list of items.
 
-    `option_value` and `option_label` name the fields to read from each object. `option_value` alone shows the value as its own label, which is the ordinary way to offer a list of ids.
+!!! warning "When a choice disappears"
+    A default can wait for its options to load. Once selected, a missing or disabled key clears that choice. The user has to choose again, even if a default exists. Other valid multiselect choices remain selected. If the key still exists, the field gets the updated item.
 
-!!! note "Why name the fields rather than reshape the list"
-    The expression language cannot build an object literal inside a predicate, so `map(xs, {id: .a, label: .b})` is not expressible. Naming the fields is also better than projecting: the renderer learns the shape declaratively instead of trusting a transformation.
+    If the request fails or the list has duplicate or empty keys, klyft saves the selection for a retry. The same applies when a failed read shows or hides an earlier step that supplies the choices. Later expressions receive no unverified answer. Submission waits until the list can be checked again.
 
-!!! danger "An empty options list renders an empty control"
-    klyft does not hide a select whose options resolved to nothing, and does not substitute a message. If that should not be shown, say so: `visible = "{{ len(environments) > 0 }}"`. A rule a reader cannot find in the file is a rule they cannot reason about.
+    If the list loads but an `option_disabled` rule cannot be checked, klyft keeps only keys that still exist for retry. An empty list clears every selection. If only the labels fail to load, the field keeps the verified keys and shows an error. With `review = false`, you see the restored label before Run can submit that selection.
 
-!!! note "What load refuses in a form"
-    Each of these is an error rather than a surprise in the browser:
+### Defaults and visibility
 
-    - an element with no `type`, or one klyft does not have
-    - an element that collects a value with no `name` at all
-    - two elements sharing a `name`
-    - a `select`, `multiselect` or `radio` with no `options`
-    - setting `option_label` without `option_value`, which would drop every option
-    - a `validate` rule that sets nothing
-    - constraints on any `validate` rule but the first
-    - an `[input]` entry setting both `env` and `value`
-    - an `[input]` `default` or `value` that will not compile, or that reads a name not in scope where it is resolved
-    - an expression in a `label` or a `placeholder`
-    - a literal `pattern` that will not compile
+A default follows changes to its dependencies until the first manual edit, including clearing the field. A hidden field contributes no value or validation. Its previous answer returns when it becomes visible again. A disabled field stays visible, keeps its value for submission and skips validation.
+
+If only the default fails, you can still choose from the verified options in an editable select, radio group or multiselect. The field starts empty. Choose an option to continue, or wait for the default to recover. Run shows a recovered suggestion before using it.
+
+A field’s help text stays visible when validation fails. An error takes up space only while it is displayed. Both support [inline formatting](../concepts/expressions.md#inline-formatting).
 
 ## `validate`
 
-A list of rules, so each carries its own message and "too small" and "too big" can say different things.
-
-| Field | Becomes | Meaning |
-| ----------- | ------------------- | ------- |
-| `required` | HTML attribute | Must have a value. |
-| `min` | HTML attribute | Lower bound for a number. |
-| `max` | HTML attribute | Upper bound for a number. |
-| `step` | HTML attribute | Numeric granularity. |
-| `minlength` | HTML attribute | Shortest allowed text. |
-| `maxlength` | HTML attribute | Longest allowed text. |
-| `pattern` | HTML attribute | A regular expression the value must match. |
-| `check` | server-side only | An expression that must evaluate true. |
-| `message` | the error shown | What the reader is told when this rule fails. |
+Put `required`, `min`, `max`, `step`, `minlength`, `maxlength` and `pattern` on the element itself. Each has a default message. Override individual messages by name. The server checks standard constraints first, then custom rules in order, and displays the first failure.
 
 ```toml
-[[element.validate]]
+[[element]]
+type = "text"
+name = "service"
 required = true
 minlength = 3
-message = "At least three characters."
+maxlength = 64
 
-[[element.validate]]
-check = "{{ subdomain not in taken }}"
-message = "{{ subdomain }} is already serving a preview."
+  [element.messages]
+  required = "Choose a service name."
+  minlength = "Use at least three characters."
+
+  [[element.validate]]
+  check = "{{ service not in existing_names }}"
+  message = "This service already exists."
 ```
-
-!!! warning "Only the first rule may carry constraints"
-    An element cannot have two different `max` attributes, so a constraint on a later rule is refused at load rather than quietly ignored. Put your bounds in the first rule and use `check` for everything a bound cannot express, such as two fields that have to agree.
-
-The HTML attributes are there so the browser can participate and the reader gets an answer without a round trip, not because they are the check: the server evaluates the rules too.
 
 !!! warning "A `pattern` built from an expression is not checked at load"
     klyft compiles a literal one and refuses it if it will not read. A `pattern` assembled from an expression can only be compiled once it has rendered, and one that will not read at that point matches everything rather than nothing, so the rule quietly stops applying. klyft logs it when that happens. A fixed pattern plus a `check` for the part that varies avoids the question.
@@ -250,26 +232,15 @@ The HTML attributes are there so the browser can participate and the reader gets
 
 ## `[[request]]`
 
-A call site, identical to one in a view or a klyft.
-
-| Field | Type | Meaning |
-| ---------- | ---------- | ------- |
-| `use` | request id | Which request to call. |
-| `input` | table | Wires the request's declared inputs from this form's scope. |
-| `disabled` | expression | Skip this call when true. |
-
-!!! danger "Put only reads here"
-    A form is drawn again as someone types, so a request in it fires on every keystroke. Writes belong in the klyft's `[[submit]]`, which runs once.
-
-    klyft does not check this and cannot: the method is no guide to what a request does, and a `GET` deletes things in plenty of APIs. A block written here is one you told klyft to run whenever the form draws.
+Call a file with `use`, `pass` and an optional `[request.input]` mapping. For a local request, nest `[request.send]`, `[request.response]`, `[request.poll]` and `[request.output]` as needed. Only `send` is required. An inline call has no input declaration. Set `disabled` explicitly to wait for an answer.
 
 ```toml
 [[request]]
-use = "list-environments"
-disabled = "{{ project == '' }}"
-
-[request.input]
-project = "{{ project }}"
+disabled = "{{ project == nil }}"
+  [request.send]
+  path = "/projects/{{ project.id }}/environments"
+  [request.output]
+  environments = "{{ response.data }}"
 ```
 
 ## See also

@@ -15,6 +15,7 @@ const (
 // BlockRef identifies one block in a file by which array of tables it came from
 // and its index within that array.
 type BlockRef struct {
+	Name string // individual assignment for compute blocks
 	// Kind is the array-of-tables name the block was declared under, such as
 	// "element" or "request".
 	Kind string
@@ -38,38 +39,24 @@ type BlockRef struct {
 // That behaviour belongs to the TOML library rather than to us, so it is pinned
 // by TestBlockOrder rather than assumed.
 func BlockOrder(md toml.MetaData, kinds ...string) []BlockRef {
-	wanted := make(map[string]bool, len(kinds))
-	for _, k := range kinds {
-		wanted[k] = true
-	}
-
-	seen := make(map[string]int, len(kinds))
-	var order []BlockRef
-
-	for _, key := range md.Keys() {
-		if len(key) != 1 {
-			continue
-		}
-		name := key[0]
-		if !wanted[name] {
-			continue
-		}
-		order = append(order, BlockRef{Kind: name, Index: seen[name]})
-		seen[name]++
-	}
-
-	return order
+	return ordered(md.Keys(), kinds...)
 }
 
 // TableKeys returns the keys written under a top-level table, in document
 // order.
 //
-// Relies on MetaData.Keys reporting a nested key as [table, key] in document
-// order, pinned by TestTableKeys.
+// A dotted declaration may only appear as [table, key, field]. The first
+// field determines the declaration's position, pinned by TestDottedInputs.
 func TableKeys(md toml.MetaData, table string) []string {
+	return tableKeys(md.Keys(), table)
+}
+
+func tableKeys(keys []toml.Key, table string) []string {
 	var out []string
-	for _, key := range md.Keys() {
-		if len(key) == 2 && key[0] == table {
+	seen := make(map[string]bool)
+	for _, key := range keys {
+		if len(key) >= 2 && key[0] == table && !seen[key[1]] {
+			seen[key[1]] = true
 			out = append(out, key[1])
 		}
 	}

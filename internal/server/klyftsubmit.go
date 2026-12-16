@@ -4,7 +4,8 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"strconv"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,47 +15,69 @@ import (
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
-// The write end of a klyft: the review of what was collected, the submit chain,
-// and the run it produces.
+const unavailableReviewValue = "Unavailable"
 
-// reviewItems lists what has been collected, labelled the way the forms did.
-//
-// Every step is drawn, because the review has to agree with what submit will
-// use.
-func (s *Server) reviewItems(
-	ctx context.Context, k *config.Klyft, values formValues, creds map[string]string,
-) ([]web.ReviewItem, klyftState) {
-	var out []web.ReviewItem
+func generatedReview(k *config.Klyft) bool {
+	_, custom := k.Review.(map[string]any)
+	return k.ShowsReview() && !custom
+}
 
-	_, trail := s.walkBlocks(ctx, k, len(k.Step), creds,
-		func(st klyftStep, index int, scope eval.Scope, ahead bool) {
-			if ahead {
-				return
-			}
-			elements, local := s.drawStep(ctx, st, index, values, scope, creds)
+func (st *klyftState) addReview(group string, elements []web.ElementView, steps int) {
+	start := len(st.review)
+	for i := range elements {
+		e := &elements[i]
+		if !e.Collects || e.Name == "" {
+			continue
+		}
+		if decisionUnavailable(e) {
+			st.collectionFailed = true
+		}
+		st.review = append(st.review, reviewItem(e))
+	}
+	rows := st.review[start:]
+	if steps > 1 && len(rows) > 0 && (len(rows) > 1 || rows[0].Label != group) {
+		rows[0].Group = group
+	}
+}
 
-			for i := range elements {
-				if e := &elements[i]; e.Collects && e.Name != "" {
-					out = append(out, reviewItem(e))
-				}
-			}
-			mergeScope(scope, s.formOutputs(st.form, local))
-		})
-
-	// The trail comes back so the stepper can leave out the steps the walk found
-	// disabled, without walking a second time to find them.
-	return out, klyftState{index: trail.landed, reached: trail.reached, skipped: trail.skipped}
+func (s *Server) reviewItems(k *config.Klyft, state klyftState) []web.ReviewItem {
+	rows, custom := k.Review.(map[string]any)
+	if !custom {
+		return state.review
+	}
+	out := make([]web.ReviewItem, 0, len(k.ReviewOrder))
+	for _, name := range k.ReviewOrder {
+		if state.unavailableRows[name] {
+			out = append(out, web.ReviewItem{Label: name, Value: unavailableReviewValue})
+			continue
+		}
+		if src, ok := rows[name].(string); ok {
+			value, spans := s.proseString(src, state.scope)
+			out = append(out, web.ReviewItem{Label: name, Value: value, ValueProse: spans})
+		}
+	}
+	return out
 }
 
 func reviewItem(e *web.ElementView) web.ReviewItem {
+	if decisionUnavailable(e) {
+		return web.ReviewItem{Label: elementLabel(e), Value: unavailableReviewValue}
+	}
 	value := e.Value
 	switch e.Kind {
-	case string(config.ElementMultiselect):
-		// The only kind whose every value is part of the answer.
-		value = strings.Join(e.Values, ", ")
+	case string(config.ElementMultiselect), string(config.ElementSelect), string(config.ElementRadio):
+		var selected []string
+		for _, o := range e.Options {
+			if o.Selected {
+				selected = append(selected, o.Label)
+			}
+		}
+		value = strings.Join(selected, ", ")
 	case string(config.ElementToggle):
-		// Off is an answer, so it renders as a value rather than as nothing.
-		value = strconv.FormatBool(e.Checked)
+		value = "No"
+		if e.Checked {
+			value = "Yes"
+		}
 	}
 
 	return web.ReviewItem{
@@ -89,7 +112,7 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, _, _, err := s.formState(w, r)
+	values, from, _, err := formState(w, r)
 	if err != nil {
 		// Before anything is started. A submit is the one place a klyft writes,
 		// and firing it on answers klyft could not read would run it with none.
@@ -97,10 +120,28 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Every step, not just the last one. Reaching submit means passing each gate
-	// on the way, but nothing forces a caller to have walked the flow at all.
-	if bad := s.firstIncompleteStep(r, k, values, len(k.Step)); bad.Step >= 0 {
-		s.renderKlyft(w, r, k, values, bad.Step, false, bad)
+	if _, missing := s.klyftInputs(k, values); missing != "" {
+		http.Error(w, "missing required input "+missing, http.StatusBadRequest)
+		return
+	}
+	// Revalidate the steps leading to Run, including the one it came from.
+	creds := s.credentials(r)
+	walked := s.walkKlyft(r.Context(), k, values, submitTarget(k, from), creds)
+	// A debounced edit or a fresh collection result can change the
+	// final step or prompt after the browser displayed it. Ask again
+	// using this walk, including any validation errors.
+	step := walked.landingStep(k)
+	// A reload can replace the last input step with review at the
+	// very same index. Only the review page carries this marker.
+	stepChanged := from != step || k.ShowsReview() && r.PostForm.Get(reviewField) != "1"
+	for _, index := range walked.skipped {
+		if values.Has(shownField(index)) {
+			stepChanged = true
+		}
+	}
+	if walked.index >= 0 || stepChanged || walked.collectionFailed || r.PostForm.Get(confirmationField) != walked.confirmationID() {
+		walked.submitChanged = walked.bad.Step < 0
+		s.renderKlyft(w, r, k, values, step, walked)
 		return
 	}
 
@@ -110,17 +151,16 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	creds := s.credentials(r)
-	plan := make([]string, 0, len(k.Submit))
-	for i := range k.Submit {
-		plan = append(plan, k.Submit[i].Use)
-	}
-	s.runs.StartKlyft(runID, k.ID, klyftTitle(k), plan)
+	s.runs.StartKlyft(runID, k, repeatKlyftHref(k, values))
 
 	// Detached from the request context: the flow outlives the click that
 	// started it, and abandoning it because the browser navigated away would
 	// leave an operation half done upstream.
-	go s.runSubmit(runID, k, values, creds)
+	var owner string
+	if k.HasOneTime() {
+		owner = ensureResultOwner(w, r)
+	}
+	go s.runSubmit(context.WithoutCancel(r.Context()), runID, k, walked.scope, creds, owner)
 
 	// The run panel follows every run, however it was started, so the trigger
 	// goes out here as well as the screen. Without it a submit would be the one
@@ -131,6 +171,24 @@ func (s *Server) handleKlyftSubmit(w http.ResponseWriter, r *http.Request) {
 	// user somewhere: there is nothing more to fill in, Back and Run would both
 	// be wrong, and what they need now is to watch it happen.
 	s.renderRun(w, r, k, runID)
+}
+
+// Only carry explicit launch parameters. Resolved defaults can contain
+// environment values, and the collected scope includes the form answers.
+func repeatKlyftHref(k *config.Klyft, values formValues) string {
+	query := url.Values{}
+	for _, name := range k.InputOrder {
+		if values.Has(inputPrefix + name) {
+			query.Set(name, values.One(inputPrefix+name))
+		} else if k.Input[name].Required && !k.Input[name].AnswersItself() {
+			return ""
+		}
+	}
+	path := "/klyfts/" + routeID(k.ID)
+	if len(query) == 0 {
+		return path
+	}
+	return path + "?" + query.Encode()
 }
 
 // handleKlyftRun renders a run in progress, polled by the page it replaced.
@@ -146,7 +204,7 @@ func (s *Server) handleKlyftRun(w http.ResponseWriter, r *http.Request) {
 // renderRun draws a run's progress.
 func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Klyft, runID string) {
 	view := &web.KlyftView{
-		ID:      k.ID,
+		ID:      routeID(k.ID),
 		Title:   klyftTitle(k),
 		RunID:   runID,
 		Running: true,
@@ -160,15 +218,25 @@ func (s *Server) renderRun(w http.ResponseWriter, r *http.Request, k *config.Kly
 		// failure it claimed the work went wrong, which klyft cannot know.
 		view.RunDone = true
 		view.RunGone = true
+		view.RepeatHref = repeatKlyftHref(k, nil)
 	} else {
 		view.RunDone = rec.Done()
 		view.RunOutcome = rec.Outcome
 		view.RunMessage = rec.Message
 		view.RunSteps = runStepViews(rec.Steps)
 		view.ResultHref = s.resultHref(rec)
+		view.RepeatHref = rec.repeatHref
 	}
 
-	page := s.page(r, view.Title, "/klyfts/"+k.ID)
+	// Even moving the spinner to a new parent can restart its animation.
+	// While polling, leave the heading mounted and replace just the list.
+	// The first render and every terminal state still swap the whole page.
+	if !view.RunDone && r.Method == http.MethodGet && r.Header.Get("HX-Trigger") == "run-steps" {
+		w.Header().Set("HX-Retarget", "#run-steps")
+		w.Header().Set("HX-Reselect", "#run-steps")
+	}
+
+	page := s.page(r, view.Title, "/klyfts/"+view.ID)
 	page.Klyft = view
 
 	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
@@ -190,13 +258,6 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !k.HasResult() {
-		s.renderMessage(w, r, http.StatusNotFound, "This klyft records no result",
-			"Its config declares no [meta] keys besides a title, so there is nothing to show.",
-			"The run screen has what happened.")
-		return
-	}
-
 	runID := r.PathValue("run")
 	rec, found := s.klyftRun(k, runID)
 	if !found {
@@ -204,10 +265,17 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rec.hasResult {
+		s.renderMessage(w, r, http.StatusNotFound, "This klyft records no result",
+			"Its config declares no [meta] keys besides a title, so there is nothing to show.",
+			"The run screen has what happened.")
+		return
+	}
+
 	// A run still going has no result yet, which is not an error: the run page
 	// shows the progress and offers the result once there is one.
 	if !rec.Done() {
-		http.Redirect(w, r, "/klyfts/"+k.ID+"/run/"+runID, http.StatusSeeOther)
+		http.Redirect(w, r, "/klyfts/"+routeID(k.ID)+"/run/"+runID, http.StatusSeeOther)
 		return
 	}
 
@@ -220,21 +288,23 @@ func (s *Server) handleKlyftResult(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := &web.KlyftView{
-		ID:         k.ID,
+		ID:         routeID(k.ID),
 		Title:      heading,
 		RunID:      runID,
 		IsResult:   true,
+		RepeatHref: rec.repeatHref,
 		RunDone:    true,
 		RunOutcome: rec.Outcome,
 		RunMessage: rec.Message,
 		RunBadge:   web.BadgeClassForOutcome(rec.Outcome),
 	}
 	for _, d := range rec.Details {
-		view.Result = append(view.Result, web.ReviewItem{Label: d.Name, Value: d.Value})
+		view.Result = append(view.Result, web.ReviewItem{Label: d.Name, Value: d.Value, Copy: slices.Contains(rec.copyFields, d.Name)})
 	}
+	view.OneTime = s.runs.privateFields(runID, resultOwner(r))
 	view.RunSteps = runStepViews(rec.Steps)
 
-	page := s.page(r, klyftTitle(k), "/klyfts/"+k.ID)
+	page := s.page(r, klyftTitle(k), "/klyfts/"+view.ID)
 	page.Klyft = view
 
 	if err := s.tmpl.Render(w, http.StatusOK, "klyft", page); err != nil {
@@ -262,7 +332,7 @@ func (s *Server) resultHref(rec *Run) string {
 		return ""
 	}
 	k, ok := s.conf().Klyft[rec.Request]
-	if !ok || !k.HasResult() {
+	if !ok || !rec.hasResult {
 		return ""
 	}
 	return klyftResultHref(k, rec.ID)
@@ -274,7 +344,7 @@ const klyftResultPrefix = "/klyfts/"
 
 // klyftResultHref is where a finished run's result screen lives.
 func klyftResultHref(k *config.Klyft, runID string) string {
-	return klyftResultPrefix + k.ID + "/result/" + runID
+	return klyftResultPrefix + routeID(k.ID) + "/result/" + runID
 }
 
 // klyftRun fetches a run and refuses one that belongs to something else.
@@ -315,19 +385,15 @@ func roundElapsed(d time.Duration) string {
 	return d.Round(time.Millisecond).String()
 }
 
-// runSubmit executes the submit chain, stopping at the first failure.
+// runSubmit executes the submit chain, following the on_error policy of each call.
 //
 // Whatever was created stays. klyft does not attempt to undo, because a
 // rollback can fail too and a half-undone flow is harder to reason about than a
 // half-done one. The run panel says exactly which request failed.
-func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, creds map[string]string) {
+func (s *Server) runSubmit(ctx context.Context, runID string, k *config.Klyft, scope eval.Scope, creds map[string]string, owner string) {
 	// No deadline of its own: one ceiling here was the budget for the whole
 	// chain, so a slow first step left the second almost none.
-	ctx := context.Background()
 
-	// Request blocks run again rather than trusting what the browser posted
-	// back: a next free id is only true at the moment it is asked for.
-	scope := s.walkKlyft(ctx, k, values, len(k.Step), creds).scope
 	exec := s.executorFor(creds)
 
 	// Named now rather than at the end: the panel is watching, and the klyft's
@@ -337,11 +403,24 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 		s.runs.Rename(runID, title)
 	}
 
+	exec.Submitting = true
+	private := &privateResults{owner: owner}
 	last := &run.Result{Outcome: run.OutcomeOK}
-	for i := range k.Submit {
+	var failure *run.Result
+	succeeded := false
+	for _, ref := range k.Submission {
+		if ref.Kind == config.BlockCompute {
+			s.compute(bindings{values: scope}, ref, k.Compute)
+			continue
+		}
+		i := ref.Index
 		call := &k.Submit[i]
 
 		target, ok := s.conf().Request[call.Use]
+		if call.Target != nil {
+			target = call.Target
+			ok = true
+		}
 		if !ok {
 			continue
 		}
@@ -351,8 +430,9 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 			s.runs.StepStarted(runID, call.Use)
 			s.runs.StepFinished(runID, RunStep{
 				Request: call.Use,
+				Title:   exec.SkippedTitle(target, call.Input, scope),
 				Outcome: string(run.OutcomeSkipped),
-				Message: "disabled",
+				Message: "This step was disabled for this run.",
 			})
 			continue
 		}
@@ -387,11 +467,24 @@ func (s *Server) runSubmit(runID string, k *config.Klyft, values formValues, cre
 		}
 		if res.Outcome != run.OutcomeOK {
 			res.Message = call.Use + ": " + res.Message
+			failure = res
+			if call.OnError == "continue" {
+				continue
+			}
 			break
 		}
+		succeeded = true
+		private.collect(call, res)
 		maps.Copy(scope, res.Outputs)
 	}
 
+	if failure != nil {
+		last = failure
+		if succeeded {
+			last.Outcome = run.OutcomePartial
+		}
+	}
 	s.runs.DropPending(runID)
+	s.runs.keepPrivate(runID, private)
 	s.runs.FinishKlyft(runID, last, exec.RenderDetails(k.Meta, k.MetaKeys(), scope))
 }

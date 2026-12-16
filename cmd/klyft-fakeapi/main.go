@@ -10,6 +10,7 @@
 package main
 
 import (
+	cryptorand "crypto/rand"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -54,16 +55,20 @@ type deployment struct {
 	Version     string `json:"version"`
 	Status      string `json:"status"`
 	Deployed    string `json:"deployed"`
+
+	// Only the latest action can change the row. Older tasks remain pollable.
+	pending *task
 }
 
 // task is an operation that outlives its response, so klyft's poll loop has
 // something to wait on.
 type task struct {
-	ID    string
-	State string
-	OK    bool
-	Done  time.Time
+	ID   string
+	OK   bool
+	Done time.Time
 }
+
+func (t *task) finished(now time.Time) bool { return !now.Before(t.Done) }
 
 type fake struct {
 	mu          sync.Mutex
@@ -190,12 +195,12 @@ func (f *fake) routes() *http.ServeMux {
 		f.act(w, r.PathValue("id"), "building")
 	})
 	mux.HandleFunc("POST /v1/deployments/{id}/rollback", func(w http.ResponseWriter, r *http.Request) {
-		f.act(w, r.PathValue("id"), "live")
+		f.act(w, r.PathValue("id"), "rolling back")
 	})
 	mux.HandleFunc("POST /v1/projects/{project}/environments/{environment}/migrations",
 		func(w http.ResponseWriter, _ *http.Request) {
 			f.mu.Lock()
-			id := f.startTaskLocked(3 * time.Second)
+			id := f.startTaskLocked(3 * time.Second).ID
 			f.mu.Unlock()
 			f.data(w, map[string]any{"task": id})
 		})
@@ -300,10 +305,19 @@ func (f *fake) listDeployments(w http.ResponseWriter, project string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	// A deployment finishes on schedule even if nobody polls its task.
+	now := time.Now()
 	out := make([]any, 0, len(f.deployments))
 	for _, d := range f.deployments {
 		if project != "" && d.Project != project {
 			continue
+		}
+		if d.pending != nil && d.pending.finished(now) {
+			d.Status = "live"
+			if !d.pending.OK {
+				d.Status = "failed"
+			}
+			d.pending = nil
 		}
 		out = append(out, d)
 	}
@@ -323,16 +337,22 @@ func (f *fake) deploy(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	build := f.startTaskLocked(4 * time.Second)
+	id := "dep_" + cryptorand.Text()[:12]
 	f.deployments = append(f.deployments, &deployment{
-		ID:          fmt.Sprintf("dep_%04x", rand.Uint32()&0xffff),
+		ID:          id,
 		Service:     str(body, "service"),
 		Project:     str(body, "project"),
 		Environment: str(body, "environment"),
 		Version:     str(body, "version"),
 		Status:      "building",
 		Deployed:    "just now",
+		pending:     build,
 	})
-	f.data(w, map[string]any{"task": f.startTaskLocked(4 * time.Second)})
+	// Only the create response carries the demo key. Neither the deployment
+	// nor its pollable task retains a copy.
+	w.Header().Set("Cache-Control", "no-store")
+	f.data(w, map[string]any{"task": build.ID, "id": id, "api_key": "skiff_demo_" + cryptorand.Text()})
 }
 
 // act redeploys or rolls back, moving the deployment to a new status.
@@ -340,34 +360,27 @@ func (f *fake) act(w http.ResponseWriter, id, status string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	action := f.startTaskLocked(3 * time.Second)
 	if i := slices.IndexFunc(f.deployments, func(d *deployment) bool { return d.ID == id }); i >= 0 {
-		f.deployments[i].Status = status
-		f.deployments[i].Deployed = "just now"
+		d := f.deployments[i]
+		d.Status = status
+		d.Deployed = "just now"
+		d.pending = action
 	}
-	f.data(w, map[string]any{"task": f.startTaskLocked(3 * time.Second)})
+	f.data(w, map[string]any{"task": action.ID})
 }
 
 // startTaskLocked registers an operation that finishes a few seconds out, so a
 // poll loop actually polls rather than completing on its first look.
-func (f *fake) startTaskLocked(after time.Duration) string {
+func (f *fake) startTaskLocked(after time.Duration) *task {
 	id := fmt.Sprintf("tsk_%08x", rand.Uint32())
-	f.tasks[id] = &task{ID: id, State: "running", OK: true, Done: time.Now().Add(after)}
-	return id
+	f.tasks[id] = &task{ID: id, OK: true, Done: time.Now().Add(after)}
+	return f.tasks[id]
 }
 
 func (f *fake) taskState(w http.ResponseWriter, id string) {
-	// Copied out under the lock. Two tabs polling the same task otherwise race
-	// the write below against each other's read.
 	f.mu.Lock()
 	t, ok := f.tasks[id]
-	var state string
-	var okFlag bool
-	if ok {
-		if time.Now().After(t.Done) {
-			t.State = "finished"
-		}
-		state, okFlag = t.State, t.OK
-	}
 	f.mu.Unlock()
 
 	if !ok {
@@ -375,7 +388,11 @@ func (f *fake) taskState(w http.ResponseWriter, id string) {
 		f.write(w, map[string]any{"message": "no such task: " + id})
 		return
 	}
-	f.data(w, map[string]any{"id": id, "state": state, "ok": okFlag})
+	state := "running"
+	if t.finished(time.Now()) {
+		state = "finished"
+	}
+	f.data(w, map[string]any{"id": id, "state": state, "ok": t.OK})
 }
 
 // data wraps a payload under a "data" key, the way plenty of real APIs do. It

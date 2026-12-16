@@ -42,6 +42,8 @@ const (
 	OutcomeOK Outcome = "ok"
 	// OutcomeFailed means it ran and the result was not a success.
 	OutcomeFailed Outcome = "failed"
+	// OutcomePartial records a chain with both successes and failures.
+	OutcomePartial Outcome = "partial failure"
 	// OutcomeTimedOut means klyft stopped waiting. The operation may well still
 	// be running upstream, which is why this is not called "cancelled".
 	OutcomeTimedOut Outcome = "timed out"
@@ -54,11 +56,20 @@ const (
 // Result is what one request produced.
 type Result struct {
 	Outcome Outcome
+	// Disabled distinguishes a deliberate opt-out from a required input
+	// that has not resolved yet. Both have OutcomeSkipped.
+	Disabled bool
+	// Defaulted records the inputs that used expression defaults when
+	// evaluating a collection request's opt-out. Never retain their values.
+	Defaulted map[string]bool
 	// Status is the HTTP status code, or 0 when no response was received.
 	Status int
 	// Outputs are the values the request declared, ready to merge into the
 	// caller's state.
 	Outputs map[string]any
+	// A redacted output can be shown as such, but must never be handed
+	// to the user as an exact copy of a newly issued value.
+	redactedOutputs []string
 	// Message explains a failure in the upstream's own words where possible.
 	Message string
 	// Polls counts how many times klyft asked whether the operation had
@@ -85,14 +96,17 @@ type Detail struct {
 
 // Executor performs built requests against an upstream.
 type Executor struct {
-	builder *Builder
-	cache   *eval.Cache
-	global  *config.Global
-	lookup  func(id string) *config.Request
+	// Submitting makes missing required inputs errors instead of waiting for user input.
+	Submitting bool
+	builder    *Builder
+	cache      *eval.Cache
+	global     *config.Global
+	lookup     func(id string) *config.Request
 
-	// secrets are the credential values, kept so they can be scrubbed back out
-	// of anything klyft reports. See redact.
-	secrets []string
+	// Diagnostics mask both lists. Only secrets must be removed from data:
+	// a visible username can also be a perfectly valid project or item ID.
+	secrets   []string
+	usernames []string
 
 	// clients are memoised per TLS setting, because a config may legitimately
 	// mix a self-signed upstream with a public API and each needs its own
@@ -134,7 +148,6 @@ func NewExecutor(
 		cache:     cache,
 		global:    global,
 		lookup:    lookup,
-		secrets:   secretValues(credentials),
 		verifying: &http.Client{CheckRedirect: refuseCrossHostRedirect},
 		skipping: &http.Client{
 			CheckRedirect: refuseCrossHostRedirect,
@@ -148,6 +161,7 @@ func NewExecutor(
 		now:   time.Now,
 		sleep: sleepCtx,
 	}
+	e.maskCredentials(credentials)
 	e.builder.noteSecret = e.noteSecret
 	return e
 }
@@ -156,20 +170,28 @@ func NewExecutor(
 func (e *Executor) Do(
 	ctx context.Context, r *config.Request, wiring map[string]config.Expr, scope eval.Scope,
 ) *Result {
-	return e.run(ctx, r, scope,
-		func() (eval.Scope, error) { return e.builder.resolveInputs(r, wiring, scope, nil) },
+	var defaults map[string]bool
+	if !e.Submitting && !r.Disabled.IsZero() {
+		defaults = make(map[string]bool)
+	}
+	res := e.run(ctx, r,
+		func() (eval.Scope, error) { return e.builder.resolveInputs(r, wiring, scope, nil, defaults) },
 		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
+	if res.Disabled {
+		res.Defaulted = defaults
+	}
+	return res
 }
 
 // DoSupplied runs a request whose inputs are already values rather than
 // expressions. See [Builder.BuildSupplied].
 func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eval.Scope) *Result {
-	return e.run(ctx, r, inputs,
-		func() (eval.Scope, error) { return e.builder.resolveInputs(r, nil, inputs, inputs) },
+	return e.run(ctx, r,
+		func() (eval.Scope, error) { return e.builder.resolveInputs(r, nil, inputs, inputs, nil) },
 		func(local eval.Scope) (*Built, error) { return e.builder.buildWith(r, local) })
 }
 
-// run reports what one request did, with every credential value scrubbed out.
+// run scrubs every credential from a request's diagnostic message.
 //
 // A message reaches the journal and the browser's storage, and a credential
 // attached to the query string is part of the URL, which lands in a transport
@@ -177,23 +199,26 @@ func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eva
 // underneath it. Scrubbing the values is the only thing that catches both, and
 // it covers an upstream that echoes a key back in its error body too.
 func (e *Executor) run(
-	ctx context.Context, r *config.Request, scope eval.Scope,
+	ctx context.Context, r *config.Request,
 	inputs func() (eval.Scope, error), build func(eval.Scope) (*Built, error),
 ) *Result {
-	res := e.execute(ctx, r, scope, inputs, build)
+	res := e.execute(ctx, r, inputs, build)
 	res.Message = e.redact(res.Message)
 	return res
 }
 
 func (e *Executor) execute(
-	ctx context.Context, r *config.Request, scope eval.Scope,
+	ctx context.Context, r *config.Request,
 	inputs func() (eval.Scope, error), build func(eval.Scope) (*Built, error),
 ) *Result {
 	start := e.now()
 	res := &Result{Outputs: map[string]any{}}
 
-	resolved, local, stop := e.settle(r, scope, start, res, inputs)
+	resolved, local, stop := e.settle(r, start, res, inputs)
 	if stop != nil {
+		if e.Submitting && stop.Outcome == OutcomeSkipped {
+			stop.Title = e.availableTitle(r, local)
+		}
 		return stop
 	}
 
@@ -219,7 +244,7 @@ func (e *Executor) execute(
 	// paths below: a run that went wrong is the one somebody most wants named.
 	e.describe(r, local, res)
 
-	ok, err := e.succeeded(r.Send.Success, local, status)
+	ok, err := e.succeeded(r.Response.Success, local, status)
 	if err != nil {
 		return e.fail(res, start, "%v", err)
 	}
@@ -230,10 +255,11 @@ func (e *Executor) execute(
 		return res
 	}
 
-	if r.Send.Poll != nil {
+	if r.Poll != nil {
 		if err := e.poll(ctx, r, local, res); err != nil {
 			return e.fail(res, start, "%v", err)
 		}
+		e.describe(r, local, res)
 		if res.Outcome != OutcomeOK {
 			res.Elapsed = e.now().Sub(start)
 			return res
@@ -256,7 +282,7 @@ func (e *Executor) execute(
 func (e *Executor) failureMessage(
 	r *config.Request, scope eval.Scope, body []byte, status int,
 ) string {
-	if text := e.configMessage(r.Send.Error, scope); text != "" {
+	if text := e.configMessage(r.Response.Error, scope); text != "" {
 		return statusMessage(status, text)
 	}
 	return statusMessage(status, string(body))
@@ -315,16 +341,23 @@ func (e *Executor) lookupRequest(id string) *config.Request {
 	return e.lookup(id)
 }
 
-// alwaysDisabled reports whether a condition is off whatever anything holds.
-func (e *Executor) alwaysDisabled(disabled config.Expr) bool {
+// After input resolution fails, only the request's constants are known.
+// Missing names evaluate to nil, so testing mode != 'x' without mode would
+// turn an input error into a skip and let the submit chain continue.
+func (e *Executor) disabledByConstants(disabled config.Expr, constants eval.Scope) bool {
 	if disabled.IsZero() {
 		return false
 	}
 	t, err := e.cache.Get(string(disabled))
-	if err != nil || len(t.Deps()) > 0 {
+	if err != nil {
 		return false
 	}
-	off, err := e.cache.EvalBool(string(disabled), eval.Scope{})
+	for _, name := range t.Deps() {
+		if _, known := constants[name]; !known {
+			return false
+		}
+	}
+	off, err := t.EvalBool(constants)
 	return err == nil && off
 }
 
@@ -339,21 +372,19 @@ func (e *Executor) alwaysDisabled(disabled config.Expr) bool {
 // Returns a result when nothing more should happen, which is ordinary rather
 // than a failure: a value nobody has chosen yet, or a request turned off.
 func (e *Executor) settle(
-	r *config.Request, scope eval.Scope, start time.Time, res *Result,
+	r *config.Request, start time.Time, res *Result,
 	inputs func() (eval.Scope, error),
 ) (resolved, local eval.Scope, stop *Result) {
 	resolved, err := inputs()
 	if err != nil {
-		// Only a condition that reads nothing at all. `disabled` reads the
-		// request's own inputs and those are what just failed, and an unknown
-		// name evaluates to nil here rather than refusing, so `{{ mode != 'x' }}`
-		// would come back true against an empty scope and hide the failure.
-		if e.alwaysDisabled(r.Disabled) {
-			return nil, nil, e.skip(res, start, "disabled")
+		constants := e.global.LocalScope(r.Constants)
+		if e.disabledByConstants(r.Disabled, constants) {
+			res.Disabled = true
+			return nil, constants, e.skip(res, start, "This request was disabled for this run.")
 		}
 		// Not an error: the value simply is not chosen yet. Skipping is what
 		// keeps the chain running end to end and the page rendering.
-		if errors.Is(err, ErrMissingRequired) {
+		if !e.Submitting && errors.Is(err, ErrMissingRequired) {
 			return nil, nil, e.skip(res, start, err.Error())
 		}
 		return nil, nil, e.fail(res, start, "%v", err)
@@ -363,14 +394,15 @@ func (e *Executor) settle(
 	// says what it reads; its success condition, its outputs and its poll block
 	// are all part of it, so they see those names rather than having to hope the
 	// caller spelled them the same way.
-	local = withInputs(scope, resolved)
+	local = withInputs(nil, resolved)
 
 	off, err := e.cache.EvalBool(string(r.Disabled), local)
 	if err != nil {
 		return nil, nil, e.fail(res, start, "evaluating disabled: %v", err)
 	}
 	if off {
-		return nil, nil, e.skip(res, start, "disabled")
+		res.Disabled = true
+		return nil, local, e.skip(res, start, "This request was disabled for this run.")
 	}
 	return resolved, local, nil
 }

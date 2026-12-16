@@ -200,7 +200,7 @@ func TestCrossReferences(t *testing.T) {
 method = "POST"
 path = "/x"
 
-[send.poll]
+[poll]
 use = "nope"
 until = "{{ poll.done }}"
 `,
@@ -216,12 +216,36 @@ until = "{{ poll.done }}"
 method = "POST"
 path = "/x"
 
-[send.poll]
+[poll]
 use = "r"
 until = "{{ poll.done }}"
 `,
 			},
 			want: "would never terminate",
+		},
+		{
+			name: "target outputs would depend on a second poll",
+			files: map[string]string{
+				"klyft.toml": minimalGlobal,
+				"requests/start.toml": `
+[send]
+path = "/start"
+[poll]
+use = "status"
+until = "{{ poll.done == true }}"
+`,
+				"requests/status.toml": `
+[send]
+path = "/status"
+[poll]
+until = "{{ true }}"
+[poll.send]
+path = "/ready"
+[output]
+done = "{{ poll.response.done }}"
+`,
+			},
+			want: `poll uses request "status", which has its own poll block`,
 		},
 		{
 			name: "async request with no until condition",
@@ -233,7 +257,7 @@ until = "{{ poll.done }}"
 method = "POST"
 path = "/x"
 
-[send.poll]
+[poll]
 use = "s"
 `,
 			},
@@ -278,12 +302,11 @@ path = "/x/{{ project }}"
 	}
 }
 
-// TestRequiredInputSatisfiedByDefault checks that a default, a fixed value, or
+// TestRequiredInputSatisfiedByDefault checks that a default or
 // an env var each satisfy a requirement without the caller saying anything.
 func TestRequiredInputSatisfiedByDefault(t *testing.T) {
 	for _, satisfier := range []string{
 		`project = { required = true, default = "atlas" }`,
-		`project = { required = true, value = "atlas" }`,
 		`project = { required = true, env = "KLYFT_PROJECT" }`,
 	} {
 		t.Run(satisfier, func(t *testing.T) {
@@ -364,7 +387,7 @@ label = "Cores"
   message = "too many"
 `,
 	})
-	wantError(t, ds, "validate rule 2 sets max")
+	wantError(t, ds, "element.validate.max")
 }
 
 func TestElementChecks(t *testing.T) {
@@ -395,10 +418,10 @@ func TestElementChecks(t *testing.T) {
 			want: `duplicate element name "a"`,
 		},
 		{
-			name: "option_label without option_value",
+			name: "an option expression reads an unknown name",
 			element: "[[element]]\nname = \"a\"\ntype = \"select\"\n" +
-				"options = \"{{ [1,2] }}\"\noption_label = \"name\"\n",
-			want: "sets option_label without option_value",
+				"options = \"{{ [1,2] }}\"\noption_label = \"{{ typo }}\"\n",
+			want: "reads \"typo\"",
 		},
 	}
 
@@ -891,6 +914,7 @@ source = "{{ [] }}"
 
   [[widget.column]]
   label = "Delete"
+  type = "button"
   request = "destroy"
   style = "destructive"
   confirm = "{{ ((( }}"
@@ -999,7 +1023,7 @@ source = "{{ [] }}"
 	}
 }
 
-// A form's inputs settle in name order, so a default reads the siblings settled
+// A form's inputs settle in declaration order, so a default reads the siblings settled
 // before it and nothing else, whether or not the step wires them. Reading the
 // step's wiring first instead would make the same form file answer differently
 // depending on which klyft called it.
@@ -1046,19 +1070,17 @@ func TestAPatternThatWillNotCompileIsRefused(t *testing.T) {
 	wantError(t, loadAndValidate(t, map[string]string{
 		"klyft.toml": minimalGlobal,
 		"forms/f.toml": "[[element]]\nname = \"a\"\ntype = \"text\"\nlabel = \"A\"\n\n" +
-			"[[element.validate]]\npattern = \"a(b\"\n",
+			"pattern = \"a(b\"\n",
 	}), "will not compile")
 }
 
-// Opening a klyft prefills its first step, so a name matching no control there
-// is carried along the flow and never seen.
-func TestAKlyftButtonPrefillsAControlThatExists(t *testing.T) {
+func TestKlyftButtonsWireDeclaredInputs(t *testing.T) {
 	files := func(wire string) map[string]string {
 		return map[string]string{
 			"klyft.toml": minimalGlobal,
 			"forms/f.toml": "[[element]]\nname = \"hostname\"\ntype = \"text\"\nlabel = \"H\"\n\n" +
 				"[output]\nhostname = \"{{ hostname }}\"\n",
-			"klyfts/k.toml": "title = \"K\"\n\n[[step]]\nform = \"f\"\n",
+			"klyfts/k.toml": "title = \"K\"\n[input]\nhostname = {}\n[[step]]\nform = \"f\"\n",
 			"views/v.toml": "title = \"V\"\n\n[[widget]]\ntype = \"button\"\nlabel = \"Open\"\nklyft = \"k\"\n\n" +
 				"[widget.input]\n" + wire + "\n",
 		}
@@ -1066,7 +1088,7 @@ func TestAKlyftButtonPrefillsAControlThatExists(t *testing.T) {
 
 	wantNoErrors(t, loadAndValidate(t, files(`hostname = "{{ 'web-01' }}"`)))
 	wantError(t, loadAndValidate(t, files(`hostnmae = "{{ 'web-01' }}"`)),
-		"is not a control on the first step")
+		"is not one of its inputs")
 }
 
 // A widget is not drawn per row, so nothing puts a row in scope for one. A
@@ -1134,7 +1156,7 @@ value = "{{ credential.api }}"
 
 	wantError(t, loadAndValidate(t, files(
 		"[input]\nleak = { value = \"{{ credential.api }}\" }\n\n[send]\npath = \"/x\"\n")),
-		`reads "credential"`)
+		`unknown key "input.leak.value"`)
 	wantError(t, loadAndValidate(t, files(
 		"[input]\nleak = { default = \"{{ credential.api }}\" }\n\n[send]\npath = \"/x\"\n")),
 		`reads "credential"`)
@@ -1200,8 +1222,8 @@ source = "{{ [] }}"
   [[widget.column]]
   label = "S"
   type = "badge"
-  value = "{{ status }}"
-  tone = "{{ status == 'live' ? 'good' : 'nonsense' }}"
+  value = "{{ row.status }}"
+  tone = "{{ row.status == 'live' ? 'good' : 'nonsense' }}"
 `,
 	}))
 }
@@ -1360,7 +1382,7 @@ row_name = "{{ service +++ }}"
 type = "stat"
 label = "S"
 value = "{{ 1 }}"
-row_name = "{{ service }}"
+row_name = "{{ row.service }}"
 `)), "sets a row_name, which only a bar, sparkline or table reads")
 
 	// A row name reading the row is the ordinary case and must survive.
@@ -1368,7 +1390,7 @@ row_name = "{{ service }}"
 [[widget]]
 type = "table"
 source = "{{ [] }}"
-row_name = "{{ service }}"
+row_name = "{{ row.service }}"
 `)))
 }
 
@@ -1510,11 +1532,7 @@ value = "{{ credential.tok }}"
 	wantNoErrors(t, loadAndValidate(t, files("")))
 }
 
-// option_value alone works: the runtime reads that field and falls back to the
-// value for the label, which is the ordinary "show the id" config. Only
-// option_label alone cannot work, because an object with no value field is
-// skipped and the select comes out empty.
-func TestOnlyOptionLabelIsRefusedAndOnlyOptionValueIsNot(t *testing.T) {
+func TestObjectOptionsRequireAKey(t *testing.T) {
 	files := func(keys string) map[string]string {
 		return map[string]string{
 			"klyft.toml": minimalGlobal,
@@ -1523,13 +1541,13 @@ func TestOnlyOptionLabelIsRefusedAndOnlyOptionValueIsNot(t *testing.T) {
 name = "svc"
 type = "select"
 label = "Service"
-options = "{{ [{'id': 'a1'}] }}"
+options = [{id = "a1"}]
 ` + keys + `
 `,
 		}
 	}
-	wantNoErrors(t, loadAndValidate(t, files(`option_value = "id"`)))
-	wantError(t, loadAndValidate(t, files(`option_label = "name"`)), "option_label")
+	wantNoErrors(t, loadAndValidate(t, files(`option_key = "{{ option.id }}"`)))
+	wantError(t, loadAndValidate(t, files(`option_label = "{{ option.name }}"`)), "option_key")
 }
 
 // A port klyft cannot bind is a line that says something and does another: it

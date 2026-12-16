@@ -7,18 +7,13 @@ import (
 
 // formValues is everything the browser posted, keyed by name.
 //
-// A slice per name rather than a single string, because two controls genuinely
-// need different things from the same map. A toggle posts a hidden companion
-// followed by the box itself and wants the last value; a multiselect posts one
-// entry per chosen option and wants all of them. Collapsing to a string at
-// parse time made the second impossible: only the last option ever survived,
-// so a multiselect could never hold more than one value.
+// A multiselect posts one entry per chosen option. Toggles and radio
+// groups can post an empty fallback alongside the checked value. Keep all
+// entries until the control can interpret them.
 type formValues map[string][]string
 
-// One returns the effective single value: the last posted.
-//
-// Last rather than first is the toggle rule. The hidden companion is written
-// before the box, so reading the first would make every toggle read as off.
+// One returns the last posted value. Controls with empty fallbacks use
+// All to resolve the checked value regardless of serialization order.
 func (v formValues) One(name string) string {
 	got := v[name]
 	if len(got) == 0 {

@@ -97,18 +97,18 @@ func (s *Server) routes() {
 
 	s.router.HandleFunc("GET /favicon.svg", s.handleFavicon)
 	s.router.HandleFunc("GET /{$}", s.handleIndex)
-	s.router.HandleFunc("GET /views/{id}", pageOnly(s.handleView))
-	s.router.HandleFunc("GET /klyfts/{id}", pageOnly(s.handleKlyft))
-	s.router.HandleFunc("POST /klyfts/{id}", sameSiteOnly(s.handleKlyft))
-	s.router.HandleFunc("POST /klyfts/{id}/submit", sameSiteOnly(s.handleKlyftSubmit))
-	s.router.HandleFunc("GET /klyfts/{id}/run/{run}", s.handleKlyftRun)
-	s.router.HandleFunc("GET /klyfts/{id}/result/{run}", s.handleKlyftResult)
+	s.router.HandleFunc("GET /views/{id...}", pageOnly(s.handleView))
+	s.router.HandleFunc("POST /views/{id...}", sameSiteOnly(s.handleView))
+	s.router.HandleFunc("GET /klyfts/{id...}", s.routeKlyft)
+	s.router.HandleFunc("POST /klyfts/{id...}", sameSiteOnly(s.routeKlyft))
 	s.router.HandleFunc("GET /unlock", s.handleUnlockForm)
 	s.router.HandleFunc("POST /unlock", sameSiteOnly(s.handleUnlockSubmit))
+	s.router.HandleFunc("POST /once/{run}/{index}", sameSiteOnly(s.handleClaim))
 	s.router.HandleFunc("POST /forget", sameSiteOnly(s.handleForget))
 	s.router.HandleFunc("POST "+themePath, sameSiteOnly(s.handleTheme))
 	s.router.HandleFunc("POST "+web.RunPanelPath, sameSiteOnly(s.handleRunPanel))
-	s.router.HandleFunc("POST /actions/{request}", sameSiteOnly(s.handleAction))
+	s.router.HandleFunc("POST /inline/{request...}", sameSiteOnly(s.handleInline))
+	s.router.HandleFunc("POST /actions/{request...}", sameSiteOnly(s.handleAction))
 }
 
 // The Sec-Fetch-* words klyft reads, spelled once. Two middlewares decide from
@@ -407,6 +407,12 @@ func (s *Server) sidebarFor(current string) []web.NavEntry {
 	return out
 }
 
+// routeID preserves namespace separators while keeping characters such as
+// #, ? and % in the file name. ServeMux decodes the path once for PathValue.
+func routeID(id string) string {
+	return (&url.URL{Path: id}).EscapedPath()
+}
+
 // entryHref is where a sidebar entry goes, or empty when it goes nowhere.
 //
 // One mapping, because the index redirects to the first entry that leads
@@ -417,9 +423,9 @@ func entryHref(e *config.SidebarEntry) string {
 	case e.Divider:
 		return ""
 	case e.View != "":
-		return "/views/" + e.View
+		return "/views/" + routeID(e.View)
 	case e.Klyft != "":
-		return "/klyfts/" + e.Klyft
+		return "/klyfts/" + routeID(e.Klyft)
 	}
 	return ""
 }
@@ -579,4 +585,42 @@ func (s *Server) renderMessage(
 	if err := s.tmpl.Render(w, status, "message", page); err != nil {
 		s.log.Error("rendering message", "error", err)
 	}
+}
+
+func (s *Server) routeKlyft(w http.ResponseWriter, r *http.Request) {
+	// Validation, collection and the detached submit must see one config.
+	// Share the run store and renderer, but give this request its own live pointer.
+	request := &Server{log: s.log, tmpl: s.tmpl, runs: s.runs}
+	request.live.current.Store(s.live.current.Load())
+	request.dispatchKlyft(w, r)
+}
+
+// Namespaced IDs can span path segments. Resolve an exact unit before
+// interpreting a suffix as run navigation.
+func (s *Server) dispatchKlyft(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if r.Method == http.MethodPost {
+		if owner, ok := strings.CutSuffix(id, "/submit"); ok && s.conf().Klyft[owner] != nil && r.URL.Query().Get("_draw") != "1" {
+			r.SetPathValue("id", owner)
+			s.handleKlyftSubmit(w, r)
+			return
+		}
+		s.handleKlyft(w, r)
+		return
+	}
+	if s.conf().Klyft[id] == nil {
+		for _, suffix := range []string{"/run/", "/result/"} {
+			if i := strings.LastIndex(id, suffix); i >= 0 && !strings.Contains(id[i+len(suffix):], "/") {
+				r.SetPathValue("id", id[:i])
+				r.SetPathValue("run", id[i+len(suffix):])
+				if suffix == "/run/" {
+					s.handleKlyftRun(w, r)
+				} else {
+					s.handleKlyftResult(w, r)
+				}
+				return
+			}
+		}
+	}
+	pageOnly(s.handleKlyft)(w, r)
 }

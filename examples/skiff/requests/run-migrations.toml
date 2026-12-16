@@ -9,8 +9,8 @@ environment = { required = true }
 method = "POST"
 path = "/projects/{{ project }}/environments/{{ environment }}/migrations"
 
-[send.poll]
-use = "task-status"
+[poll]
+use = "./task-status"
 interval = "2s"
 timeout = "180s"
 until = "{{ poll.state == 'finished' }}"
@@ -19,5 +19,5 @@ success = "{{ poll.ok }}"
 [meta]
 title = "Migrations on {{ environment }}"
 
-[send.poll.input]
+[poll.input]
 task = "{{ response.data.task }}"

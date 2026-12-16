@@ -38,7 +38,8 @@ func (v *validator) checkPlainText(file, where string, fields map[string]string)
 // checkKlyft validates a klyft: steps and requests interleaved, then submit.
 func (v *validator) checkKlyft(k *Klyft) {
 	file := k.File
-	scope := NewScope()
+	scope := v.base(file, k.Constants)
+	v.checkInputDecls(file, k.Input, k.InputOrder, scope)
 
 	// Which names in this klyft's scope carry a secret element's value, gathered
 	// as the steps declare them, so meta can be refused the ones that do.
@@ -46,16 +47,27 @@ func (v *validator) checkKlyft(k *Klyft) {
 
 	for _, ref := range k.Blocks {
 		switch ref.Kind {
+		case BlockCompute:
+			v.compute(file, ref, k.Compute, scope, secret)
 		case BlockRequest:
 			if ref.Index < len(k.Request) {
 				v.checkKlyftRequest(k, &k.Request[ref.Index], scope)
+				v.requestSecrets(&k.Request[ref.Index], secret)
 			}
 		case BlockStep:
 			if ref.Index < len(k.Step) {
 				step := &k.Step[ref.Index]
+				if step.Inline != nil {
+					v.checkExprInScope(file, "step visible", step.Visible, scope)
+					v.formBlocks(step.Inline, scope)
+					v.markFormSecrets(step.Inline, secret)
+					continue
+				}
 				v.checkStep(file, step, scope)
 				if form, ok := v.cfg.Form[step.Form]; ok {
-					maps.Copy(secret, v.secretNames(form))
+					local := secretInputs(form.Input, form.InputOrder, step.Input, secret)
+					v.markFormSecrets(form, local)
+					maps.Copy(secret, secretScope{names: local}.outputs(form.Output))
 				}
 			}
 		}
@@ -70,11 +82,42 @@ func (v *validator) checkKlyft(k *Klyft) {
 	collected := scope.Clone()
 
 	// Submit runs after every step, so it sees the final scope.
-	for i := range k.Submit {
+	v.checkReview(k, collected, secret)
+	for _, ref := range k.Submission {
+		if ref.Kind == BlockCompute {
+			v.compute(file, ref, k.Compute, scope, secret)
+			continue
+		}
+		i := ref.Index
 		v.checkUseRef(file, fmt.Sprintf("submit %d", i+1), &k.Submit[i], scope)
+		v.requestSecrets(&k.Submit[i], secret)
 	}
 
 	v.checkKlyftMeta(k, collected, scope, secret)
+	v.checkResultFields(k)
+}
+
+func (v *validator) checkResultFields(k *Klyft) {
+	labels := make(map[string]bool)
+	for _, name := range k.MetaKeys() {
+		labels[name] = true
+	}
+	for i, name := range k.Copy {
+		if !labels[name] {
+			v.diags.Errorf(k.File, 0, "copy names unknown result %q", name)
+		}
+		if slices.Contains(k.Copy[:i], name) {
+			v.diags.Errorf(k.File, 0, "duplicate copy result %q", name)
+		}
+	}
+	for i := range k.Submit {
+		for _, label := range k.Submit[i].OnceOrder {
+			if labels[label] || strings.TrimSpace(label) == "" {
+				v.diags.Errorf(k.File, 0, "one-time result %q needs a unique, nonempty label", label)
+			}
+			labels[label] = true
+		}
+	}
 }
 
 // refuseSecretInMeta refuses a meta entry that reads a secret element's value.
@@ -100,39 +143,6 @@ func (v *validator) refuseSecretInMeta(file, name string, t *eval.Template, secr
 		})
 		return
 	}
-}
-
-// secretNames collects the outputs of a form that carry a secret element's
-// value into the klyft that used it.
-//
-// A `secret` element is masked on the review screen because a token pasted
-// three steps ago should not be sitting in plain text on a confirmation. That
-// masking is the whole of what the type means today, so the name it writes has
-// to be tracked to anywhere else it could come back out.
-func (v *validator) secretNames(f *Form) map[string]bool {
-	elements := make(map[string]bool)
-	for i := range f.Element {
-		if e := &f.Element[i]; e.Type == ElementSecret && e.Name != "" {
-			elements[e.Name] = true
-		}
-	}
-	if len(elements) == 0 {
-		return nil
-	}
-
-	out := make(map[string]bool)
-	for name, expr := range f.Output {
-		t := v.exprOf(f.File, fmt.Sprintf("output %q", name), Value{Expr: expr})
-		if t == nil {
-			continue
-		}
-		for _, dep := range t.Deps() {
-			if elements[dep] {
-				out[name] = true
-			}
-		}
-	}
-	return out
 }
 
 // checkKlyftMeta checks each half of a meta block against the scope it will
@@ -180,12 +190,12 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 		return
 	}
 
-	v.checkExprInScope(file, where+" disabled", s.Disabled, scope)
-	v.checkDeclaredInputs(file, where, form.Input, s.Input, scope, form.File)
+	v.checkExprInScope(file, where+" visible", s.Visible, scope)
+	v.checkDeclaredInputs(file, where, form.Input, s.Input, scope, form.File, directInputs)
 	v.checkStepWiresEverything(file, where, form, s)
 
 	for _, name := range sortedMapKeys(form.Output) {
-		scope.Declare(name, fromStep+" "+s.Form)
+		v.declare(file, scope, name, fromStep+" "+s.Form)
 	}
 }
 
@@ -201,16 +211,35 @@ func (v *validator) checkView(view *View) {
 		})
 	}
 
-	scope := NewScope()
+	scope := v.base(view.File, view.Constants)
+	seen := map[string]bool{}
+	secret := make(map[string]bool)
 	for _, ref := range view.Blocks {
 		switch ref.Kind {
 		case BlockRequest:
 			if ref.Index < len(view.Request) {
 				v.checkViewRequest(view, &view.Request[ref.Index], scope)
+				v.requestSecrets(&view.Request[ref.Index], secret)
 			}
+		case BlockCompute:
+			v.compute(view.File, ref, view.Compute, scope, secret)
+		case BlockSection:
+			section := view.Section[ref.Index]
+			if section.Title == "" {
+				v.diags.Errorf(view.File, 0, "section requires a title")
+			}
+			v.checkPlainText(view.File, "section", map[string]string{"title": section.Title, "description": section.Description})
+		case BlockElement:
+			e := &view.Element[ref.Index]
+			if e.Span < 0 || e.Span > Columns {
+				v.diags.Errorf(view.File, 0, "element %q has invalid span", e.Name)
+			}
+			v.checkElement(&Form{File: view.File}, e, scope, seen)
+			v.filterSecrets(view.File, e, secret)
 		case BlockWidget:
 			if ref.Index < len(view.Widget) {
 				v.checkWidget(view, &view.Widget[ref.Index], scope)
+				v.widgetSecrets(view.File, &view.Widget[ref.Index], secret)
 			}
 		}
 	}
@@ -241,32 +270,33 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 
 	v.checkWidgetSpan(view, w, where)
 
-	// A widget that iterates evaluates value and tone once per item, so both read
-	// a row and neither can be checked against the view, the same as a column's
-	// value. Compiled either way, so a syntax error still has a finder.
-	rows := w.Type.IteratesRows()
-	if rows {
-		v.exprOnly(file, where+" value", w.Value)
-	} else {
-		v.checkExprInScope(file, where+" value", w.Value, scope)
+	row := rowScope(scope)
+	perItem := scope
+	if w.Type.IteratesRows() {
+		perItem = row
+	}
+	v.checkExprInScope(file, where+" value", w.Value.Expr, perItem)
+	v.checkExprInScope(file, where+" href", w.Href, scope)
+	if w.Type == WidgetLink && w.Href.IsZero() {
+		v.diags.Errorf(file, 0, "%s requires href", where)
+	}
+	if w.PageSize < 0 || (w.PageSize != 0 && w.Type != WidgetTable) {
+		v.diags.Errorf(file, 0, "%s needs a positive page_size on a table", where)
 	}
 	v.checkExprInScope(file, where+" visible", w.Visible, scope)
-	v.checkExprInScope(file, where+" disabled", w.Disabled, scope)
-	v.checkExprInScope(file, where+" source", w.Source, scope)
-	v.checkExprInScope(file, where+" max", w.Max, scope)
-	v.checkExprInScope(file, where+" min", w.Min, scope)
+	v.checkDisabled(file, where, w.Type, w.Disabled, scope)
+	v.checkExprInScope(file, where+" source", w.Source.Expr, scope)
+	v.checkExprInScope(file, where+" max", w.Max.Expr, scope)
+	v.checkExprInScope(file, where+" min", w.Min.Expr, scope)
 	// Compiled once: scope-checking and judging it separately would report a
 	// syntax error in the same expression twice.
 	tone := v.expr(file, where+" tone", w.Tone)
-	if !rows {
-		v.checkScope(file, where+" tone", tone, scope)
+	if w.Type == WidgetSparkline {
+		perItem = scope
 	}
+	v.checkScope(file, where+" tone", tone, perItem)
 	v.checkToneField(file, where, w.Tone, w.Type, tonedWidgets, tone)
-
-	// Compiled but not scope-checked: it reads a row, the same as a column's
-	// value. Without this a syntax error in it is found by nobody, and every
-	// button in the table quietly loses the name of the row it acts on.
-	v.exprOnly(file, where+" row_name", w.RowName)
+	v.checkExprInScope(file, where+" row_name", w.RowName, row)
 	if t := v.exprOf(file, where+" empty", w.Empty); t != nil {
 		v.checkScope(file, where+" empty", t, scope)
 	}
@@ -286,6 +316,7 @@ func (v *validator) checkWidget(view *View, w *Widget, scope *Scope) {
 // whether a line is well formed, but whether this type has any use for it. A
 // line that does nothing should fail at load rather than be quietly ignored.
 func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope *Scope) {
+	v.checkDisplayFields(file, where, w)
 	if !w.RowName.IsZero() && !slices.Contains(namedRowWidgets, w.Type) {
 		v.refuseUnusedFieldOneOf(file, where, "a row_name", namedRowWidgets)
 	}
@@ -307,63 +338,6 @@ func (v *validator) checkWidgetFieldsApply(file, where string, w *Widget, scope 
 	}
 }
 
-// checkColumn validates one table column.
-//
-// Only visible is scope-checked. Value and disabled read the fields of a row,
-// and klyft cannot know what a row has without running the request that
-// produced it, which is also what keeps a request like rollback usable from
-// a form and a table row alike.
-func (v *validator) checkColumn(file, where string, c *Column, scope *Scope) {
-	// Against ColumnTypes, not every widget type. A column borrows the names but
-	// only some of them have a cell-sized rendering; the rest would fall through
-	// to plain text and the line would quietly do nothing.
-	if c.Type != "" && !c.Type.DrawsInACell() {
-		v.diags.Add(Diagnostic{
-			Severity: SeverityError,
-			File:     file,
-			Summary:  fmt.Sprintf("%s has unknown type %q", where, c.Type),
-			Detail:   "A column draws one of: " + strings.Join(typeNames(ColumnTypes), ", ") + ".",
-			Hint:     hintNearest(string(c.Type), typeNames(ColumnTypes)),
-		})
-	}
-
-	v.exprOnly(file, where+" value", c.Value)
-	v.exprOnly(file, where+" disabled", c.Disabled)
-	// A cell draws a tone only on a badge, so the advice here names one type.
-	// The widget list would send an author to a bar, which a column cannot be.
-	v.checkToneField(file, where, c.Tone, c.Type,
-		[]WidgetType{WidgetBadge}, v.expr(file, where+" tone", c.Tone))
-
-	// visible is the one column expression klyft can check, because it is
-	// answered once for the whole table before any row exists. A column reading
-	// a row here evaluates to an error, and an error leaves it hidden, so the
-	// column would silently vanish from a config that verified clean.
-	v.checkExprInScope(file, where+" visible", c.Visible, scope)
-	v.checkPlainText(file, where, map[string]string{fieldLabel: c.Label})
-
-	switch {
-	case c.Type == WidgetButton:
-		v.checkActionShape(file, where, c.Label, c.Action)
-		v.checkKlyftPrefill(file, where, c.Action, nil)
-		if target, ok := v.cfg.Request[c.Request]; ok {
-			v.checkWiredNames(file, where, target.Input, c.Input, target.File)
-		}
-	case c.IsSet():
-		v.diags.Add(notAButton(file, where))
-	}
-
-	if c.IsSet() {
-		// Compiled but not scope-checked, like everything else in a column: the
-		// row's fields are unknowable here. A confirm that fails to compile
-		// renders empty, and an empty confirm is a destructive button with
-		// nothing in front of it.
-		v.exprOf(file, where+" confirm", c.Confirm)
-		for _, name := range sortedMapKeys(c.Input) {
-			v.exprOnly(file, fmt.Sprintf("%s input %q", where, name), c.Input[name])
-		}
-	}
-}
-
 // checkToneField checks a tone in the order that reports one mistake rather
 // than two: a tone on something that never draws one is the whole finding, and
 // correcting a value nothing reads is not worth telling anyone to do.
@@ -382,7 +356,7 @@ func (v *validator) checkToneField(
 
 // tonedWidgets are the types that draw a tone: the badge it colours, and the
 // two that fill a track with it.
-var tonedWidgets = []WidgetType{WidgetBadge, WidgetProgress, WidgetBar}
+var tonedWidgets = []WidgetType{WidgetBadge, WidgetProgress, WidgetBar, WidgetStat, WidgetText, WidgetSparkline}
 
 // namedRowWidgets are the types that call one item of their source something:
 // the button in a table row, the label beside a bar, and what a sparkline's
@@ -420,7 +394,7 @@ func (v *validator) checkMaxField(file, where string, w *Widget) {
 // a number here. The widget then draws nothing and says nothing, and
 // `max = "100"` is the natural thing to type.
 func (v *validator) checkScaleBound(
-	file, where string, kind WidgetType, field string, bound Expr, allowed []WidgetType,
+	file, where string, kind WidgetType, field string, bound Value, allowed []WidgetType,
 ) {
 	if bound.IsZero() {
 		return
@@ -430,11 +404,11 @@ func (v *validator) checkScaleBound(
 		return
 	}
 
-	t := v.exprOf(file, where+" "+field, Value{Expr: bound})
-	if t == nil {
-		return
+	text, literal := bound.Literal.(string)
+	if t := v.exprOf(file, where+" "+field, bound); t != nil {
+		text, literal = t.LiteralString()
 	}
-	if text, literal := t.LiteralString(); literal {
+	if literal {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
@@ -557,4 +531,16 @@ func widgetLabel(w *Widget) string {
 		return string(BlockWidget) + " " + string(w.Type)
 	}
 	return string(BlockWidget)
+}
+
+func (v *validator) checkDisplayFields(file, where string, w *Widget) {
+	if w.Type == WidgetLink && w.Value.IsZero() {
+		v.diags.Errorf(file, 0, "%s link requires value", where)
+	}
+	if w.Type != WidgetLink && (w.NewTab || !w.Href.IsZero()) {
+		v.diags.Errorf(file, 0, "%s needs type link for href or new_tab", where)
+	}
+	if w.Unit != "" && w.Type != WidgetStat && !slices.Contains(scaledWidgets, w.Type) {
+		v.diags.Errorf(file, 0, "%s needs a numeric widget for unit", where)
+	}
 }

@@ -72,23 +72,22 @@ A request is reusable across all of them. The same file can serve a form, a view
 
 ## What a config looks like
 
-One `klyft.toml` for the instance, then a directory per kind. A file's name is its id: `requests/list-deployments.toml` is the request `list-deployments`.
+Keep one `klyft.toml` at the root. A directory called `requests`, `forms`, `klyfts` or `views` contains definition files directly. Put other directories **above** these to group related files in a namespace.
 
-!!! note "Subdirectories group, they do not namespace"
-    You may nest as deeply as you like inside a kind's directory, but an id is the file's own name and nothing more. `requests/deploy/start.toml` and `requests/rollback/start.toml` are both the request `start`, so klyft refuses to load them together rather than picking one.
+```text { .tree }
+config/
+├── klyft.toml
+├── requests/
+│   └── list.toml
+└── deploy/
+    ├── requests/
+    │   └── list.toml
+    └── views/
+        └── dashboard.toml
+```
 
-- klyft.toml # the instance: api, credentials, sidebar, theme
-- requests
-    - list-deployments.toml
-    - deploy.toml
-- forms
-    - pick-environment.toml
-- klyfts
-    - deploy.toml
-- views
-    - deployments.toml
-
-{ .tree }
+!!! tip "Moving a namespace"
+    In `deploy/views/dashboard.toml`, `use = "./list"` selects `deploy/requests/list.toml`. The link still works if you rename `deploy`. Use `"list"` for the root request or `"deploy/list"` to name the namespaced one from another file. Missing targets fail verification. Each kind has its own set of IDs.
 
 ## What klyft does not do
 

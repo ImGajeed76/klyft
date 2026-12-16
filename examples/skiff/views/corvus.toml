@@ -44,19 +44,19 @@ visible = "{{ deployments != nil }}"
 
   [[widget.column]]
   label = "Service"
-  value = "{{ service }}"
+  value = "{{ row.service }}"
 
   [[widget.column]]
   label = "Environment"
-  value = "{{ environment }}"
+  value = "{{ row.environment }}"
 
   [[widget.column]]
   label = "Version"
-  value = "{{ version }}"
+  value = "{{ row.version }}"
   mono = true
 
   [[widget.column]]
   label = "Status"
   type = "badge"
-  value = "{{ status }}"
-  tone = "{{ status == 'live' ? 'good' : status == 'failed' ? 'bad' : status == 'building' ? 'warn' : 'neutral' }}"
+  value = "{{ row.status }}"
+  tone = "{{ global.tones[row.status] ?? 'neutral' }}"

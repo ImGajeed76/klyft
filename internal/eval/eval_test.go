@@ -18,6 +18,14 @@ func TestTypePreservation(t *testing.T) {
 		want  any
 	}{
 		{
+			name: "whitespace around one expression",
+			src:  " \n {{ count + 1 }}\n  ", scope: Scope{"count": 2}, want: 3,
+		},
+		{
+			name: "multiple expressions retain surrounding whitespace",
+			src:  " {{ 1 }}{{ 2 }} ", want: " 12 ",
+		},
+		{
 			name:  "bare expression keeps a bool",
 			src:   "{{ full }}",
 			scope: Scope{"full": true},
@@ -464,6 +472,29 @@ func TestNumberTakesEveryNumericShapeAndNoOthers(t *testing.T) {
 		got, ok := Number(tc.in)
 		if ok != tc.ok || (ok && got != tc.want) {
 			t.Errorf("Number(%#v) = %v, %v; want %v, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestReadsMember(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want bool
+	}{
+		{"{{ poll.public }}", false},
+		{"{{ poll['private'] }}", true},
+		{"{{ poll.public }} {{ poll }}", true},
+		{"{{ [poll.public, poll[key]] }}", true},
+		{"{{ let poll = other; poll.private }}", false},
+		{"{{ let copy = poll; copy.private }}", true},
+		{"{{ poll.public }} {{ let poll = other; poll.private }}", false},
+	} {
+		tmpl, err := Compile(tc.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tmpl.ReadsMember("poll", "private"); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.src, got, tc.want)
 		}
 	}
 }

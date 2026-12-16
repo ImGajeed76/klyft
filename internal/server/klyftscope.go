@@ -3,109 +3,72 @@ package server
 import (
 	"context"
 	"maps"
-	"os"
-	"slices"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 	"github.com/ImGajeed76/klyft/internal/eval"
+	"github.com/ImGajeed76/klyft/internal/run"
 	"github.com/ImGajeed76/klyft/internal/web"
 )
 
-// What a klyft step reads and what it hands back: resolving a form's inputs,
-// reading its answers back from the browser, and its [output] block.
-
-// stepScope is everything a step's form may read.
-//
-// Only what the step wired, never the klyft's whole scope. A form declares an
-// [input] block, and that block is a parameter list: if a step does not pass a
-// name, the form does not have it, the same way a request does not receive an
-// input nobody supplied.
-//
-// The alternative, letting a form see whatever earlier steps happened to
-// collect, makes a form depend on names it never declared. It works until
-// someone reuses the form from another klyft, or renames a field two steps
-// back, and then it fails somewhere else entirely with nothing pointing at the
-// cause.
-func (s *Server) stepScope(step klyftStep, outer eval.Scope) eval.Scope {
-	if step.form == nil {
-		return eval.Scope{}
-	}
-
-	scope := make(eval.Scope, len(step.form.Input))
-	// One pass in name order, so a default reads only the siblings settled
-	// before it. Settling the step's wiring first would let a default read a
-	// sibling that sorts after it, and only when the caller happened to wire
-	// that one, so the same form would answer differently per klyft.
-	for _, name := range slices.Sorted(maps.Keys(step.form.Input)) {
-		scope[name] = s.resolveStepInput(name, step.form.Input[name], step.wiring[name], outer, scope)
-	}
-	return scope
-}
-
-// resolveStepInput finds one of a form's inputs, in the order of authority a
-// request uses: a fixed value, then what the step wired, then the environment,
-// then the declared default.
-//
-// Wiring is evaluated against the klyft's scope and everything else against the
-// form's own, because a form receives only what its step hands over.
-func (s *Server) resolveStepInput(
-	name string, decl config.InputDecl, wired config.Expr, outer, own eval.Scope,
-) any {
-	switch {
-	case !decl.Value.IsZero():
-		return s.evalIn(name, decl.Value, own)
-
-	case !wired.IsZero():
-		v, err := s.exprCache().Eval(string(wired), outer)
-		if err != nil {
-			s.log.Warn("step input", "input", name, "error", err)
-			return nil
-		}
-		return v
-
-	case decl.Env != "":
-		if v, ok := os.LookupEnv(decl.Env); ok {
-			return v
-		}
-		// The default first, then the complaint, the same order the request path
-		// resolves them in: load counts a declared default as satisfying
-		// `required`, so warning ahead of it is noise about a sound file.
-		if !decl.Default.IsZero() {
-			return s.evalIn(name, decl.Default, own)
-		}
-		if decl.Required {
-			// A request refuses to run on this; a form has nowhere to refuse to,
-			// so it says so and draws the control empty.
-			s.log.Warn("step input", "input", name,
-				"error", "required, and "+decl.Env+" is not set")
-		}
-		// Empty rather than unset, so a form and a request answer an unset
-		// variable the same way and `{{ x == '' }}` means the same in both.
-		return ""
-
-	case !decl.Default.IsZero():
-		return s.evalIn(name, decl.Default, own)
-
-	default:
-		return nil
-	}
-}
-
-// evalIn resolves one of a form's own answers, keeping a plain TOML value's
-// type and evaluating an expression over what the step wired.
+// Display-only cells and sort keys can fall back to nil on failure.
+// Decisions need the availability flag returned by resolveValue.
 func (s *Server) evalIn(name string, v config.Value, scope eval.Scope) any {
-	if !v.IsExpr() {
-		return v.Literal
-	}
-	out, err := s.exprCache().Eval(string(v.Expr), scope)
-	if err != nil {
-		s.log.Warn("form input", "input", name, "error", err)
-		return nil
-	}
-	return out
+	return s.resolveValue(name, v, bindings{values: scope}).value
 }
 
-func mergeScope(into, from eval.Scope) { maps.Copy(into, from) }
+// If visibility depends on a failed read, neither showing nor hiding the
+// step establishes its outputs. Keep dependent choices for a retry.
+func (s *Server) finishStepVisibility(state *klyftState, st klyftStep, failed map[string]bool) {
+	if st.visibilityUnavailable {
+		state.collectionFailed = true
+		s.markStepUnavailable(st.form, failed)
+	}
+}
+
+func (s *Server) markStepUnavailable(form *config.Form, failed map[string]bool) {
+	if form == nil {
+		return
+	}
+	if !form.Inline {
+		for name := range form.Output {
+			failed[name] = true
+		}
+		return
+	}
+	maps.Copy(failed, s.requestOutputs(form))
+	for i := range form.Element {
+		if e := &form.Element[i]; e.NamesAValue() {
+			failed[e.Name] = true
+		}
+	}
+	for _, ref := range form.Blocks {
+		if ref.Kind == config.BlockCompute {
+			failed[ref.Name] = true
+		}
+	}
+}
+
+func (s *Server) buildStep(
+	ctx context.Context, st klyftStep, values formValues, prefix string,
+	state *klyftState, exec *run.Executor, outer bindings,
+) []web.ElementView {
+	if st.form == nil {
+		return nil
+	}
+	local := s.stepScope(st, outer)
+	elements, collectionFailed := s.buildElements(ctx, st.form, values, prefix, local, exec)
+	state.collectionFailed = state.collectionFailed || collectionFailed
+	if st.visibilityUnavailable {
+		for i := range elements {
+			elements[i].AnswerUnavailable = true
+		}
+	}
+	if !st.form.Inline {
+		s.publishForm(st.form, local, outer)
+	}
+	s.finishStepVisibility(state, st, outer.failed)
+	return elements
+}
 
 // stepNeedsRequests reports whether reading a step back from what the browser
 // posted would reach a different answer than drawing it.
@@ -118,18 +81,35 @@ func (s *Server) stepNeedsRequests(form *config.Form) bool {
 		return false
 	}
 
+	produced := s.requestOutputs(form)
+	if len(produced) == 0 {
+		return false
+	}
+	return form.Inline || s.needsOutputs(form, produced)
+}
+
+func (s *Server) requestOutputs(form *config.Form) map[string]bool {
 	produced := make(map[string]bool)
 	for i := range form.Request {
-		if target, ok := s.conf().Request[form.Request[i].Use]; ok {
+		target := form.Request[i].Target
+		if target == nil {
+			target = s.conf().Request[form.Request[i].Use]
+		}
+		if target != nil {
 			for name := range target.Output {
 				produced[name] = true
 			}
 		}
 	}
-	if len(produced) == 0 {
-		return false
-	}
+	return produced
+}
 
+func (s *Server) needsOutputs(form *config.Form, produced map[string]bool) bool {
+	for _, ref := range form.Blocks {
+		if ref.Kind == config.BlockCompute && s.readsAny(form.Compute[ref.Index][ref.Name].Expr, produced) {
+			produced[ref.Name] = true
+		}
+	}
 	for _, expr := range form.Output {
 		if s.readsAny(expr, produced) {
 			return true
@@ -137,11 +117,16 @@ func (s *Server) stepNeedsRequests(form *config.Form) bool {
 	}
 	for i := range form.Element {
 		e := &form.Element[i]
-		if s.readsAny(e.Visible, produced) {
+		if s.validationUnavailable(e, produced) {
 			return true
 		}
-		if e.Default.IsExpr() && s.readsAny(e.Default.Expr, produced) {
+		if choices, label := s.optionReads(e, produced); choices || label {
 			return true
+		}
+		for _, expr := range []config.Expr{e.Visible, e.Default.Expr, e.Disabled} {
+			if s.readsAny(expr, produced) {
+				return true
+			}
 		}
 	}
 	return false
@@ -149,7 +134,7 @@ func (s *Server) stepNeedsRequests(form *config.Form) bool {
 
 // readsAny reports whether an expression depends on one of the given names.
 func (s *Server) readsAny(expr config.Expr, names map[string]bool) bool {
-	if expr.IsZero() {
+	if len(names) == 0 || expr.IsZero() {
 		return false
 	}
 	t, err := s.exprCache().Get(string(expr))
@@ -166,54 +151,20 @@ func (s *Server) readsAny(expr config.Expr, names map[string]bool) bool {
 	return false
 }
 
-// answeredScope reads a form's values back from what the browser posted,
-// without drawing the form.
-//
-// It has to reach the same answer drawing would. A control the form hid is not
-// part of what the klyft collected, but its old value is still posted back in a
-// hidden input, so reading the values alone would send something the review
-// says was never collected.
-func (s *Server) answeredScope(
-	form *config.Form, values formValues, prefix string, wired eval.Scope,
-) eval.Scope {
-	local := make(eval.Scope, len(wired)+len(form.Element))
-	mergeScope(local, wired)
+const inputPrefix = "_input_"
 
-	for i := range form.Element {
-		e := &form.Element[i]
-		if !e.NamesAValue() || !s.elementVisible(e, local) {
-			continue
+func (s *Server) klyftInputs(k *config.Klyft, values formValues) (eval.Scope, string) {
+	scope := s.conf().Global.LocalScope(k.Constants)
+	for _, name := range k.InputOrder {
+		decl := k.Input[name]
+		if values.Has(inputPrefix + name) {
+			scope[name] = values.One(inputPrefix + name)
+		} else {
+			scope[name] = s.resolveStepInput(name, decl, "", bindings{}, bindings{values: scope}).value
 		}
-		field := fieldName(prefix, e.Name)
-		one := values.One(field)
-		if !values.Has(field) && !e.Default.IsZero() {
-			one = s.text(e.Default, local)
+		if decl.Required && (scope[name] == nil || scope[name] == "") {
+			return scope, name
 		}
-		local[e.Name] = elementValue(e.Type, values.All(field), one)
 	}
-	return local
-}
-
-func (s *Server) drawStep(
-	ctx context.Context,
-	st klyftStep, index int, values formValues, scope eval.Scope, creds map[string]string,
-) ([]web.ElementView, eval.Scope) {
-	return s.buildElements(ctx, st.form, values, fieldPrefix(index), s.stepScope(st, scope), creds)
-}
-
-// formOutputs evaluates what a form hands back to its klyft.
-func (s *Server) formOutputs(form *config.Form, local eval.Scope) eval.Scope {
-	if form == nil {
-		return nil
-	}
-	out := make(eval.Scope, len(form.Output))
-	for name, expr := range form.Output {
-		v, err := s.exprCache().Eval(string(expr), local)
-		if err != nil {
-			s.log.Warn("form output", "form", form.ID, "output", name, "error", err)
-			continue
-		}
-		out[name] = v
-	}
-	return out
+	return scope, ""
 }

@@ -28,7 +28,7 @@ func (e *Executor) RenderTitle(meta map[string]config.Expr, scope eval.Scope) st
 	}
 	text, err := e.cache.EvalString(string(expr), scope)
 	if err != nil {
-		e.warn("meta title could not be evaluated", "expr", string(expr), "error", err)
+		e.warn("meta title could not be evaluated", "expr", string(expr))
 		return ""
 	}
 	return e.redactSecrets(text)
@@ -116,7 +116,7 @@ func (e *Executor) RenderDetails(
 	for _, name := range keys {
 		text, err := e.cache.EvalString(string(meta[name]), scope)
 		if err != nil {
-			e.warn("meta could not be evaluated", "key", name, "error", err)
+			e.warn("meta could not be evaluated", "key", name)
 			continue
 		}
 		if text == "" {
@@ -346,6 +346,10 @@ func setKeyed(m, key reflect.Value, v any) {
 
 func (e *Executor) fail(res *Result, start time.Time, format string, args ...any) *Result {
 	res.Outcome = OutcomeError
+	if res.Status == 0 && res.Cause == "" {
+		// Resolving inputs or building the request failed before sending.
+		res.Cause = "request"
+	}
 	res.Message = fmt.Sprintf(format, args...)
 	res.Elapsed = e.now().Sub(start)
 	return res

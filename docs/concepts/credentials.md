@@ -153,13 +153,11 @@ A request's [`[meta]` block](../reference/request.md#meta) may not read a creden
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ requests/deploy.toml
-        meta "title" reads a credential
-
-          Meta is sent to the browser and kept in its storage, so a credential
-          named here would outlive the run.
-
-        → Describe what happened, not what it authenticated with.
+      Error    requests/deploy.toml
+               meta "title" reads a credential
+                 Meta is sent to the browser and kept in its storage, so a credential
+                 named here would outlive the run.
+      Hint     Describe what happened, not what it authenticated with.
     ```
 
 A klyft's [`[meta]` block](../reference/klyft.md#meta) is refused on the same grounds. Its result screen travels the same way.

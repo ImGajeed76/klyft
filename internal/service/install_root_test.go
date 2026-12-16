@@ -211,7 +211,12 @@ func TestInstallIsIdempotent(t *testing.T) {
 // container cannot avoid: systemctl needs a running systemd.
 func installUpToSystemd(t *testing.T, plan *InstallPlan) {
 	t.Helper()
-	if err := Install(t.Context(), plan); err != nil && !strings.Contains(err.Error(), "systemctl") {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := Install(t.Context(), plan); err == nil || !strings.Contains(err.Error(), "daemon-reload") {
 		t.Fatalf("install failed before it reached systemctl: %v", err)
 	}
 }
@@ -235,4 +240,74 @@ func installedState(t *testing.T) installed {
 		t.Fatalf("lookup %s: %v", ServiceUser, err)
 	}
 	return installed{uid: u.Uid, size: info.Size(), mode: info.Mode().Perm()}
+}
+
+func TestMissingSystemctlStopsBeforeInstall(t *testing.T) {
+	requireRoot(t)
+	t.Setenv("PATH", t.TempDir())
+	dir := filepath.Join(t.TempDir(), "config")
+	plan, err := Plan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Install(t.Context(), plan); err == nil || !strings.Contains(err.Error(), "systemctl not found") {
+		t.Fatalf("missing manager: %v", err)
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("created project before checking systemctl: %v", err)
+	}
+}
+
+// A direct file read in the verifier exercises inherited traversal permissions
+// and the service group. The parent test runs as root and can read every case.
+func TestVerifyAsServiceAccount(t *testing.T) {
+	requireRoot(t)
+	if err := ensureUser(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	gid, err := serviceGroup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("/srv", "klyft-verify-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cleanupErr := os.RemoveAll(dir); cleanupErr != nil {
+			t.Error(cleanupErr)
+		}
+	})
+	project := filepath.Join(dir, "project")
+	if err = ensureConfigDir(project, 0, gid); err != nil {
+		t.Fatal(err)
+	}
+	script := []byte(`#!/bin/sh
+test "$1" = verify && test "$2" = --config && test "$(id -un)" = klyft && cat "$3/klyft.toml"
+`)
+	if err = os.WriteFile(BinaryPath, script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(project, "klyft.toml")
+	if err = os.WriteFile(file, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err = VerifyProject(t.Context(), project); err == nil {
+		t.Fatal("verified a root-only file")
+	}
+	if err = os.Chown(file, 0, gid); err != nil {
+		t.Fatal(err)
+	}
+	if err = VerifyProject(t.Context(), project); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = VerifyProject(t.Context(), project); err == nil {
+		t.Fatal("verified through a private parent")
+	}
 }

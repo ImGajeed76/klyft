@@ -64,6 +64,9 @@ type Result struct {
 	Defaulted map[string]bool
 	// Status is the HTTP status code, or 0 when no response was received.
 	Status int
+	// Cause is a fixed log category for failures without an HTTP status.
+	// Message can contain private upstream data and must stay out of logs.
+	Cause string
 	// Outputs are the values the request declared, ready to merge into the
 	// caller's state.
 	Outputs map[string]any
@@ -193,7 +196,7 @@ func (e *Executor) DoSupplied(ctx context.Context, r *config.Request, inputs eva
 
 // run scrubs every credential from a request's diagnostic message.
 //
-// A message reaches the journal and the browser's storage, and a credential
+// A message reaches the browser's storage, and a credential
 // attached to the query string is part of the URL, which lands in a transport
 // error twice over: once in klyft's own wording and once inside the *url.Error
 // underneath it. Scrubbing the values is the only thing that catches both, and
@@ -234,6 +237,7 @@ func (e *Executor) execute(
 
 	body, status, err := e.send(ctx, built, r.Send.Timeout.Or(e.defaultTimeout()))
 	if err != nil {
+		res.Cause = sendCause(err)
 		return e.fail(res, start, "%v", err)
 	}
 	res.Status = status
@@ -301,37 +305,19 @@ func (e *Executor) configMessage(expr config.Expr, scope eval.Scope) string {
 	text, err := e.cache.EvalString(string(expr), scope)
 	switch {
 	case err != nil:
-		e.warn("error message could not be evaluated, falling back",
-			"expr", string(expr), "error", err)
+		e.warn("error message could not be evaluated, falling back", "expr", string(expr))
 	case text == "":
 		e.warn("error message came out empty, falling back", "expr", string(expr))
 	}
 	return text
 }
 
-// warn reports something klyft worked around, scrubbed.
-//
-// A warning is something klyft records, so the same rule applies to it as to a
-// run's message. It is not theoretical: expr puts the offending value into its
-// error text, so an upstream that echoes a credential back and a config that
-// coerces that field hand the credential to this function inside an error.
-//
-// Here rather than at each call site, because every previous leak was a rule
-// written twice with one copy missing it.
-func (e *Executor) warn(msg string, args ...any) {
-	if e.Warn == nil {
-		return
+// Expr can include the entire offending value in an evaluation error.
+// Identify the expression or meta key without logging that error text.
+func (e *Executor) warn(msg, key, value string) {
+	if e.Warn != nil {
+		e.Warn(e.redact(msg), key, e.redact(value))
 	}
-	for i, a := range args {
-		switch v := a.(type) {
-		case string:
-			args[i] = e.redact(v)
-		case error:
-			// Stringified, since an error cannot be scrubbed while it stays one.
-			args[i] = e.redact(v.Error())
-		}
-	}
-	e.Warn(e.redact(msg), args...)
 }
 
 func (e *Executor) lookupRequest(id string) *config.Request {

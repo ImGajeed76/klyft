@@ -210,8 +210,12 @@ type Config struct {
 	InlineActions map[string]*Request
 	// Root is the directory this was loaded from.
 	Root string
+	// CheckedFiles lists the TOML files the loader tried to read, including
+	// those that failed to decode. The global file comes first.
+	CheckedFiles []string
 
-	Global Global
+	Global       Global
+	globalFailed bool
 
 	Request map[string]*Request
 	Form    map[string]*Form

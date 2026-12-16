@@ -11,12 +11,16 @@ import (
 	"strconv"
 )
 
-// ErrNeedsRoot means the install cannot proceed without privileges.
-var ErrNeedsRoot = errors.New("installing needs root")
+// ErrNeedsRoot means changing the system service requires privileges.
+var ErrNeedsRoot = errors.New("managing the system service requires root")
 
 // configDirMode lets the service traverse and read the directory, and nothing
 // else write it.
 const configDirMode = 0o750
+
+// A reused account belongs to its administrator. Only accounts created by
+// this installer get a marker that uninstall --purge can recognize.
+const accountMarker = "klyft service account (created by klyft install)"
 
 // Install performs the plan.
 //
@@ -27,6 +31,9 @@ func Install(ctx context.Context, p *InstallPlan) error {
 		return fmt.Errorf("%w: re-run with sudo", ErrNeedsRoot)
 	}
 
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return fmt.Errorf("systemctl not found, installation requires systemd: %w", err)
+	}
 	if err := ensureUser(ctx); err != nil {
 		return err
 	}
@@ -62,7 +69,7 @@ func ensureUser(ctx context.Context) error {
 
 	//nolint:gosec // useradd is resolved from PATH and every argument is a fixed literal
 	cmd := exec.CommandContext(ctx, useradd,
-		"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", ServiceUser)
+		"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", "--comment", accountMarker, ServiceUser)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("creating the %s user: %w: %s", ServiceUser, err, out)
 	}

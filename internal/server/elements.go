@@ -98,7 +98,7 @@ func (s *Server) runFormRequest(
 ) {
 	res := s.runBlock(ctx, exec, call, local)
 	if res != nil && res.Outcome != run.OutcomeOK && res.Outcome != run.OutcomeSkipped {
-		s.log.Warn("form request", "request", call.Use, "outcome", string(res.Outcome), "message", res.Message)
+		s.logResult(ctx, "form request", call.Use, res)
 	}
 }
 

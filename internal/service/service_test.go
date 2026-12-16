@@ -1,17 +1,11 @@
 package service
 
 import (
-	"errors"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestUnitIsHardened(t *testing.T) {
@@ -59,130 +53,14 @@ func TestUnitReloadsWithSIGHUP(t *testing.T) {
 func TestUnitPlacesItsArguments(t *testing.T) {
 	unit := Unit("/opt/klyft/bin/klyft", "/srv/klyft-config")
 
-	if !strings.Contains(unit, "ExecStart=/opt/klyft/bin/klyft serve -config /srv/klyft-config") {
+	if !strings.Contains(unit, "ExecStart=/opt/klyft/bin/klyft serve --config /srv/klyft-config") {
 		t.Errorf("ExecStart is wrong:\n%s", unit)
 	}
-	// %[3]s appears twice, so a positional slip shows up here rather than as a
-	// service that starts and serves the wrong directory.
 	if !strings.Contains(unit, "ReadOnlyPaths=/srv/klyft-config") {
 		t.Error("ReadOnlyPaths did not follow the config directory")
 	}
 	if strings.Contains(unit, "%!") {
 		t.Errorf("the unit template has a formatting error:\n%s", unit)
-	}
-}
-
-func TestPIDFilesPrefersTheSystemPath(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-
-	paths := PIDFiles()
-	if len(paths) != 2 {
-		t.Fatalf("got %v, want the system path and the user one", paths)
-	}
-	if paths[0] != PIDFile {
-		t.Errorf("first path = %q, want the system one %q", paths[0], PIDFile)
-	}
-	if paths[1] != "/run/user/1000/klyft.pid" {
-		t.Errorf("second path = %q", paths[1])
-	}
-}
-
-func TestPIDFilesWithoutARuntimeDir(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "")
-
-	if paths := PIDFiles(); len(paths) != 1 || paths[0] != PIDFile {
-		t.Errorf("got %v, want only the system path", paths)
-	}
-}
-
-func TestWritePIDFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-
-	// Which of the two comes back depends on privilege: the system path is
-	// tried first and root can write it, so assert the contract rather than the
-	// outcome of running unprivileged.
-	path := WritePIDFile()
-	if !slices.Contains(PIDFiles(), path) {
-		t.Fatalf("WritePIDFile() = %q, which Reload does not look in: %v", path, PIDFiles())
-	}
-
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("reading the pid file: %v", err)
-	}
-	if got := string(body); got != strconv.Itoa(os.Getpid()) {
-		t.Errorf("pid file holds %q, want this process id", got)
-	}
-}
-
-func TestReloadRefusesAPIDThatIsNotKlyft(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-
-	// A live process that is not klyft: the shape of a recycled pid.
-	pid := os.Getpid()
-	path := filepath.Join(dir, "klyft.pid")
-	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)), 0o600); err != nil {
-		t.Fatalf("writing the pid file: %v", err)
-	}
-
-	// Caught so that a regression reports a failure instead of killing the run.
-	got := make(chan os.Signal, 1)
-	signal.Notify(got, syscall.SIGHUP)
-	defer signal.Stop(got)
-
-	err := reloadViaPIDFile()
-	if err == nil {
-		t.Error("reload signalled a process that is not klyft")
-	} else if !errors.Is(err, ErrNotRunning) {
-		t.Errorf("error = %v, want one wrapping ErrNotRunning", err)
-	}
-
-	select {
-	case <-got:
-		t.Error("SIGHUP was delivered to a process that is not klyft")
-	case <-time.After(50 * time.Millisecond):
-	}
-}
-
-// The guard must also accept a real klyft, or apply never works. A symlink named
-// klyft is enough: the kernel fills comm from the path it executed.
-func TestReloadSignalsARealKlyft(t *testing.T) {
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("no sleep on this machine")
-	}
-	dir := t.TempDir()
-	impostor := filepath.Join(dir, filepath.Base(BinaryPath))
-	if err := os.Symlink(sleep, impostor); err != nil {
-		t.Fatalf("linking: %v", err)
-	}
-
-	cmd := exec.CommandContext(t.Context(), impostor, "30")
-	// CommandContext kills the process when the test's context is cancelled.
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("starting: %v", err)
-	}
-
-	if !processIsKlyft(cmd.Process.Pid) {
-		t.Fatalf("pid %d, running %s, was not recognised as klyft", cmd.Process.Pid, impostor)
-	}
-
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-	// Every path Reload looks in, not only the user one. As root the system path
-	// is writable too, so another test can leave one there and reloadViaPIDFile
-	// reads that first.
-	for _, path := range PIDFiles() {
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			continue
-		}
-		if err := os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
-			continue
-		}
-	}
-	if err := reloadViaPIDFile(); err != nil {
-		t.Errorf("reload refused a real klyft: %v", err)
 	}
 }
 
@@ -241,7 +119,7 @@ func TestPlanDescribesTheInstall(t *testing.T) {
 		t.Errorf("Binary = %q, want %q", p.Binary, BinaryPath)
 	}
 	// The unit has to serve the config dir the plan was made for.
-	if !strings.Contains(p.Unit, "-config /srv/klyft-config") {
+	if !strings.Contains(p.Unit, "--config /srv/klyft-config") {
 		t.Errorf("the planned unit does not serve the planned config:\n%s", p.Unit)
 	}
 
@@ -255,6 +133,61 @@ func TestPlanDescribesTheInstall(t *testing.T) {
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("the plan does not mention %q:\n%s", want, joined)
+		}
+	}
+}
+
+func TestUnitKeepsDirectoryAsOneArgument(t *testing.T) {
+	unit := Unit(BinaryPath, "/srv/My project 100%")
+	for _, want := range []string{`serve --config "/srv/My project 100%%"`, `ReadOnlyPaths="/srv/My project 100%%"`} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit missing %q", want)
+		}
+	}
+}
+
+func TestContainsConfigMount(t *testing.T) {
+	for _, tc := range []struct {
+		mount string
+		want  bool
+	}{
+		{"/etc", false}, {ConfigDir, true}, {"/etc/klyft/forms", true}, {"/etc/klyft-backup", false},
+	} {
+		if got := containsConfigMount("42 1 0:20 / " + tc.mount + " rw - tmpfs tmpfs rw\n"); got != tc.want {
+			t.Errorf("mount %s: got %v", tc.mount, got)
+		}
+	}
+}
+
+func installedProject(unit string) string {
+	return projectFromArgs(serviceCommand(unit))
+}
+
+func TestInstalledProjectUsesOnlyLaunchDirectory(t *testing.T) {
+	unit := Unit(BinaryPath, ConfigDir)
+	if got := installedProject(strings.Replace(unit, "--config", "-config", 1)); got != ConfigDir {
+		t.Fatalf("legacy project %q", got)
+	}
+	custom := ConfigDir + "/team"
+	if got := installedProject("# klyft serve --config /etc/klyft\n" + Unit(BinaryPath, custom)); got != custom {
+		t.Errorf("got %q, want %q", got, custom)
+	}
+	if got := installedProject("ExecStart=/usr/bin/other serve --config /etc/klyft"); got != "" {
+		t.Errorf("unrelated unit matched %q", got)
+	}
+}
+
+func TestUnitProjectWithOptions(t *testing.T) {
+	const start = "serve --config /etc/klyft"
+	for _, args := range []string{"serve --log-level info --config /etc/klyft", "serve -config /etc/klyft --log-level debug", "serve --config /etc/klyft --port 55939"} {
+		unit := strings.Replace(Unit(BinaryPath, ConfigDir), start, args, 1)
+		if got := installedProject(unit); got != ConfigDir {
+			t.Errorf("command %s selected %q", args, got)
+		}
+	}
+	for _, extra := range []string{"\n[Service]\nExecStart=\nExecStart=" + BinaryPath + " serve --config /etc/klyft/team", "\n[Service]\nExecStart = /usr/bin/other"} {
+		if installedProject(Unit(BinaryPath, ConfigDir)+extra) == ConfigDir {
+			t.Error("conflicting launch directives authorized default removal")
 		}
 	}
 }

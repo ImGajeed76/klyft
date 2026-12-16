@@ -46,4 +46,4 @@ label = "Run migrations after deploying"
 default = false
 
 [output]
-environment = "{{ environment.id }}"
+environment = "{{ environment?.id }}"

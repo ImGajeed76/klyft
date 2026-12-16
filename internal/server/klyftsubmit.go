@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -458,9 +459,7 @@ func (s *Server) runSubmit(ctx context.Context, runID string, k *config.Klyft, s
 			Title:   res.Title,
 			Details: res.Details,
 		})
-		s.log.Info("submit step",
-			"klyft", k.ID, "run", runID, "request", call.Use,
-			"outcome", string(res.Outcome), "message", res.Message)
+		s.logResult(ctx, "submit step", call.Use, res, slog.String("klyft", k.ID), slog.String("run", runID))
 
 		if skipped {
 			continue

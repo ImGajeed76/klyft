@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,11 +23,27 @@ import (
 //
 // Like Load, it collects rather than stopping at the first problem.
 func Validate(cfg *Config) Diagnostics {
+	return validateLoaded(cfg, nil)
+}
+
+// Only a file with a load error can explain an otherwise missing reference.
+// Match the full file path, so a typo elsewhere still has its own diagnostic.
+func validateLoaded(cfg *Config, loadErrors Diagnostics) Diagnostics {
 	var diags Diagnostics
 
 	v := &validator{cfg: cfg, diags: &diags}
+	if loadErrors.HasErrors() {
+		v.broken = make(map[string]bool)
+		for _, d := range loadErrors {
+			if d.Severity == SeverityError {
+				v.broken[d.File] = true
+			}
+		}
+	}
 
-	v.checkGlobal()
+	if !cfg.globalFailed {
+		v.checkGlobal()
+	}
 	for _, id := range sortedRequestIDs(cfg) {
 		v.checkRequest(cfg.Request[id])
 	}
@@ -43,7 +60,16 @@ func Validate(cfg *Config) Diagnostics {
 	return diags
 }
 
+func (v *validator) failedUnit(kind, id string) bool {
+	if len(v.broken) == 0 || id == "" || path.Clean(id) != id || path.IsAbs(id) {
+		return false
+	}
+	ns, name := path.Split(id)
+	return v.broken[path.Join(ns, kind, name+".toml")]
+}
+
 type validator struct {
+	broken  map[string]bool
 	capture map[string][]string
 	cfg     *Config
 	diags   *Diagnostics
@@ -63,6 +89,9 @@ func (v *validator) expr(file, where string, e Expr) *eval.Template {
 			Summary:  fmt.Sprintf("%s: %v", where, err),
 		})
 		return nil
+	}
+	if v.cfg.globalFailed {
+		return t
 	}
 	for _, key := range t.MemberNames(BuiltinGlobal) {
 		if _, ok := v.cfg.Global.Constants[key]; !ok {
@@ -223,7 +252,7 @@ func (v *validator) checkGlobal() {
 	// A config with nothing in the sidebar loads, starts, and presents no way to
 	// reach anything. Nothing about that is an error, which is exactly why it
 	// needs saying: the failure is that klyft looks fine and does nothing.
-	if len(g.Sidebar) == 0 {
+	if len(g.Sidebar) == 0 && !v.broken[GlobalFile] {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityWarning,
 			File:     file,
@@ -290,7 +319,7 @@ func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
 	case e.View != "" && e.Klyft != "":
 		v.diags.Errorf(file, 0, "%s points at both a view and a klyft", where)
 	case e.View != "":
-		if _, ok := v.cfg.View[e.View]; !ok {
+		if _, ok := v.cfg.View[e.View]; !ok && !v.failedUnit(DirViews, e.View) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,
@@ -301,7 +330,7 @@ func (v *validator) checkSidebarEntry(file string, i int, e *SidebarEntry) {
 	case e.Klyft != "":
 		if k, ok := v.cfg.Klyft[e.Klyft]; ok {
 			v.checkDeclaredInputs(file, where, k.Input, nil, NewScope(), k.File, queryInputs)
-		} else {
+		} else if !v.failedUnit(DirKlyfts, e.Klyft) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,

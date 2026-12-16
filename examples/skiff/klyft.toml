@@ -1,12 +1,13 @@
 # klyft pointed at Skiff, an invented deployment service.
 #
-# Nothing here is built into klyft. This is an ordinary config that happens to
-# describe Skiff's API, and it is the worked example the docs walk through.
+# Run the bundled example with `klyft demo`. To edit a copy of the config,
+# run `klyft demo --export ./skiff`. Both use the TOML shown in the docs.
 #
-# Run it against the fake upstream in this repo:
+# To run an edited copy, use two terminals. Run the first command from the
+# klyft repository and the second from the directory containing this file.
 #
 #   go run ./cmd/klyft-fakeapi
-#   go run ./cmd/klyft serve -config ./examples/skiff
+#   klyft serve
 
 title = "Skiff"
 

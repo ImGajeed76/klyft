@@ -87,12 +87,10 @@ Leave it out and klyft refuses to load:
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ klyfts/deploy.toml
-        step does not supply required input "project"
-
-          forms/pick-environment.toml takes:  project (required)
-
-        → "project" is in scope here. Wire it with: project = "{{ project }}"
+      Error    klyfts/deploy.toml
+               step does not supply required input "project"
+                 forms/pick-environment.toml takes:  project (required)
+      Hint     "project" is in scope here. Wire it with: project = "{{ project }}"
     ```
 
 The reason is portability. A unit's `[input]` block is the complete list of what it needs. You can read one file and know what it requires, move it into another klyft, and it will either wire up or fail at load. If scopes leaked, a form would work in one place and break in another for reasons visible in neither file.

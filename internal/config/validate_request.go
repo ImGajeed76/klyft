@@ -38,8 +38,8 @@ func (v *validator) checkExchange(r *Request, scope *Scope) {
 	// stays on the base URL, because a block that reads one writes it wherever
 	// the request goes: klyft withholding the Authorization header from a
 	// foreign host means nothing if the config puts the token in the path.
-	onBase := v.pathStaysOnBase(r)
-	v.checkWireExpr(file, "path", r.Send.Path, scope, onBase)
+	offBase := v.pathMayLeaveBase(r)
+	v.checkWireExpr(file, "path", r.Send.Path, scope, offBase)
 	for _, block := range []struct {
 		what string
 		m    map[string]Value
@@ -47,7 +47,7 @@ func (v *validator) checkExchange(r *Request, scope *Scope) {
 		for _, name := range sortedMapKeys(block.m) {
 			where := fmt.Sprintf("%s %q", block.what, name)
 			if val := block.m[name]; val.IsExpr() {
-				v.checkWireExpr(file, where, val.Expr, scope, onBase)
+				v.checkWireExpr(file, where, val.Expr, scope, offBase)
 			}
 		}
 	}
@@ -122,7 +122,7 @@ func (v *validator) metaExpr(file, name string, expr Expr) *eval.Template {
 // shape of error klyft exists to catch earlier.
 func (v *validator) checkPathResolves(r *Request) {
 	path := strings.TrimSpace(string(r.Send.Path))
-	if v.cfg.Global.API.BaseURL != "" || path == "" {
+	if v.cfg.globalFailed || v.cfg.Global.API.BaseURL != "" || path == "" {
 		return
 	}
 	if pathMayBeAbsolute(path) {
@@ -205,12 +205,12 @@ func pathMayBeAbsolute(path string) bool {
 //
 // Compiled once: calling the scope check separately would report a syntax error
 // in the same expression twice.
-func (v *validator) checkWireExpr(file, where string, e Expr, scope *Scope, onBase bool) {
+func (v *validator) checkWireExpr(file, where string, e Expr, scope *Scope, offBase bool) {
 	t := v.expr(file, where, e)
 	if t == nil {
 		return
 	}
-	if !onBase && readsCredential(t) {
+	if offBase && readsCredential(t) {
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,
@@ -224,14 +224,12 @@ func (v *validator) checkWireExpr(file, where string, e Expr, scope *Scope, onBa
 	v.checkScope(file, where, t, scope, BuiltinCredential)
 }
 
-// pathStaysOnBase reports whether a request certainly resolves to the base URL.
-//
-// Certainly: an authority an expression decides is unknowable here, so it
-// counts as leaving, which is the safe direction for the credential rule above.
-func (v *validator) pathStaysOnBase(r *Request) bool {
+// A dynamic authority can leave any base. For literal absolute URLs we
+// need a decoded global file to make the comparison.
+func (v *validator) pathMayLeaveBase(r *Request) bool {
 	path := string(r.Send.Path)
 	if authorityIsDynamic(path) {
-		return false
+		return true
 	}
 	// The authority is literal, so it is complete before any expression.
 	if cut := strings.Index(path, exprOpen); cut >= 0 {
@@ -239,16 +237,16 @@ func (v *validator) pathStaysOnBase(r *Request) bool {
 	}
 	target, err := url.Parse(path)
 	if err != nil {
-		return false
-	}
-	if !target.IsAbs() {
 		return true
+	}
+	if !target.IsAbs() || v.cfg.globalFailed {
+		return false
 	}
 	base, err := url.Parse(v.cfg.Global.API.BaseURL)
 	if err != nil || !base.IsAbs() {
-		return false
+		return true
 	}
-	return SameOrigin(base, target)
+	return !SameOrigin(base, target)
 }
 
 // readsCredential reports whether an expression reads a credential. One place,
@@ -347,6 +345,8 @@ func (v *validator) checkPoll(r *Request, scope *Scope) {
 		v.checkExchange(&Request{File: file, Send: *p.Send, Inline: true}, outer)
 	case p.Use == "":
 		v.diags.Errorf(file, 0, "poll block names no request to poll with")
+	case !ok && v.failedUnit(DirRequests, p.Use):
+		// The target already has a load error.
 	case !ok:
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,

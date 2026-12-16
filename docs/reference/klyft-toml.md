@@ -218,8 +218,8 @@ A preset can name things klyft does not have, such as a web font or a different 
 
 !!! output "klyft serve"
     ```text
-      ! klyft.toml
-        the preset asks for font, font_heading, chart_color, which klyft does not have; the rest of it applies
+      Warning  klyft.toml
+               the preset asks for font, font_heading, chart_color, which klyft does not have; the rest of it applies
     ```
 
     That code carries `zinc`, `blue` and `small`, which klyft applies, and a web font, a heading font and a chart palette, which it has no use for.

@@ -1,0 +1,9 @@
+title = "My dashboard"
+
+# Replace this URL with the base URL of your API.
+[api]
+base_url = "https://example.invalid"
+
+[[sidebar]]
+name = "Overview"
+view = "overview"

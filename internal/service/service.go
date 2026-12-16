@@ -7,14 +7,12 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // Paths klyft installs to. Conventional locations rather than configurable
@@ -25,7 +23,6 @@ const (
 	BinaryPath  = "/usr/local/bin/klyft"
 	ConfigDir   = "/etc/klyft"
 	RuntimeDir  = "/run/klyft"
-	PIDFile     = RuntimeDir + "/klyft.pid"
 	ServiceUser = "klyft"
 )
 
@@ -44,7 +41,7 @@ Wants=network-online.target
 Type=simple
 User=%[1]s
 Group=%[1]s
-ExecStart=%[2]s serve -config %[3]s
+ExecStart=%[2]s serve --config %[3]s
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s
@@ -66,7 +63,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-ReadOnlyPaths=%[3]s
+ReadOnlyPaths=%[4]s
 
 [Install]
 WantedBy=multi-user.target
@@ -74,22 +71,18 @@ WantedBy=multi-user.target
 
 // Unit renders the systemd unit for a binary and config directory.
 func Unit(binary, configDir string) string {
-	return fmt.Sprintf(unitTemplate, ServiceUser, binary, configDir)
+	path := unitPath(configDir)
+	// Only ExecStart expands environment variables.
+	return fmt.Sprintf(unitTemplate, ServiceUser, unitPath(binary), strings.ReplaceAll(path, "$", "$$"), path)
 }
 
-// ErrNotRunning means no klyft process could be found to signal.
-var ErrNotRunning = errors.New("no running klyft found")
-
-// Reload asks a running klyft to re-read its config.
-//
-// The pid file first: signalling a process we own needs no authority. systemctl
-// is the fallback, because acting on a system unit as a non-root user goes
-// through polkit, which on a desktop means a password prompt.
-func Reload(ctx context.Context) error {
-	if err := reloadViaPIDFile(); err == nil {
-		return nil
+// Both directives parse systemd specifiers and whitespace-separated words.
+func unitPath(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if strings.ContainsAny(path, " \t\n\r\"'\\") {
+		return strconv.Quote(path)
 	}
-	return systemctlRun(ctx, "reload", "klyft.service")
+	return path
 }
 
 // systemctlRun invokes systemctl with fixed arguments.
@@ -106,89 +99,13 @@ func systemctlRun(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, systemctl, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("systemctl %s: %w: %s",
-			strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		command := "systemctl " + strings.Join(args, " ")
+		if detail := strings.TrimSpace(string(out)); detail != "" {
+			return fmt.Errorf("%s: %w: %s", command, err, detail)
+		}
+		return fmt.Errorf("%s: %w", command, err)
 	}
 	return nil
-}
-
-// PIDFiles are the places klyft may have recorded its process id, in order.
-//
-// The system location is where systemd's RuntimeDirectory puts it. The user one
-// exists because klyft is run by hand constantly while a config is being
-// written, and that is exactly when someone reloads most; requiring root to
-// reload a klyft you started yourself would make apply useless in development.
-func PIDFiles() []string {
-	paths := []string{PIDFile}
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		paths = append(paths, filepath.Join(dir, "klyft.pid"))
-	}
-	return paths
-}
-
-// WritePIDFile records this process id somewhere Reload can find it.
-//
-// Failure is not fatal and not reported: a klyft that cannot write a pid file
-// still serves perfectly well, it just cannot be reloaded by that route.
-func WritePIDFile() string {
-	for _, path := range PIDFiles() {
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			continue
-		}
-		pid := strconv.Itoa(os.Getpid())
-		if err := os.WriteFile(path, []byte(pid), 0o644); err == nil { //nolint:gosec // a pid is not a secret
-			return path
-		}
-	}
-	return ""
-}
-
-func reloadViaPIDFile() error {
-	var data []byte
-	var readErr error
-
-	for _, path := range PIDFiles() {
-		data, readErr = os.ReadFile(path) //nolint:gosec // paths are fixed, not caller-supplied
-		if readErr == nil {
-			break
-		}
-	}
-	if readErr != nil {
-		return fmt.Errorf("%w: no pid file in %s",
-			ErrNotRunning, strings.Join(PIDFiles(), " or "))
-	}
-
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		return fmt.Errorf("pid file %s does not contain a pid: %w", PIDFile, err)
-	}
-
-	if !processIsKlyft(pid) {
-		return fmt.Errorf("%w: pid %d is not klyft", ErrNotRunning, pid)
-	}
-
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return fmt.Errorf("%w: pid %d", ErrNotRunning, pid)
-	}
-	if err := proc.Signal(syscall.SIGHUP); err != nil {
-		return fmt.Errorf("%w: signalling pid %d: %w", ErrNotRunning, pid, err)
-	}
-	return nil
-}
-
-// processIsKlyft reports whether a pid belongs to a klyft.
-//
-// A pid file outlives its writer and pids get reused, so SIGHUP could land on
-// an unrelated process. Unconfirmed counts as no: refusing costs a fallback to
-// systemctl, signalling the wrong process costs whatever it was doing.
-func processIsKlyft(pid int) bool {
-	comm, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
-	if err != nil {
-		return false
-	}
-	// comm holds the executable name, truncated to 15 characters.
-	return strings.TrimSpace(string(comm)) == filepath.Base(BinaryPath)
 }
 
 // InstallPlan is what an install would do, so it can be shown before it is

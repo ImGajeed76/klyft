@@ -181,6 +181,9 @@ func (v *validator) checkStep(file string, s *Step, scope *Scope) {
 		v.diags.Errorf(file, 0, "%s names no form", where)
 		return
 	case !ok:
+		if v.failedUnit(DirForms, s.Form) {
+			return
+		}
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,

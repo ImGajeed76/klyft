@@ -1,0 +1,24 @@
+title = "Overview"
+
+# Set the path for your GET request here.
+[[request]]
+[request.send]
+path = "/services"
+
+# Use response for a JSON array, or response.data for an array under "data".
+[request.output]
+services = "{{ response }}"
+
+[[widget]]
+type = "table"
+label = "Services"
+source = "{{ services }}"
+
+# Match the columns to fields on each object in the array.
+[[widget.column]]
+label = "Service"
+value = "{{ row.name }}"
+
+[[widget.column]]
+label = "Status"
+value = "{{ row.status }}"

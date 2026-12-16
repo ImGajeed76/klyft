@@ -16,4 +16,4 @@ required = true
 
 # The control holds the whole project. Skiff needs only its ID.
 [output]
-project = "{{ project.id }}"
+project = "{{ project?.id }}"

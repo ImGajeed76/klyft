@@ -163,8 +163,8 @@ An expression that opens and never closes is a load error, not a string that sil
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ requests/deploy.toml
-        path: expression opens with {{ but never closes: /deployments/{{ id
+      Error    requests/deploy.toml
+               path: expression opens with {{ but never closes: /deployments/{{ id
     ```
 
 Names are checked too. Because klyft knows the exact scope at every block, an expression naming something that is not there is caught before a browser sees the page. See [the evaluation model](./model.md).

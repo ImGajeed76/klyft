@@ -130,7 +130,7 @@ func (v *validator) checkActionTargets(file, where string, a Action) {
 	}
 
 	if a.Request != "" {
-		if _, ok := v.cfg.Request[a.Request]; !ok {
+		if _, ok := v.cfg.Request[a.Request]; !ok && !v.failedUnit(DirRequests, a.Request) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,
@@ -140,7 +140,7 @@ func (v *validator) checkActionTargets(file, where string, a Action) {
 		}
 	}
 	if a.Klyft != "" {
-		if _, ok := v.cfg.Klyft[a.Klyft]; !ok {
+		if _, ok := v.cfg.Klyft[a.Klyft]; !ok && !v.failedUnit(DirKlyfts, a.Klyft) {
 			v.diags.Add(Diagnostic{
 				Severity: SeverityError,
 				File:     file,

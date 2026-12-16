@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -59,9 +60,7 @@ func (s *Server) startAction(w http.ResponseWriter, exec *run.Executor, target *
 		res := exec.DoSupplied(ctx, target, scope)
 		s.runs.Finish(id, res)
 
-		s.log.Info("run finished",
-			"run", id, "request", name,
-			"outcome", string(res.Outcome), "status", res.Status)
+		s.logResult(ctx, "run finished", name, res, slog.String("run", id))
 	}()
 
 	writeRunStarted(w, id, name)
@@ -141,4 +140,25 @@ func (s *Server) actionQuery(a *config.Action, disabled config.Expr, local butto
 		return "", true
 	}
 	return "?" + q.Encode(), true
+}
+
+// A result's message belongs in the run panel. Logs carry only an HTTP
+// status or a fixed failure category, even at debug level.
+func (s *Server) logResult(ctx context.Context, message, request string, res *run.Result, attrs ...slog.Attr) {
+	attrs = append(attrs, slog.String("request", request), slog.String("outcome", string(res.Outcome)))
+	if res.Status != 0 {
+		attrs = append(attrs, slog.Int("status", res.Status))
+	} else if res.Cause != "" {
+		attrs = append(attrs, slog.String("cause", res.Cause))
+	}
+	s.log.LogAttrs(ctx, outcomeLevel(res.Outcome), message, attrs...)
+}
+
+// Keep failed runs visible at the default log level. Routine completions
+// and intentional skips are available when an operator wants an activity log.
+func outcomeLevel(outcome run.Outcome) slog.Level {
+	if outcome == run.OutcomeOK || outcome == run.OutcomeSkipped {
+		return slog.LevelInfo
+	}
+	return slog.LevelError
 }

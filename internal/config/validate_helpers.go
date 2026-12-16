@@ -37,6 +37,9 @@ func (v *validator) checkUseRef(file, where string, ref *UseRef, scope *Scope) {
 		v.diags.Errorf(file, 0, "%s names no request", where)
 		return
 	case !ok:
+		if v.failedUnit(DirRequests, ref.Use) {
+			return
+		}
 		v.diags.Add(Diagnostic{
 			Severity: SeverityError,
 			File:     file,

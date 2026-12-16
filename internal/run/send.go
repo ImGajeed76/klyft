@@ -3,10 +3,12 @@ package run
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -69,6 +71,34 @@ func (e *Executor) succeeded(success config.Expr, scope eval.Scope, status int) 
 	return ok, nil
 }
 
+var errNoResponse = errors.New("no response")
+
+// Classify while we still have the wrapped error. Its text may include the
+// request URL, so never pass that text through to the logger.
+func sendCause(err error) string {
+	var network net.Error
+	if errors.Is(err, errNoResponse) || (errors.As(err, &network) && network.Timeout()) {
+		return "timeout"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "dns"
+	}
+	var certificate *tls.CertificateVerificationError
+	var header tls.RecordHeaderError
+	if errors.As(err, &certificate) || errors.As(err, &header) || errors.Is(err, http.ErrSchemeMismatch) {
+		return "tls"
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return "unreachable"
+	}
+	return "transport"
+}
+
 // send performs one HTTP call and reads its body.
 func (e *Executor) send(ctx context.Context, built *Built, timeout time.Duration) ([]byte, int, error) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -88,7 +118,7 @@ func (e *Executor) send(ctx context.Context, built *Built, timeout time.Duration
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, 0, fmt.Errorf("no response within %s", timeout)
+			return nil, 0, fmt.Errorf("%w within %s", errNoResponse, timeout)
 		}
 		// url.Error prints the URL it was given, credentials and all, so the
 		// cause is unwrapped out of it and the endpoint named from SafeURL.

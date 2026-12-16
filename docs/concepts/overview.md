@@ -38,7 +38,7 @@ klyft is the wiring, already written. You describe the API in TOML and get an in
 ![A klyft dashboard listing deployments, with counts above and per-row actions](../images/deployments-light.png){ .light-only }
 ![A klyft dashboard listing deployments, with counts above and per-row actions](../images/deployments-dark.png){ .dark-only }
 
-That page is `examples/skiff` in the repository, running against the fake upstream that ships with it. Every part of it, the counts, the columns, the badge colours and both buttons, is written in config files you can read.
+Run [`klyft demo`](../reference/cli.md#klyft-demo) to try this page against Skiff, the simulated API included in the binary. Use `klyft demo --export ./skiff` to read the TOML behind the counts, columns, badge colours and both buttons.
 
 ## The config is the product
 
@@ -93,7 +93,7 @@ config/
 
 !!! cards { cols=2 }
     - **No database**{ type=note icon=database }
-      The upstream API is the only source of truth. Nothing but a pid file is written to disk.
+      The upstream API is the source of truth. klyft keeps run results in memory.
 
     - **No background jobs**{ type=note icon=timer }
       The only recurring work is polling an operation still in flight and refreshing a view that asked for it. Both stop on their own.

@@ -112,7 +112,7 @@ An endpoint that starts the work and returns some handle, and an endpoint that r
     5. **Check it.**
 
        ```bash
-       klyft verify -config .
+       klyft verify
        ```
 
        `verify` confirms that `use` names a request that exists and that every input it declares is wired.

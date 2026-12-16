@@ -264,7 +264,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "refused a request for another host", http.StatusMisdirectedRequest)
 		return
 	}
-	s.router.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonceKey{}, nonce)))
+	r = r.WithContext(context.WithValue(r.Context(), nonceKey{}, nonce))
+	if s.log.Enabled(r.Context(), slog.LevelDebug) {
+		// The matched route pattern omits actual paths, query values and form data.
+		start := time.Now()
+		defer func() { s.log.Debug("HTTP request", "route", r.Pattern, "elapsed", time.Since(start)) }()
+	}
+	s.router.ServeHTTP(w, r)
 }
 
 // hostAllowed refuses a request addressed to a name this instance is not.

@@ -52,8 +52,10 @@ option_key = "{{ option.id }}"
 option_label = "{{ option.name }}"
 
 [output]
-environment = "{{ environment.id }}"
+environment = "{{ environment?.id }}"
 ```
+
+The form evaluates its outputs while you edit it. The optional lookup `environment?.id` returns `nil` until you select an environment.
 
 ## Order matters
 

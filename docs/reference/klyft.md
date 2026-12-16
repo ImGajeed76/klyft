@@ -220,10 +220,9 @@ So a `title` may read only what the steps collected, while the pairs may read th
 
 !!! output "klyft verify" { type=danger }
     ```text
-      ✗ klyfts/deploy.toml
-        meta "title" reads "deployment_id", which is not in scope here
-
-          in scope here:  environment  migrate  project  service  version
+      Error    klyfts/deploy.toml
+               meta "title" reads "deployment_id", which is not in scope here
+                 in scope here:  environment  migrate  project  service  version
     ```
 
 !!! danger "No credential here"

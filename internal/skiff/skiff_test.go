@@ -1,4 +1,4 @@
-package main
+package skiff
 
 import (
 	"encoding/json"
@@ -15,8 +15,8 @@ import (
 // every open tab while row buttons mutate the deployments beside it. Whether
 // the mutex actually covers that is a question only -race answers.
 func TestConcurrentPollingAndDeploying(t *testing.T) {
-	f := newFake(0)
-	srv := httptest.NewServer(f)
+	f := newFake()
+	srv := httptest.NewServer(f.mux)
 	defer srv.Close()
 
 	// Race the first list read after completion against task polls and writes.
@@ -93,7 +93,7 @@ func postTask(t *testing.T, url, body string) string {
 // A write reachable by GET would make it impossible to exercise klyft's own
 // rule that a view runs reads only.
 func TestWritesNeedTheirMethod(t *testing.T) {
-	srv := httptest.NewServer(newFake(0))
+	srv := httptest.NewServer(New())
 	defer srv.Close()
 
 	for _, path := range []string{
@@ -142,7 +142,7 @@ func checkTaskFinished(t *testing.T, url, id string) {
 // contract with examples/skiff and with the docs. Both halves of every
 // proportion are here: klyft will not draw a bar from the used side alone.
 func TestMetricsAnswerBothHalvesOfEveryProportion(t *testing.T) {
-	srv := httptest.NewServer(newFake(0))
+	srv := httptest.NewServer(New())
 	defer srv.Close()
 
 	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
@@ -203,7 +203,7 @@ func TestMetricsAnswerBothHalvesOfEveryProportion(t *testing.T) {
 // A project with nothing in it answers empty lists rather than a 404, which is
 // what lets the example show an authored empty state instead of an error.
 func TestAnIdleProjectStillReportsMetrics(t *testing.T) {
-	srv := httptest.NewServer(newFake(0))
+	srv := httptest.NewServer(New())
 	defer srv.Close()
 
 	//nolint:noctx,bodyclose // a local test server, and decodeData drains and closes
@@ -225,9 +225,9 @@ func TestAnIdleProjectStillReportsMetrics(t *testing.T) {
 // The fake advances on reads. A client may read the list before polling the
 // task, and an older task may still be polled after a new action starts.
 func TestDeploymentFollowsLatestTask(t *testing.T) {
-	f := newFake(0)
+	f := newFake()
 	f.deployments = nil
-	srv := httptest.NewServer(f)
+	srv := httptest.NewServer(f.mux)
 	defer srv.Close()
 
 	list := srv.URL + "/v1/deployments"
@@ -268,11 +268,11 @@ func TestDeploymentFollowsLatestTask(t *testing.T) {
 }
 
 func TestDeploymentReceipt(t *testing.T) {
-	f := newFake(0)
+	f := newFake()
 	keys := map[string]bool{}
 	for range 2 {
 		w := httptest.NewRecorder()
-		f.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/deployments", strings.NewReader("{}")))
+		f.mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/deployments", strings.NewReader("{}")))
 		data := decodeData[map[string]string](t, w.Result())
 		id, key := data["id"], data["api_key"]
 		if id == "" || data["task"] == "" || key == "" || keys[key] || w.Header().Get("Cache-Control") != "no-store" {
@@ -281,10 +281,28 @@ func TestDeploymentReceipt(t *testing.T) {
 		keys[key] = true
 		for _, path := range []string{"/v1/deployments", "/v1/tasks/" + data["task"]} {
 			w = httptest.NewRecorder()
-			f.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+			f.mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 			if strings.Contains(w.Body.String(), key) || (path == "/v1/deployments" && !strings.Contains(w.Body.String(), id)) {
 				t.Errorf("unexpected deployment identity or key in %s", path)
 			}
+		}
+	}
+}
+
+// A second demo must start with the original data even if the previous one
+// changed a deployment and its task has not finished yet.
+func TestDemoDeploymentsStayLocal(t *testing.T) {
+	first := New()
+	posted := httptest.NewRecorder()
+	first.ServeHTTP(posted, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/deployments", strings.NewReader(`{"service":"local-example","project":"corvus"}`)))
+	for _, tc := range []struct {
+		handler http.Handler
+		want    int
+	}{{first, 1}, {New(), 0}} {
+		out := httptest.NewRecorder()
+		tc.handler.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/deployments?project=corvus", nil))
+		if got := len(decodeData[[]deployment](t, out.Result())); got != tc.want {
+			t.Errorf("got %d Corvus deployments, want %d", got, tc.want)
 		}
 	}
 }

@@ -85,7 +85,7 @@ func TestFileStatusReportsTheWorstProblem(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out := render(func(r *Reporter) {
-				r.FileStatus("views/deployments.toml", 0, tc.errs, tc.warns)
+				r.FileStatus("views/deployments.toml", tc.errs, tc.warns)
 			})
 			if !strings.Contains(out, tc.want) {
 				t.Errorf("want %q in %q", tc.want, out)
@@ -121,18 +121,18 @@ func TestSummaryCounts(t *testing.T) {
 		{Severity: config.SeverityError, Summary: "b"},
 		{Severity: config.SeverityWarning, Summary: "c"},
 	}
-	out := render(func(r *Reporter) { r.Summary(12, ds) })
+	out := render(func(r *Reporter) { r.Summary("/project", 12, ds) })
 
-	for _, want := range []string{"12 files", "2 errors", "1 warning"} {
+	for _, want := range []string{"12 files checked", "2 errors", "1 warning"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q from summary %q", want, out)
 		}
 	}
 
-	// A clean run says so rather than staying quiet about it, so nobody has to
+	// A clean run names its target, so nobody has to
 	// wonder whether the check actually ran.
-	clean := render(func(r *Reporter) { r.Summary(12, nil) })
-	if !strings.Contains(clean, "0 errors") {
+	clean := render(func(r *Reporter) { r.Summary("/project", 12, nil) })
+	if !strings.Contains(clean, "OK  12 files checked in /project") {
 		t.Errorf("a clean summary must say so: %q", clean)
 	}
 	if strings.Contains(clean, "warning") {
@@ -170,5 +170,48 @@ func TestSymbolsAreDistinctWithoutColour(t *testing.T) {
 			t.Errorf("%q is used for two different meanings", s)
 		}
 		seen[s] = true
+	}
+}
+
+func TestNarrowOutput(t *testing.T) {
+	for _, width := range []int{60, 80, 120} {
+		out := render(func(r *Reporter) {
+			r.width = width
+			r.FileStatus(strings.Repeat("long/", 24)+"view.toml", 1, 0)
+			r.Field("Project directory", strings.Repeat("/a", 65))
+			r.Diagnostics(config.Diagnostics{{File: "views/v.toml", Line: 8, Summary: strings.Repeat("missing value ", 12), Hint: "Use label."}})
+			r.Field("Open", Link("http://127.0.0.1:55938"))
+		})
+		for _, line := range strings.Split(out, "\n") {
+			if len(line) > width || strings.Contains(line, "\x1b") {
+				t.Errorf("width %d: %q", width, line)
+			}
+		}
+		if !strings.Contains(out, "views/v.toml:8") || !strings.Contains(out, "Hint") {
+			t.Error(out)
+		}
+	}
+}
+
+func TestLongCommandStaysCopyable(t *testing.T) {
+	cmd := "klyft apply '/srv/long path/" + strings.Repeat("directory/", 6) + "app'"
+	out := render(func(r *Reporter) { r.width = 60; r.Command("Reload", cmd) })
+	if !strings.Contains(out, cmd) {
+		t.Fatalf("command split across lines: %q", out)
+	}
+}
+
+func TestHelpStyleDistinguishesWhatToType(t *testing.T) {
+	var out bytes.Buffer
+	r := Reporter{w: &out}
+	r.Section("Commands")
+	r.Entry("demo", 8, "Try Skiff")
+	r.Example("klyft demo")
+	r.Suggest("Try", "klyft --help")
+	text := out.String()
+	for _, want := range []string{heading.Render("Commands"), Syntax("demo"), Description("Try Skiff"), Syntax("klyft demo"), heading.Render("Try"), Syntax("klyft --help")} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %q", want, text)
+		}
 	}
 }

@@ -40,7 +40,7 @@ func LoadAndValidate(root string) (*Config, Diagnostics, error) {
 	if err != nil {
 		return nil, diags, err
 	}
-	return cfg, append(diags, Validate(cfg)...), nil
+	return cfg, append(diags, validateLoaded(cfg, diags)...), nil
 }
 
 // Load reads a configuration directory.
@@ -56,8 +56,6 @@ func LoadAndValidate(root string) (*Config, Diagnostics, error) {
 // with the configuration itself arrive as Diagnostics, and the caller decides
 // what to do about warnings.
 func Load(root string) (*Config, Diagnostics, error) {
-	var diags Diagnostics
-
 	// os.Root rather than os.DirFS: it refuses to follow a symlink out of the
 	// config directory, so a config cannot reach the rest of the filesystem.
 	dir, err := os.OpenRoot(root)
@@ -67,10 +65,16 @@ func Load(root string) (*Config, Diagnostics, error) {
 	//nolint:errcheck // read-only directory handle, close failure is not actionable
 	defer dir.Close()
 
-	fsys := dir.FS()
+	cfg, diags := LoadFS(dir.FS())
+	cfg.Root = root
+	return cfg, diags, nil
+}
 
+// LoadFS decodes a project from a filesystem rooted at klyft.toml. A project
+// loaded from an embedded filesystem has no directory to reopen on reload.
+func LoadFS(fsys fs.FS) (*Config, Diagnostics) {
+	var diags Diagnostics
 	cfg := &Config{
-		Root:    root,
 		Request: make(map[string]*Request),
 		Form:    make(map[string]*Form),
 		Klyft:   make(map[string]*Klyft),
@@ -79,11 +83,13 @@ func Load(root string) (*Config, Diagnostics, error) {
 
 	loadGlobal(fsys, cfg, &diags)
 	loadNamespace(fsys, ".", cfg, &diags)
-	return cfg, diags, nil
+	return cfg, diags
 }
 
 // loadGlobal reads klyft.toml.
 func loadGlobal(fsys fs.FS, cfg *Config, diags *Diagnostics) {
+	cfg.CheckedFiles = append(cfg.CheckedFiles, GlobalFile)
+	cfg.globalFailed = true
 	data, err := fs.ReadFile(fsys, GlobalFile)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -99,12 +105,14 @@ func loadGlobal(fsys fs.FS, cfg *Config, diags *Diagnostics) {
 		return
 	}
 
-	cfg.Global.File = GlobalFile
-	md, err := toml.Decode(string(data), &cfg.Global)
+	global := Global{File: GlobalFile}
+	md, err := toml.Decode(string(data), &global)
 	if err != nil {
 		addTOMLError(diags, GlobalFile, err)
 		return
 	}
+	cfg.globalFailed = false
+	cfg.Global = global
 	cfg.Global.PortWritten = md.IsDefined("server", "port")
 	checkKeys(diags, GlobalFile, md, &cfg.Global, globalKeys())
 	for i := range cfg.Global.Sidebar {
@@ -159,6 +167,7 @@ func loadUnits(fsys fs.FS, ns, kind string, cfg *Config, d *Diagnostics) {
 			d.Warnf(file, 0, "ignored: klyft only reads .toml files")
 			continue
 		}
+		cfg.CheckedFiles = append(cfg.CheckedFiles, file)
 		data, err := fs.ReadFile(fsys, file)
 		if err != nil {
 			d.Errorf(file, 0, "cannot read: %v", err)
@@ -289,11 +298,21 @@ func checkKeys(diags *Diagnostics, file string, md toml.MetaData, unit any, know
 // hintNearest suggests the closest recognised name, so a typo gets a fix rather
 // than just a rejection.
 func hintNearest(got string, options []string) string {
+	if best := NearestName(got, options); best != "" {
+		return fmt.Sprintf("Did you mean %q?", best)
+	}
+	return ""
+}
+
+// NearestName returns a close spelling correction when the best match is unique.
+func NearestName(got string, options []string) string {
 	best, bestDist := "", -1
 	for _, opt := range options {
 		d := editDistance(got, opt)
 		if bestDist < 0 || d < bestDist {
 			best, bestDist = opt, d
+		} else if d == bestDist && opt != best {
+			best = ""
 		}
 	}
 	// Beyond a small edit distance the suggestion is noise rather than help.
@@ -305,7 +324,7 @@ func hintNearest(got string, options []string) string {
 	if bestDist <= 0 || bestDist > 3 {
 		return ""
 	}
-	return fmt.Sprintf("Did you mean %q?", best)
+	return best
 }
 
 // editDistance is Levenshtein distance, used to suggest the nearest recognised

@@ -1,244 +1,230 @@
-// Package cli renders klyft's terminal output.
-//
-// klyft's config is its entire product, so a diagnostic is a primary interface
-// rather than debug spew. This package exists so that output is composed
-// deliberately, in one place, instead of accumulating fmt.Printf calls with
-// inconsistent shapes.
+// Package cli renders terminal output, including plain text for logs and CI.
 package cli
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/ImGajeed76/klyft/internal/config"
 )
 
-// Symbols carrying status. Chosen to stay legible without colour, because output
-// gets piped into files and pasted into issues where colour does not survive.
 const (
-	symError   = "✗"
-	symWarning = "!"
-	symOK      = "✓"
-	symHint    = "→"
+	symError   = "Error"
+	symWarning = "Warning"
+	symOK      = "OK"
+	symHint    = "Hint"
 )
 
-// Reporter writes klyft's terminal output.
-//
-// Colour is applied through a colorprofile writer, which downgrades to plain
-// text when the destination is not a terminal or NO_COLOR is set, so nothing
-// here has to check for that.
+// Reporter handles each stream separately. A redirected stdout should not
+// change how diagnostics look on an interactive stderr.
 type Reporter struct {
-	w io.Writer
-
-	brand   lipgloss.Style
-	title   lipgloss.Style
-	path    lipgloss.Style
-	dim     lipgloss.Style
-	errorer lipgloss.Style
-	warner  lipgloss.Style
-	okayer  lipgloss.Style
-	hinter  lipgloss.Style
-	summary lipgloss.Style
+	w           io.Writer
+	interactive bool
+	width       int
 }
 
-// NewReporter builds a reporter writing to w.
+// NewReporter detects the output device once per command.
 func NewReporter(w io.Writer) *Reporter {
-	return &Reporter{
-		w:       colorprofile.NewWriter(w, os.Environ()),
-		brand:   lipgloss.NewStyle().Foreground(lipgloss.Color("117")).Bold(true),
-		title:   lipgloss.NewStyle().Bold(true),
-		path:    lipgloss.NewStyle().Bold(true),
-		dim:     lipgloss.NewStyle().Foreground(lipgloss.Color("245")),
-		errorer: lipgloss.NewStyle().Foreground(lipgloss.Color("203")),
-		warner:  lipgloss.NewStyle().Foreground(lipgloss.Color("221")),
-		okayer:  lipgloss.NewStyle().Foreground(lipgloss.Color("114")),
-		hinter:  lipgloss.NewStyle().Foreground(lipgloss.Color("117")),
-		summary: lipgloss.NewStyle().Bold(true),
+	writer := colorprofile.NewWriter(w, os.Environ())
+	r := &Reporter{w: writer}
+	if file, ok := w.(*os.File); ok && term.IsTerminal(file.Fd()) {
+		r.interactive = true
+		if width, _, err := term.GetSize(file.Fd()); err == nil {
+			r.width = width
+		}
 	}
+	if !r.interactive || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		writer.Profile = colorprofile.NoTTY
+	}
+	return r
 }
 
-// NewStdoutReporter builds a reporter writing to standard output.
-func NewStdoutReporter() *Reporter { return NewReporter(os.Stdout) }
+// Interactive reports whether instructions for a person at a terminal apply.
+func (r *Reporter) Interactive() bool { return r.interactive }
 
-// print writes to the destination, discarding write errors.
-//
-// Terminal output that fails has nowhere to report the failure, and a klyft
-// whose stdout is a closed pipe has bigger problems than a missed byte.
+var (
+	heading = lipgloss.NewStyle().Bold(true)
+	syntax  = lipgloss.NewStyle().Foreground(lipgloss.Color("117"))
+	muted   = lipgloss.NewStyle().Faint(true)
+)
+
+// Syntax highlights things a user can type, including full example commands.
+func Syntax(text string) string { return syntax.Render(text) }
+
+// Description uses the terminal's dim foreground on both light and dark themes.
+func Description(text string) string { return muted.Render(text) }
+
+func labelStyle(label string) lipgloss.Style {
+	var color string
+	switch label {
+	case symError:
+		color = "203"
+	case symWarning:
+		color = "221"
+	case symOK, "Created", "Installed":
+		color = "114"
+	default:
+		return heading
+	}
+	return heading.Foreground(lipgloss.Color(color))
+}
+
 func (r *Reporter) print(s string) {
-	//nolint:errcheck,gosec // nowhere to report a failure to write output
+	//nolint:errcheck,gosec // A closed output stream cannot report its own failure.
 	io.WriteString(r.w, s)
 }
 
-func (r *Reporter) printf(format string, args ...any) {
-	r.print(fmt.Sprintf(format, args...))
-}
-
-// banner is klyft's wordmark.
-const banner = `    __   __      ______
-   / /__/ /_  __/ __/ /_
-  / //_/ / / / / /_/ __/
- / ,< / / /_/ / __/ /_
-/_/|_/_/\__, /_/  \__/
-       /____/`
-
-// Banner prints the wordmark.
-//
-// Only on commands a person runs deliberately and once: starting the server,
-// help, version. Not on verify or apply, which get run in loops and in CI where
-// a banner every time is noise rather than character.
-func (r *Reporter) Banner() {
-	r.print("\n")
-	for line := range strings.SplitSeq(banner, "\n") {
-		r.printf("  %s\n", r.brand.Render(line))
-	}
-	r.print("\n")
-}
-
-// Header opens a command's output with what it is doing and to what.
-func (r *Reporter) Header(command, target string) {
-	r.printf("\n  %s  %s\n\n", r.title.Render("klyft "+command), r.dim.Render(target))
-}
-
-// FileStatus prints one line of the per-file summary table.
-//
-// count is rendered only when positive, so a single file and a directory of
-// thirty read the same way.
-func (r *Reporter) FileStatus(name string, count int, errs, warns int) {
-	const nameWidth = 44
-
-	label := r.path.Render(name)
-	pad := nameWidth - lipgloss.Width(name)
-	if pad < 1 {
-		pad = 1
-	}
-
-	countText := ""
-	if count > 0 {
-		countText = plural(count, "file")
-	}
-
-	r.printf("  %s%s%s  %s\n",
-		label,
-		strings.Repeat(" ", pad),
-		r.dim.Render(fmt.Sprintf("%-10s", countText)),
-		r.status(errs, warns),
-	)
-}
-
-// status renders the right-hand column of the summary table.
-func (r *Reporter) status(errs, warns int) string {
-	switch {
-	case errs > 0:
-		return r.errorer.Render(symError + " " + plural(errs, "error"))
-	case warns > 0:
-		return r.warner.Render(symWarning + " " + plural(warns, "warning"))
-	default:
-		return r.okayer.Render(symOK + " ok")
-	}
-}
-
-// Diagnostics prints every diagnostic in full, grouped and located.
-func (r *Reporter) Diagnostics(ds config.Diagnostics) {
-	if len(ds) == 0 {
-		return
-	}
-
-	r.print("\n")
-	for _, d := range ds.Sorted() {
-		r.diagnostic(d)
-	}
-}
-
-// diagnostic prints one problem: where, what, why, and the fix.
-func (r *Reporter) diagnostic(d config.Diagnostic) {
-	marker, style := r.markerFor(d.Severity)
-
-	r.printf("  %s %s\n", style.Render(marker), r.path.Render(r.location(d)))
-	r.printf("    %s\n", d.Summary)
-
-	if d.Detail != "" {
-		r.print("\n")
-		for line := range strings.SplitSeq(d.Detail, "\n") {
-			r.printf("      %s\n", r.dim.Render(line))
-		}
-	}
-
-	if d.Hint != "" {
-		r.printf("\n    %s %s\n", r.hinter.Render(symHint), r.hinter.Render(d.Hint))
-	}
-
-	r.print("\n")
-}
-
-func (r *Reporter) markerFor(s config.Severity) (string, lipgloss.Style) {
-	switch s {
-	case config.SeverityError:
-		return symError, r.errorer
-	case config.SeverityWarning:
-		return symWarning, r.warner
-	default:
-		return symWarning, r.warner
-	}
-}
-
-// location names where a diagnostic lives, supplying the wording for the case
-// where it belongs to no file at all.
-func (r *Reporter) location(d config.Diagnostic) string {
-	if loc := d.Location(); loc != "" {
-		return loc
-	}
-	return "config"
-}
-
-// Summary closes the output with the totals.
-func (r *Reporter) Summary(files int, ds config.Diagnostics) {
-	errs, warns := ds.Counts()
-
-	parts := []string{r.dim.Render(plural(files, "file"))}
-	switch {
-	case errs > 0:
-		parts = append(parts, r.errorer.Render(plural(errs, "error")))
-	default:
-		parts = append(parts, r.okayer.Render("0 errors"))
-	}
-	if warns > 0 {
-		parts = append(parts, r.warner.Render(plural(warns, "warning")))
-	}
-
-	r.printf("  %s\n\n", r.summary.Render(strings.Join(parts, r.dim.Render(", "))))
-}
-
-// Line prints a plain line at the standard indent.
-func (r *Reporter) Line(s string) { r.printf("  %s\n", s) }
-
-// Link renders a URL as an OSC 8 hyperlink, so terminals that support it make
-// it clickable and the rest simply show the address.
-func Link(url string) string {
-	return "\x1b]8;;" + url + "\x1b\\" + url + "\x1b]8;;\x1b\\"
-}
-
-// Blank prints an empty line.
+// Blank separates groups of related lines.
 func (r *Reporter) Blank() { r.print("\n") }
 
-// Errorf prints a top-level failure that is not tied to a config file, such as
-// a missing directory.
-func (r *Reporter) Errorf(format string, args ...any) {
-	r.printf("\n  %s %s\n\n",
-		r.errorer.Render(symError),
-		fmt.Sprintf(format, args...),
-	)
+// Line prints a single indented paragraph.
+func (r *Reporter) Line(s string) { r.Row("", 0, s) }
+
+// Field aligns startup and project information in one column.
+func (r *Reporter) Field(label, value string) { r.Row(label, 17, value) }
+
+// Command leaves wrapping to the terminal so copying a long shell argument
+// does not introduce newlines or indentation into a quoted directory.
+func (r *Reporter) Command(label, command string) {
+	r.command(label, 17, command)
 }
 
-// plural renders a count with its noun. Written out because "1 files" in a
-// tool's primary output reads as carelessness.
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
+// Suggest pairs an error with a command the user can try.
+func (r *Reporter) Suggest(label, command string) {
+	r.command(label, 7, command)
 }
+
+func (r *Reporter) command(label string, width int, command string) {
+	command = Syntax(command)
+	if r.width > 0 && width+4+lipgloss.Width(command) > r.width {
+		r.print("  " + labelStyle(label).Render(label) + "\n    " + command + "\n")
+		return
+	}
+	r.Row(label, width, command)
+}
+
+// Row indents continuations under their value. On narrow screens give the
+// value its own line rather than wrapping it into a tiny column.
+func (r *Reporter) Row(label string, width int, value string) {
+	if label != "" {
+		label = labelStyle(label).Render(label)
+	}
+	r.row("  ", label, width, value)
+}
+
+// Section starts a group of help entries.
+func (r *Reporter) Section(title string) {
+	r.Blank()
+	r.Line(heading.Render(title))
+}
+
+// Entry separates the command or flag from its explanation, even in plain text.
+func (r *Reporter) Entry(name string, width int, description string) {
+	r.row("    ", Syntax(name), width, Description(description))
+}
+
+// Example puts the whole command on a line of its own for copying.
+func (r *Reporter) Example(command string) {
+	r.Plain("    " + Syntax(command))
+}
+
+func (r *Reporter) row(prefix, label string, width int, value string) {
+	prefix += label
+	if width > 0 {
+		prefix += strings.Repeat(" ", max(width-lipgloss.Width(label)+2, 2))
+	}
+	indent := lipgloss.Width(prefix)
+	if r.width > 0 && r.width-indent < 24 && label != "" {
+		r.print(strings.TrimRight(prefix, " ") + "\n")
+		prefix = "    "
+		indent = 4
+	}
+	if r.width > indent {
+		value = ansi.Wrap(value, r.width-indent, "")
+	}
+	r.print(prefix + strings.ReplaceAll(value, "\n", "\n"+strings.Repeat(" ", indent)) + "\n")
+}
+
+// Errorf prints an operational or usage error.
+func (r *Reporter) Errorf(format string, args ...any) {
+	r.Row(symError, 7, fmt.Sprintf(format, args...))
+}
+
+// Warning prints a non-fatal condition.
+func (r *Reporter) Warning(msg string) { r.Row(symWarning, 7, msg) }
+
+// FileStatus puts the status first so even a very long path can wrap.
+func (r *Reporter) FileStatus(name string, errs, warns int) {
+	switch {
+	case errs > 0:
+		r.Row(symError, 7, name)
+	case warns > 0:
+		r.Row(symWarning, 7, name)
+	default:
+		r.Row(symOK, 7, name)
+	}
+}
+
+// Diagnostics prints the location, problem and available repair together.
+func (r *Reporter) Diagnostics(ds config.Diagnostics) {
+	for _, d := range ds.Sorted() {
+		r.Blank()
+		label := symError
+		if d.Severity == config.SeverityWarning {
+			label = symWarning
+		}
+		loc := d.Location()
+		if loc == "" {
+			loc = "config"
+		}
+		r.Row(label, 7, lipgloss.NewStyle().Bold(true).Render(loc))
+		r.Row("", 7, d.Summary)
+		if d.Detail != "" {
+			r.Row("", 9, d.Detail)
+		}
+		if d.Hint != "" {
+			r.Row(symHint, 7, d.Hint)
+		}
+	}
+}
+
+// Summary prints one line on success. A failed report already names its root.
+func (r *Reporter) Summary(root string, files int, ds config.Diagnostics) {
+	errs, warns := ds.Counts()
+	text := plural(files, "file") + " checked"
+	if errs > 0 {
+		text += ", " + plural(errs, "error")
+	} else {
+		text += " in " + root
+	}
+	if warns > 0 {
+		text += ", " + plural(warns, "warning")
+	}
+	if errs > 0 {
+		r.Blank()
+		r.Line(text)
+	} else {
+		r.Row(symOK, 2, text)
+	}
+}
+
+// Link keeps a clickable address readable as plain text.
+func Link(url string) string { return "\x1b]8;;" + url + "\x1b\\" + url + "\x1b]8;;\x1b\\" }
+
+func plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(n) + " " + noun
+}
+
+// Plain writes a single unindented line for scripting.
+func (r *Reporter) Plain(s string) { r.print(s + "\n") }

@@ -29,26 +29,29 @@ docolin:
 # Your first klyft
 
 !!! info "In one line"
-    Four small files and one command turn GitHub's public API into a dashboard, with no code and no signup.
+    Use `klyft init` to start a project, then connect a dashboard to GitHub's public API in three TOML files.
 
 We will point klyft at GitHub's public API, because it needs no credentials and returns a list worth displaying. Everything here works the same against your own API.
 
 !!! note "What you need"
-    The `klyft` binary and a terminal. No account, no token, no database, nothing to install alongside it.
+    The `klyft` binary, a terminal and a connection to GitHub. To try a complete dashboard offline first, run `klyft demo`, enter any made-up username and token, and press Ctrl+C in the terminal when you finish.
 
 ## Build it
 
 !!! steps "From an empty directory to a dashboard"
-    1. **Make the directory layout.**
+    1. **Create the project.**
 
-       A config is one `klyft.toml` plus a directory per kind. We only need two of them today.
+       `init` creates `klyft.toml` and `views/overview.toml`. We'll put the GitHub request in a separate file so you can reuse it on another page.
 
        ```bash
-       mkdir -p repo-browser/requests repo-browser/views
+       klyft init repo-browser
        cd repo-browser
+       mkdir requests
        ```
 
     2. **Point klyft at the API.**
+
+       Replace the contents of `klyft.toml` with the following configuration.
 
        ```toml title="klyft.toml"
        title = "Repo browser"
@@ -59,10 +62,10 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
        [[sidebar]]
        icon = "book-marked"
        name = "Repositories"
-       view = "repos"
+       view = "overview"
        ```
 
-       `base_url` is what relative paths resolve against. The sidebar entry is the navigation row, pointing at a view we are about to write.
+       `base_url` is what relative paths resolve against. The sidebar entry opens `views/overview.toml`.
 
     3. **Describe the one call we need.**
 
@@ -88,7 +91,9 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
 
     4. **Write the view.**
 
-       ```toml title="views/repos.toml"
+       Replace the contents of the generated `views/overview.toml` with this view.
+
+       ```toml title="views/overview.toml"
        title = "Repositories"
        icon = "book-marked"
 
@@ -130,35 +135,29 @@ We will point klyft at GitHub's public API, because it needs no credentials and 
     5. **Check it before running it.**
 
        ```bash
-       klyft verify -config .
+       klyft verify
        ```
 
        !!! output
            ```text
-
-             klyft verify  /home/you/repo-browser
-
-             klyft.toml                                              ✓ ok
-             requests/list-repos.toml                                ✓ ok
-             views/repos.toml                                        ✓ ok
-             3 files, 0 errors
+             OK  3 files checked in /home/you/repo-browser
            ```
 
     6. **Run it.**
 
        ```bash
-       klyft serve -config . -port 55938
+       klyft serve
        ```
 
-       Open <http://localhost:55938>. Two stats across the top, then a table of repositories.
+       Open the printed URL, normally <http://127.0.0.1:55938>. Two stats appear above a table of repositories.
 
-You should end up with this:
+Your project now contains three files.
 
 - klyft.toml
 - requests
     - list-repos.toml
 - views
-    - **repos.toml**
+    - **overview.toml**
 
 { .tree }
 
@@ -176,7 +175,7 @@ Four ideas, and they are most of klyft.
 
 ## Change something
 
-The fastest way to get a feel for it:
+Leave the server running. After each edit, use the `klyft apply` command printed at startup in a second terminal, then refresh the browser. If the server could not register for reloads, stop it with Ctrl+C and run `klyft serve` again.
 
 !!! accordion
     - **Show a different user's repositories**
@@ -187,7 +186,7 @@ The fastest way to get a feel for it:
       user = { default = "sindresorhus" }
       ```
 
-      Restart, and the whole dashboard follows. Nothing else referenced the name.
+      Once the server reloads, the whole dashboard follows. Nothing else referenced the name.
 
     - **Add an archived count**
 

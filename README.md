@@ -12,6 +12,44 @@ the interface does.
 
 > **Pre-alpha.** It runs, and the shape is settled, but nothing is stable yet.
 
+## Try it
+
+You only need the `klyft` binary on your path.
+
+```bash
+klyft demo
+```
+
+Open the printed URL (normally <http://127.0.0.1:55938>). The binary includes
+Skiff, a simulated deployment service, and its entire dashboard. Enter any
+made-up username and token. Deploy a service, then choose **See results** to
+copy the deployment ID or reveal the one-time demo key. Ctrl+C stops both
+servers and discards the simulated data.
+
+To build from the repository, run `go build -o klyft ./cmd/klyft` and then
+`./klyft demo`. Use `klyft demo -p 8080` to pick another port.
+
+## Connect your API
+
+```bash
+klyft init my-dashboard
+cd my-dashboard
+```
+
+Set your API base URL in `klyft.toml`. Edit the GET path and the fields
+displayed in `views/overview.toml` to match the response from your API.
+
+```bash
+klyft verify
+klyft serve
+```
+
+After an edit, copy the `klyft apply` command from the server's startup
+output into a second terminal. It checks the files and asks the matching
+server to reload. For systemd, see how to
+[install](docs/reference/cli.md#klyft-install) or
+[uninstall](docs/reference/cli.md#klyft-uninstall) the service.
+
 ## How this was built
 
 The idea and the architecture are mine. The code was written by Claude Opus 5,
@@ -97,29 +135,22 @@ Three rules make the rest fall out:
   any point without running anything. `klyft verify` catches a typo in an
   expression before a browser does.
 
-## Running it
+## Explore the demo files
 
-`examples/skiff` is a complete config for Skiff, an invented deployment
-service, and there is a fake upstream in the repo that serves it. Together they
-run with nothing installed and nothing to point at:
+Export the same TOML files you see in [examples/skiff](examples/skiff).
 
 ```bash
-go run ./cmd/klyft-fakeapi          # the invented API, on :8500
-go build -o klyft ./cmd/klyft
-./klyft verify -config ./examples/skiff
-./klyft serve  -config ./examples/skiff
+klyft demo --export ./skiff
+klyft verify ./skiff
 ```
 
-Enter any demo username and token on Unlock. Deploy a service, then choose
-**See results** to copy its deployment ID and a masked demo API key. Once you
-copy or reveal the key, save it before leaving Results. The key is fictional.
+Export writes the files and exits. To run your edited copy, start
+`go run ./cmd/klyft-fakeapi` from the repository in a separate terminal.
+Leave it running on port 8500, then run `klyft serve ./skiff` from the
+directory where you exported the files.
 
-Skiff is the example the reference and concept pages are written against, so
-what you read there is what this config does. The tutorial deliberately points
-at the GitHub API instead, so it needs nothing running at all.
-
-For a real install, `klyft install` writes a systemd unit and a service account,
-and `klyft apply` reloads a running instance only if the new config validates.
+The Skiff theme intentionally demonstrates a warning about unsupported preset
+options. The rest of the theme still applies.
 
 ## Documentation
 
@@ -132,8 +163,8 @@ Start with [what klyft is](docs/concepts/overview.md), or go straight to
 
 ## What it will not do
 
-- **No database.** The upstream API is the only source of truth. Nothing but a
-  pid file is written to disk.
+- **No database.** The upstream API is the source of truth. klyft keeps
+  run results in memory.
 - **No background jobs.** The only recurring work is polling an operation that
   is still running and refreshing a view that asked for it. Both stop on their
   own.

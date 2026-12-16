@@ -1,14 +1,17 @@
-# Sidebar for the Concepts category. The top-level order is FIXED and identical
-# across every category's sitemap; only the category you are in is expanded, the
-# others stay as leaf links that open their own sidebar when followed.
 sitemap:
-  - title: Tutorial
-    url: ../tutorial/overview.md
+  - title: Home
+    url: ../index.md
+  - title: Start here
+    url: ../how-to/start/install.md
+  - title: Connect an API
+    url: ../how-to/connect/connect-api.md
+  - title: Build the interface
+    url: ../how-to/filter-table.md
+  - title: Run klyft
+    url: ../how-to/run/systemd.md
   - title: Concepts
     children:
-      - title: What klyft is
-        url: ./overview.md
-      - title: The evaluation model
+      - title: Evaluation order
         url: ./model.md
       - title: Wiring and scope
         url: ./wiring.md
@@ -16,9 +19,7 @@ sitemap:
         url: ./expressions.md
       - title: Credentials and authorization
         url: ./credentials.md
-      - title: Runs and the run panel
+      - title: Runs and results
         url: ./runs.md
   - title: Reference
-    url: ../reference/request.md
-  - title: How-to
-    url: ../how-to/poll-a-long-operation.md
+    url: ../reference/cli.md

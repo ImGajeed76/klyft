@@ -1,0 +1,19 @@
+sitemap:
+  - title: Home
+    url: ../../index.md
+  - title: Start here
+    url: ../start/install.md
+  - title: Connect an API
+    children:
+      - title: Show data from your API
+        url: ./connect-api.md
+      - title: Ask for an API token
+        url: ./authenticate.md
+  - title: Build the interface
+    url: ../filter-table.md
+  - title: Run klyft
+    url: ../run/systemd.md
+  - title: Concepts
+    url: ../../concepts/model.md
+  - title: Reference
+    url: ../../reference/cli.md

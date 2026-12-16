@@ -1,10 +1,12 @@
 ---
 title: klyft.toml
-description: "The instance file: which API to talk to, which credentials to attach, what the sidebar shows, which port to listen on, and how to restyle the whole thing with a shadcn theme."
+description: Find the project settings for your API, server, credentials, navigation and theme.
 authors:
   - handle: imgajeed
-  - name: Claude
-    url: https://claude.ai
+  - name: ChatGPT
+    url: https://chatgpt.com
+  - name: Gemini 4 Neon
+    url: https://gemini.google.com
 
 docolin:
   schema_version: 1
@@ -16,256 +18,183 @@ docolin:
 
   language: en
   difficulty: beginner
-  time_estimate: 9m
 
   status: stable
 
-  aliases: [klyft.toml, global config, api, base_url, sidebar, theme, port, credential]
-
-  prev: ./view.md
-  next: ./cli.md
+  aliases: [klyft.toml, global config, api, base_url, sidebar, theme, port, credential, constants]
+  prev: ./cli.md
+  next: ./request.md
 ---
 
 # klyft.toml
 
-!!! info "In one line"
-    Everything that is not a request, form, klyft, or view: the upstream, the credentials, the navigation, the port, and the theme.
+Keep `klyft.toml` at the project root. Key names are case-sensitive.
 
-`klyft.toml` sits at the root of the config directory, beside the four unit directories.
+- skiff
+  - **klyft.toml** # project settings
+  - forms/
+  - klyfts/
+  - requests/
+  - views/
 
-```toml title="klyft.toml"
-title = "Skiff"
+{ .tree }
 
-[api]
-base_url = "https://skiff.example.internal/v1"
-tls_verify = false
-timeout = "20s"
+See the [Skiff project file](../../examples/skiff/klyft.toml) for a complete example.
 
-[[credential]]
-name = "token"
-input = true
-label = "API token"
-attach = "header"
-header = "Authorization"
-value = "Bearer {{ credential.token }}"
+## Core and `[constants]`
 
-[[sidebar]]
-icon = "layout-dashboard"
-name = "Overview"
-view = "dashboard"
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `title` | string | `klyft` | Name shown in the browser tab and sidebar header. |
+| `constants` | table | none | Literal TOML values exposed everywhere as `global.<key>`. |
 
-[[sidebar]]
-divider = true
-
-[[sidebar]]
-icon = "rocket"
-name = "Deploy"
-klyft = "deploy"
-
-[theme]
-base_color = "stone"
-accent = "blue"
-radius = "small"
-```
-
-## Constants
+Values allow strings, numbers, booleans, arrays, or nested tables (no `{{ }}` expressions), keeping key case.
 
 ```toml title="klyft.toml"
-[constants]
-regions = ["eu", "us"]
-
 [constants.tones]
 live = "good"
+building = "warn"
+"rolling back" = "warn"
 failed = "bad"
 ```
 
-Use `global.regions` or `global.tones[row.status]` in any unit. Only this table is available through `global`. An unknown literal key fails verification. A computed key is looked up at runtime.
-
-Each definition file can also declare its own `[constants]`. Read those names directly. A local `regions` can coexist with `global.regions`. Constants hold literal TOML data and cannot contain expressions. No input, element, calculation or imported output can overwrite a local constant. The root name `global` is reserved.
-
-## Top level
-
-Use the exact spelling shown for configuration keys. Klyft rejects `[Input]` and `[[Submit]]` because the schema requires `[input]` and `[[submit]]`. Names you choose for constants, data fields and output keys keep their case.
-
-| Field | Type | Default | Meaning |
-| ------- | ------ | ------- | ------- |
-| `title` | string | `klyft` | Names the instance in the browser tab and the sidebar header. |
+Read as `global.tones[row.status]`. Unknown literal `global` keys fail verification, while computed lookups resolve at runtime. Unit files can declare local `[constants]` read without `global.`, which inputs, elements, compute entries, and outputs cannot shadow. `global` is reserved.
 
 ## `[server]`
 
 | Field | Type | Default | Meaning |
-| ------------ | ------- | ------------- | ------- |
-| `bind` | string | `127.0.0.1` | The address klyft listens on. |
-| `port` | integer | `55938` | The port klyft listens on. |
+| --- | --- | --- | --- |
+| `bind` | string | `127.0.0.1` | Listen address. |
+| `port` | integer | `55938` | Listen port (`1` to `65535`). `0` or out-of-range fails verification. Override per run with `klyft serve --port`. |
 
-The default is 55938 because that is KLYFT on a phone keypad.
+When listening on loopback, klyft rejects requests with a non-loopback `Host`. Other addresses, such as `0.0.0.0`, turn off that check and trigger a startup warning.
 
-!!! danger "Reaching the port is reaching your API"
-    klyft holds the credentials you gave it and authenticates nobody. Authorization is the upstream's job, and a config whose credentials all come from `env` asks a visitor for nothing at all: there is no unlock screen, because there is nothing to unlock.
-
-    So it listens on loopback until you say otherwise. Set `bind = "0.0.0.0"` to reach it from another machine, and put something in front of it that does ask, as [Credentials](../concepts/credentials.md) describes. klyft says which address it bound on startup when it is not loopback.
-
-    While it is on loopback it also refuses a request addressed to any other name, which is what stops a page whose hostname was made to resolve to `127.0.0.1` from reaching it. A wider bind lifts that, since an instance behind a proxy arrives under whatever name you gave it.
+!!! danger "Reaching the port reaches your upstream API"
+    klyft has no accounts or authorization, and `env`-only projects show no **Unlock** screen. Put an authenticating reverse proxy before any non-loopback `bind`. See [Credentials](../concepts/credentials.md).
 
 ## `[api]`
 
+```toml title="klyft.toml"
+[api]
+base_url = "http://127.0.0.1:8500/v1"
+timeout = "10s"
+```
+
+A request with `path = "/deployments"` calls `http://127.0.0.1:8500/v1/deployments`. The leading slash keeps the `/v1` prefix.
+
 | Field | Type | Default | Meaning |
-| ------------ | -------- | ------- | ------- |
-| `base_url` | string | none | What relative request paths resolve against. |
-| `tls_verify` | boolean | `true` | Whether upstream certificates are checked. Requests may override it. |
-| `timeout` | duration | `30s` | The default bound on a single HTTP call. Requests may override it. |
+| --- | --- | --- | --- |
+| `base_url` | string | none | Base URL (`scheme://host[:port][/path]`) for relative `send.path` values. |
+| `tls_verify` | boolean | `true` | Verify upstream TLS certificates. Overridable via `send.tls_verify`. |
+| `timeout` | duration | `30s` | Positive Go duration (`"10s"`, `"1m30s"`) per HTTP call. `"0s"` or negative fails verification. Overridable via `send.timeout`. |
 
-`base_url` is optional. A config whose requests all use absolute paths does not need one, though a request whose path is relative and does not start with an expression is a load error. A path starting with `{{` is left alone, since it may render its own scheme and host; if it turns out not to, the request fails when it runs.
+`base_url` is optional if every request uses an absolute URL or expression-led `send.path`. Relative paths without `base_url` fail verification.
 
-!!! warning "It carries a scheme, a host and a path, and nothing else"
-    A request joins its own path onto those three. A query or a fragment on the base is refused at load, because neither would ever be sent and an API key put in one would quietly go nowhere. For a key in the query string, use a credential with `attach = "query"`.
+!!! warning "`base_url` allows scheme, host, and path only"
+    Query strings and fragments in `base_url` fail verification because requests never send them. Use a `[[credential]]` with `attach = "query"` for query API keys.
 
-!!! warning "`tls_verify = false` is for a self-signed upstream on your own network"
-    It disables certificate checking for every request that does not override it. Setting it at the top level because one endpoint has a bad certificate turns it off for all of them; set it on that request instead.
+Setting `tls_verify = false` under `[api]` disables certificate checks for all requests that inherit it. Keep verification enabled for normal use.
 
 ## `[[credential]]`
 
-Declare one block per credential and give each a unique name. Unlock shows every `input = true` field in declaration order. All are required. Credentials with `env` stay off the form.
+Declare one block per unique `name` with `input = true` or `env` (never both). Unlock prompts for `input = true` credentials in order (all required) and hides `env` ones.
 
-By default, requests to the configured API include all credentials. Set [`send.credential`](request.md#send) to select a subset for a request. Unlock still asks for every prompted field.
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | required | Unique ID, read as `credential.<name>`. |
+| `input` | boolean | `false` | Prompt on first use. Mutually exclusive with `env`. |
+| `type` | string | `secret` | Only with `input = true`. Either `secret` (masked, subject to [redaction rules](../concepts/credentials.md)) or `text` (visible, allowed in API data and result rows). |
+| `env` | string | none | Environment variable to read. Mutually exclusive with `input = true`. |
+| `label` | string | none | Unlock field label. |
+| `help` | string | none | Unlock field placeholder. |
+| `attach` | string | required | Attachment target (`header`, `cookie`, or `query`). |
+| `header` | string | required for `header` | HTTP header name. |
+| `cookie` | string | required for `cookie` | Cookie name appended to `Cookie`. |
+| `query` | string | required for `query` | Query parameter name. |
+| `value` | expression | raw value | Expression for the value to send. Can read `credential` and `global`. Omit to send the original value. |
 
-| Field | Type | Meaning |
-| -------- | ---------- | ------- |
-| `name` | string | How it is named in expressions, as `credential.<name>`. |
-| `input` | boolean | Ask the visitor on first use. |
-| `type` | string | With `input = true`, use `text` for a visible username or `secret` for a masked value. The default is `secret`. Text values can appear in API data and result rows. Both types support Unicode and use the same cookie and forwarding rules. |
-| `env` | string | Read from the process environment instead of asking. |
-| `label` | string | The field's label on the unlock screen. |
-| `help` | string | Placeholder shown while the field is empty. |
-| `attach` | string | `header`, `cookie`, or `query`. |
-| `header` | string | The header name, when `attach = "header"`. |
-| `cookie` | string | The cookie name, when `attach = "cookie"`. |
-| `query` | string | The parameter name, when `attach = "query"`. |
-| `value` | expression | What is sent. Omit it to send the value as entered. |
-
-`value` is what lets a bare token be wrapped in whatever scheme the upstream wants:
-
-=== "Bearer token"
-    ```toml
+=== "Bearer header"
+    ```toml title="klyft.toml"
+    [[credential]]
+    name = "skiff_token"
+    input = true
+    type = "secret"
+    label = "API token"
     attach = "header"
     header = "Authorization"
-    value = "Bearer {{ credential.token }}"
+    value = "Bearer {{ credential.skiff_token }}"
     ```
 
-=== "A scheme of the API's own"
-    ```toml
+=== "Custom header scheme"
+    ```toml title="klyft.toml"
+    [[credential]]
+    name = "token"
+    input = true
+    label = "API token"
     attach = "header"
     header = "Authorization"
     value = "Token={{ credential.token }}"
     ```
 
 === "Query parameter"
-    ```toml
+    ```toml title="klyft.toml"
+    [[credential]]
+    name = "key"
+    env = "API_KEY"
     attach = "query"
     query = "api_key"
     value = "{{ credential.key }}"
     ```
 
-A prompted credential is stored in an `HttpOnly`, `SameSite=Strict` cookie that page JavaScript can never read, `Secure` whenever klyft is served over TLS. Credentials attach only to requests resolving against the base URL. See [Credentials](../concepts/credentials.md).
+Prompted credentials support Unicode in `HttpOnly`, `SameSite=Strict` cookies (`Secure` over TLS). By default they attach only on `api.base_url`. Override via `send.credential` in [Request files](./request.md), and see [Credentials](../concepts/credentials.md) for forwarding and redaction.
 
 ## `[[sidebar]]`
 
-One row of navigation. An entry is a divider, or it points at exactly one destination.
+Each block adds one navigation row. Use one target (`view` or `klyft`) or set `divider = true`. A divider ignores `view`, `klyft` and `name` with a warning. An empty sidebar also produces a warning.
 
-| Field | Type | Meaning |
-| --------- | -------- | ------- |
-| `name` | string | The row's text. |
-| `icon` | string | A [Lucide](https://lucide.dev/icons) name. |
-| `view` | view id | Open this view. |
-| `klyft` | klyft id | Open this klyft. |
-| `divider` | boolean | Draw a separator instead of a link. |
+```toml title="klyft.toml"
+[[sidebar]]
+name = "Deployments"
+view = "deployments"
 
-Order in the file is order in the sidebar.
+[[sidebar]]
+name = "Deploy"
+klyft = "deploy"
+```
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | none | Row label. |
+| `icon` | string | none | [Lucide](https://lucide.dev/icons) icon name. Unknown names warn and render a fallback box. |
+| `view` | view ID | none | Target view ID (strips leading `./`). |
+| `klyft` | klyft ID | none | Target klyft ID (strips leading `./`). Cannot target a klyft with required inputs lacking `default` or `env`. |
+| `divider` | boolean | `false` | Horizontal separator instead of a link. |
 
 ## `[theme]`
 
-klyft's interface is [shadcn](https://shadcn-svelte.com)'s design system, using their token names and their literal values. A theme put together in their picker therefore transfers by copying the words across.
+Restyles klyft with [shadcn](https://shadcn-svelte.com) palettes and radii. Built-in light and dark modes follow the visitor's toggle. Status tokens (`good`, `warn`, `bad`) stay fixed.
 
-| Field | Type | Meaning |
-| ------------ | ------ | ------- |
-| `base_color` | string | The neutrals: backgrounds, borders, muted text. |
-| `accent` | string | The primary colour on top of the base. |
-| `radius` | string | The corner size. |
-| `preset` | string | A shadcn preset code carrying every choice at once. |
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `base_color` | string | `zinc` | Neutral palette (backgrounds, borders, muted text). |
+| `accent` | string | `blue` | Accent palette and chart ramp. |
+| `radius` | string | `small` | Corner radius scale. |
+| `preset` | string | none | Local shadcn preset code (v1 `a...` or v2 `b...`), no network calls. Explicit fields override it. |
 
-=== "base_color"
-    `neutral` · `stone` · `zinc` · `mauve` · `olive` · `mist` · `taupe`
+| Setting | Available values |
+| --- | --- |
+| `base_color` | `neutral`, `stone`, `zinc`, `mauve`, `olive`, `mist`, `taupe` |
+| `accent` | `neutral`, `stone`, `zinc`, `amber`, `blue`, `cyan`, `emerald`, `fuchsia`, `green`, `indigo`, `lime`, `orange`, `pink`, `purple`, `red`, `rose`, `sky`, `teal`, `violet`, `yellow`, `mauve`, `olive`, `mist`, `taupe` |
+| `radius` | `none` (`0rem`, flattens all derived radii to `0px`), `small` (`0.45rem`), `default` (`0.5rem`), `medium` (`0.625rem`), `large` (`0.875rem`) |
 
-=== "accent"
-    `neutral` · `stone` · `zinc` · `amber` · `blue` · `cyan` · `emerald` · `fuchsia` · `green` · `indigo` · `lime` · `orange` · `pink` · `purple` · `red` · `rose` · `sky` · `teal` · `violet` · `yellow` · `mauve` · `olive` · `mist` · `taupe`
+Unsupported non-default preset fields (`style`, `font`, `font_heading`, `icon_library`, `chart_color`) warn and are ignored.
 
-=== "radius"
-    `none` · `small` · `default` · `medium` · `large`
-
-### Presets
-
-A shadcn preset code is self-contained: every choice is encoded in the string, so klyft decodes it locally and contacts nothing.
-
-```toml
+```toml title="klyft.toml"
 [theme]
-preset = "b3Z38FSGjA"
+preset = "bfDCFCGh6"
 radius = "none"   # (1)!
 ```
 
-1. Anything you set explicitly overrides what the preset chose. A code is a starting point rather than a replacement for saying what you mean.
+1. Explicit fields override the preset.
 
-A preset can name things klyft does not have, such as a web font or a different icon library. klyft applies what it can and says what it ignored:
-
-!!! output "klyft serve"
-    ```text
-      Warning  klyft.toml
-               the preset asks for font, font_heading, chart_color, which klyft does not have; the rest of it applies
-    ```
-
-    That code carries `zinc`, `blue` and `small`, which klyft applies, and a web font, a heading font and a chart palette, which it has no use for.
-
-Anything left unset keeps klyft's default. Light and dark are both built in and follow the visitor's choice.
-
-### What a theme changes
-
-The same page, three themes, in whichever mode you are reading this in. Nothing but the `[theme]` block differs between them.
-
-=== "stone · blue · small"
-    ```toml
-    [theme]
-    base_color = "stone"
-    accent = "blue"
-    radius = "small"
-    ```
-
-    ![The deployments dashboard in a stone and blue theme](../images/deployments-light.png){ .light-only }
-    ![The deployments dashboard in a stone and blue theme](../images/deployments-dark.png){ .dark-only }
-
-=== "zinc · emerald · default"
-    ```toml
-    [theme]
-    base_color = "zinc"
-    accent = "emerald"
-    radius = "default"
-    ```
-
-    ![The deployments dashboard in a zinc and emerald theme](../images/theme-emerald-light.png){ .light-only }
-    ![The deployments dashboard in a zinc and emerald theme](../images/theme-emerald-dark.png){ .dark-only }
-
-=== "mauve · violet · large"
-    ```toml
-    [theme]
-    base_color = "mauve"
-    accent = "violet"
-    radius = "large"
-    ```
-
-    ![The deployments dashboard in a mauve and violet theme](../images/theme-violet-light.png){ .light-only }
-    ![The deployments dashboard in a mauve and violet theme](../images/theme-violet-dark.png){ .dark-only }
-
-Any combination of the values above works, and so does any shadcn preset code. The badge colours are the one thing a theme does not repaint: `good`, `warn` and `bad` are klyft's own, so a status stays readable whichever palette you pick.
-
-## See also
-
-- [Credentials](../concepts/credentials.md), for what a credential does once it is declared.
-- [The CLI](./cli.md), for `klyft verify` and the flags that override the port.
+See [Change the theme](../how-to/theme.md).

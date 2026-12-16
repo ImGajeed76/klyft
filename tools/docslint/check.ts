@@ -25,7 +25,7 @@ const DOCS = join(import.meta.dir, "..", "..", "docs");
 // with the word capitalised, which looks deliberate and is not.
 const TYPES = new Set([
   "note", "info", "tip", "check", "warning", "danger",
-  "steps", "cards", "accordion", "output",
+  "steps", "cards", "accordion", "output", "diff",
 ]);
 
 // A body must begin with a list, or the block draws empty.
@@ -95,6 +95,16 @@ function check(file: string, src: string): Problem[] {
     if (node.type === "admonition") {
       if (!TYPES.has(node.atype)) {
         found.push({ file, line: at(node), msg: `unknown callout type ${JSON.stringify(node.atype)}` });
+      }
+      // Extra prose or a missing side leaves readers with plain blocks.
+      // The diff viewer uses the first fence's language for both sides.
+      if (node.atype === "diff") {
+        const [before, after] = node.children;
+        if (node.children.length !== 2 || before.type !== "code" || after.type !== "code") {
+          found.push({ file, line: at(node), msg: "a diff needs exactly two code blocks" });
+        } else if (before.lang !== after.lang) {
+          found.push({ file, line: at(node), msg: "both sides of a diff need the same language" });
+        }
       }
       if (NEEDS_LIST.has(node.atype) && node.children?.[0]?.type !== "list") {
         found.push({ file, line: at(node), msg: `a ${node.atype} block whose body is not a list draws empty` });

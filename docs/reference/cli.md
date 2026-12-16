@@ -1,10 +1,12 @@
 ---
 title: The klyft command
-description: Try Skiff, start a project, check and reload TOML, or manage the systemd service. Includes flags, output and exit codes.
+description: Find the command, directory, flags and exit code for each klyft operation.
 authors:
   - handle: imgajeed
-  - name: Claude
-    url: https://claude.ai
+  - name: ChatGPT
+    url: https://chatgpt.com
+  - name: Gemini 4 Neon
+    url: https://gemini.google.com
 
 docolin:
   schema_version: 1
@@ -16,254 +18,195 @@ docolin:
 
   language: en
   difficulty: beginner
-  time_estimate: 8m
 
   status: stable
 
   aliases: [cli, command line, demo, skiff, init, serve, verify, apply, install, uninstall, systemd, reload]
-
-  prev: ./klyft-toml.md
-  next: ../how-to/poll-a-long-operation.md
+  prev: ../concepts/runs.md
+  next: ./klyft-toml.md
 ---
 
 # The klyft command
 
-!!! info "Where to start"
-    Run `klyft demo` to try a complete dashboard. Run `klyft init dashboard` to connect your own API. If you already have a project, run `klyft serve` in the directory containing `klyft.toml`.
+```text
+klyft <command> [directory] [options]
+```
 
 | Command | Purpose |
 | --- | --- |
-| `klyft` | Show the same help as `klyft --help`. |
-| `klyft demo` | Run the bundled Skiff dashboard and simulated API. |
-| `klyft init [directory]` | Create starter files for your API. |
-| `klyft serve [directory]` | Start the web UI. |
-| `klyft verify [directory]` | Check the configuration offline. |
-| `klyft apply [directory]` | Validate the project and request a reload. |
-| `klyft install` | Install the systemd service. |
-| `klyft uninstall` | Remove the systemd service and installed binary. |
-| `klyft version` | Print the version. |
-| `klyft help [command]` | Show general help or help for one command. |
+| `klyft` | Show general help (same as `--help`). |
+| [`klyft demo [directory] [options]`](#klyft-demo) | Try Skiff, run an edited copy, start its API or export the files. |
+| [`klyft init [directory] [options]`](#klyft-init) | Create starter `klyft.toml` and `views/overview.toml`. |
+| [`klyft serve [directory] [options]`](#klyft-serve) | Validate a project and start the web UI. |
+| [`klyft verify [directory] [options]`](#klyft-verify) | Validate TOML syntax, keys, expressions, and wiring offline. |
+| [`klyft apply [directory] [options]`](#klyft-apply) | Validate a project and reload its running server. |
+| [`klyft install [options]`](#klyft-install) | Install the systemd unit, service account, and `/usr/local/bin/klyft`. |
+| [`klyft uninstall [options]`](#klyft-uninstall) | Remove the systemd unit and `/usr/local/bin/klyft`. |
+| [`klyft version`](#klyft-help-and-klyft-version) | Print the binary version. |
+| [`klyft help [command]`](#klyft-help-and-klyft-version) | Show general or command help. |
 
-## Choosing a project
+## Project directory
 
-`init`, `serve`, `verify` and `apply` use the current directory by default. To work elsewhere, pass the directory once, either as an argument or with `-c` / `--config`. Put the command first. These three calls all check the same project.
+`init`, `serve`, `verify` and `apply` use the current directory unless you pass a path or `-c DIR` (`--config DIR`). Specify the directory once, before or after the options. Use `--` to end option parsing or prefix a directory starting with a hyphen with `./`.
 
 ```bash
 klyft verify ./dashboard
-klyft verify -c ./dashboard
-klyft verify --config ./dashboard
+klyft apply ./dashboard
 ```
 
-!!! note "Existing installations"
-    Only `install` defaults to `/etc/klyft`. To check that project from another directory, run `klyft verify /etc/klyft`. The installed systemd unit already passes its configuration directory explicitly.
-
-    Existing scripts can still use `-config`, `-port`, `-dry-run` and `-and-start`.
+`install` uses `/etc/klyft` by default and accepts a directory only via `-c` or `--config`. To reload that service, specify the project explicitly with `sudo klyft apply /etc/klyft`.
 
 ## `klyft demo`
 
-Starts Skiff on loopback with its own simulated API and sample data. The binary contains everything it needs. Enter any made-up username and token on Unlock. Try a deployment and choose **See results** to copy the deployment ID and the one-time demo key. Ctrl+C stops the demo and discards its data.
+```text
+klyft demo [directory] [options]
+```
 
-| Option | Meaning |
-| --- | --- |
-| `-p`, `--port PORT` | Choose a web port. The default is `55938`. |
-| `--log-level LEVEL` | Set the [runtime log level](#runtime-logs). Defaults to `error`. |
-| `--export DIR` | Write the Skiff configuration to a directory and exit without starting a server. Existing files are preserved. Use this option on its own. |
+Without a directory, klyft runs the bundled Skiff project. Pass an [edited copy](../tutorial/overview.md) to use your files with the same simulator. Both modes listen on `127.0.0.1` and reset simulated data on exit.
 
-!!! steps "Edit the Skiff example"
-    1. **Export the TOML.** Use a fresh directory.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | bundled Skiff | Use this directory instead of a positional path. |
+| `--api-only` | off | Run only the simulated API at `http://127.0.0.1:8500/v1`. Omit the directory. |
+| `-p`, `--port PORT` | `server.port` or `55938` | Override the web port, or the API port with `--api-only` (default `8500`). |
+| `--log-level LEVEL` | `error` | Log level (`error`, `warn`, `info`, `debug`). |
+| `--export DIR` | none | Write Skiff TOML files and exit. Use this option alone. |
+| `-h`, `--help` | | Command help. |
 
-       ```bash
-       klyft demo --export ./skiff
-       klyft verify ./skiff
-       ```
+`demo DIR` uses a private simulator in place of `api.base_url` and refuses requests to other hosts. `klyft apply DIR` reloads the files while the simulator keeps running. Use `klyft serve DIR` to contact the configured API.
 
-       Skiff's preset deliberately includes some unsupported theme options. You can still run the example with that warning.
-
-    2. **Run the standalone fake API.** The export contains the configuration files only. To run them, open a second terminal in a checkout of the klyft repository. With Go installed, start the simulated API on port 8500.
-
-       ```bash
-       go run ./cmd/klyft-fakeapi
-       ```
-
-    3. **Serve your copy.** In the first terminal, start klyft with the exported directory. If the bundled demo still occupies the default port, stop it or pass `-p 8080`.
-
-       ```bash
-       klyft serve ./skiff
-       ```
+`--export` refuses symlinks, existing `.toml` files, and reserved unit directories (`requests`, `forms`, `klyfts`, `views`).
 
 ## `klyft init`
 
-Creates a project for your own HTTP API. It leaves existing files alone and refuses to overwrite an existing project. Generating the files makes no network calls.
-
-```bash
-klyft init dashboard
+```text
+klyft init [directory] [options]
 ```
 
-- **`dashboard/klyft.toml`** sets the API base URL and sidebar. Replace `https://example.invalid` with your API's base URL.
-- **`dashboard/views/overview.toml`** contains a GET request and a table. Change `/services` to your endpoint. For a JSON array, keep `{{ response }}`. For an object containing a `data` array, use `{{ response.data }}`. Match the columns to fields on each object.
+Creates `klyft.toml` and `views/overview.toml` offline. Refuses symlinks, existing `.toml` files, and reserved unit directories (`requests`, `forms`, `klyfts`, `views`).
 
-```bash
-klyft verify dashboard
-klyft serve dashboard
-```
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | `.` | Target directory. |
+| `-h`, `--help` | | Command help. |
 
-See [Your first klyft](../tutorial/overview.md) for a complete example with GitHub's public API.
+See [Connect an API](../how-to/connect/connect-api.md).
 
 ## `klyft serve`
 
-Checks the configuration and starts the server. The default address is `127.0.0.1:55938`. The [server settings](./klyft-toml.md#server) control the bind address and port. Pass `-p PORT` or `--port PORT` to override the port for this run. Valid ports range from 1 to 65535.
-
-```bash
-klyft serve ./dashboard -p 8080
+```text
+klyft serve [directory] [options]
 ```
 
-!!! output "In an interactive terminal"
-    ```text
-      Open               http://127.0.0.1:8080
-      Project directory  /home/alex/dashboard
-      Reload             klyft apply /home/alex/dashboard
+Validates and starts the server on `server.bind` (`127.0.0.1`) and `server.port` (`55938`) from [klyft.toml](./klyft-toml.md). Registers for `klyft apply`, reloads on `SIGHUP`, and shuts down gracefully on `SIGINT`/`SIGTERM` (`5s` timeout).
 
-      Press Ctrl+C to stop.
-    ```
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | `.` | Project directory. |
+| `-p`, `--port PORT` | `server.port` or `55938` | Override listening port (`1` to `65535`). |
+| `--log-level LEVEL` | `error` | Log level (`error`, `warn`, `info`, `debug`). |
+| `-h`, `--help` | | Command help. |
 
-Open the printed URL in a browser. To load edits, copy the reload command into a second terminal. Its absolute path also works from outside the project directory. If the server cannot register for reloads, restart it after edits.
+### Runtime log levels
 
-### Runtime logs
+`serve` and `demo` write cumulative structured text logs to `stderr`. Startup info and config diagnostics still print at `error`.
 
-Both `serve` and `demo` default to `--log-level error`. Startup instructions and configuration diagnostics remain visible. Runtime logs go to standard error. Each level includes the levels above it.
-
-| Level | What it adds |
+| Level | Included events |
 | --- | --- |
-| `error` | Failed runs and form requests, rejected reloads and server errors. |
-| `warn` | Warnings such as failed form expressions. |
+| `error` | Failed runs and form requests, rejected reloads, server errors. |
+| `warn` | Non-fatal runtime warnings (such as failed form expressions). |
 | `info` | Routine run outcomes and successful reloads. |
 | `debug` | HTTP route patterns and request durations. |
 
-```bash
-klyft serve ./dashboard --log-level info
-klyft demo --log-level debug
-```
-
-When a request fails, look for the HTTP status or a cause such as `dns`, `timeout` or `unreachable`. The failure log omits upstream messages.
+Failed requests log the HTTP status or transport cause (`timeout`, `cancelled`, `dns`, `tls`, `unreachable`, `transport`, `request`) and omit upstream response bodies.
 
 ## `klyft verify`
 
-Checks syntax, keys, expressions and wiring without contacting your API. Use `--verbose` to see a row for each file. A clean default check prints a single summary.
-
-```bash
-klyft verify ./dashboard
+```text
+klyft verify [directory] [options]
 ```
 
-!!! output
-    ```text
-      OK  2 files checked in /home/alex/dashboard
-    ```
+Checks TOML syntax, keys, expressions, and wiring offline (no API calls or credentials). Warnings allow startup (exit `0`). Errors block startup (exit `1`).
 
-If a key looks misspelled, klyft suggests a close match. Diagnostics include the filename and a line number when the parser provides one.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | `.` | Project directory. |
+| `--verbose` | `false` | Print one status row (`OK`, `Warning`, `Error`) per checked file. |
+| `-h`, `--help` | | Command help. |
 
-!!! output "Example diagnostic" { type=danger }
-    ```text
-      Error    views/overview.toml
-               unknown key "widget.lable"
-      Hint     Did you mean "label"?
-    ```
-
-!!! tip "Use verify in CI"
-    No credentials or network access are needed. Warnings allow startup. Errors stop it.
-
-Verification cannot tell you which fields the API will return. For example, a syntactically valid `{{ row.name }}` still depends on the actual rows. See [Wiring and scope](../concepts/wiring.md).
+`-v` is rejected with a hint to use `--verbose`. Offline checks cannot verify runtime API response shapes.
 
 ## `klyft apply`
 
-Validates the chosen project and requests a reload from the server running that project. If validation fails, the running configuration stays untouched. If klyft cannot identify a single matching instance, it refuses to guess. For a server you started in a terminal, run `apply` as the same user. Both shells need access to the same runtime or temporary directory. If several servers use that project, the error lists their addresses and process IDs. Stop the extra instance before trying again.
-
-```bash
-klyft apply /home/alex/dashboard
+```text
+klyft apply [directory] [options]
 ```
 
-!!! output
-    ```text
-      Reload requested for /home/alex/dashboard
-    ```
+Validates offline, then sends `SIGHUP` to the running server for that directory. Failed checks leave the running config untouched.
 
-The message confirms that klyft sent the request. The server checks the files again and keeps the previous configuration if that check fails. The server logs failed reloads by default. Use `--log-level info` to see successful reloads too, then refresh the page. Changes to `server.bind` or `server.port` require a restart.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | `.` | Project directory. |
+| `-h`, `--help` | | Command help. |
+
+For terminal-started servers, run `apply` as the same user with the same runtime or temp directory. If multiple servers match, `apply` lists their addresses and PIDs and refuses to guess.
+
+`Reload requested` confirms the signal was sent. The server validates the project again and keeps the old configuration if it fails. `server.bind` and `server.port` changes require a restart.
 
 ## `klyft install`
 
-Installs a systemd unit, creates a service account and copies the binary to `/usr/local/bin/klyft`. If the project directory is absent, installation creates an empty directory readable by the service group. Existing directory permissions stay unchanged.
+```text
+klyft install [options]
+```
 
-| Option | Meaning |
-| --- | --- |
-| `-c`, `--config DIR` | Use this project directory. Defaults to `/etc/klyft`. |
-| `--dry-run` | Print the installation plan without making changes. Works without root. |
-| `--start` | Require a valid project, enable the service at boot and start it now. Also accepts `--and-start`. |
+Creates the `klyft` system user (`/usr/sbin/nologin`, no home) and project directory (`0750`, group `klyft`, preserving existing permissions) if absent, atomically copies itself to `/usr/local/bin/klyft`, writes `/etc/systemd/system/klyft.service`, and runs `systemctl daemon-reload`. Needs root except with `--dry-run`.
 
-!!! steps "Install on a fresh machine"
-    1. **Preview the plan.**
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-c`, `--config DIR` | `/etc/klyft` | Config directory written into the unit. |
+| `--dry-run` | `false` | Print plan without changes (no root needed). |
+| `--start` | `false` | Validate before install, re-verify as `klyft` after, then `systemctl enable --now klyft.service`. Alias `--and-start`. |
+| `-h`, `--help` | | Command help. |
 
-       ```bash
-       klyft install --dry-run
-       ```
+`ProtectHome=yes` and `PrivateTmp=yes` disallow paths under `/home`, `/root`, `/run/user`, `/var/home`, `/tmp`, and `/var/tmp`.
 
-    2. **Install the service.** This step requires root. The service stays stopped on a fresh install.
-
-       ```bash
-       sudo klyft install
-       ```
-
-    3. **Put your project in `/etc/klyft`.** Give the service account read access to the files and read and traversal access to project directories. It also needs traversal access to each parent directory. Files created with `sudo klyft init` may still belong to the root group. Check their group and permissions before starting. Keep the project outside home and temporary directories, which the service cannot access.
-
-    4. **Check the project, then enable it at boot and start it now.**
-
-       ```bash
-       sudo -u klyft -g klyft /usr/local/bin/klyft verify /etc/klyft
-       sudo systemctl enable --now klyft
-       ```
-
-With a project already in place, `sudo klyft install --start` checks it twice. The first check catches configuration errors before installation. After installation, klyft runs the verifier as the service account. If this fails, the unit stays installed and klyft skips the enable and start request. Correct the permissions and repeat step 4.
-
-Use `klyft install --dry-run --start` to preview the plan. A preview validates the project as the current user only.
+If `--start` fails post-install checks as `klyft`, the unit stays installed and stopped. `--dry-run --start` checks as the current user only. See [Run as a systemd service](../how-to/run/systemd.md).
 
 ## `klyft uninstall`
 
-Stops and disables the systemd service, removes `/usr/local/bin/klyft` and `/etc/systemd/system/klyft.service`, then reloads systemd. Your configuration and the service account stay in place by default. Copies in other locations, including `~/.local/bin/klyft`, stay in place too.
-
-```bash
-klyft uninstall --dry-run
-sudo klyft uninstall
+```text
+klyft uninstall [options]
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--dry-run` | Preview the steps without making changes. Works without root. |
-| `--purge` | Also delete the default project and the account created by the installer. |
+Runs `systemctl disable --now klyft.service`, deletes `/usr/local/bin/klyft` and `/etc/systemd/system/klyft.service`, and runs `systemctl daemon-reload`. Keeps the project directory, `klyft` account, and other binary copies by default. Needs root except with `--dry-run`.
 
-!!! warning "Choose whether to purge before uninstalling"
-    Preview the full removal with `klyft uninstall --purge --dry-run`. If you want to delete **all contents of `/etc/klyft`**, use `sudo klyft uninstall --purge` in place of the ordinary uninstall command. Once the service unit is gone, another uninstall can report retained files and accounts but cannot delete them.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--dry-run` | `false` | Print removals and kept items without changes (no root needed). |
+| `--purge` | `false` | Also remove the installer-created `klyft` account (`userdel`) and `/etc/klyft` when eligible. |
+| `-h`, `--help` | | Command help. |
 
-    Purge leaves custom project directories alone. It keeps the default directory if systemd reports overrides or pending changes, if klyft cannot confirm the default project, if the directory is a symbolic link, or if there is a mount at or beneath it. It also keeps pre-existing accounts and accounts from older installations whose ownership cannot be confirmed.
+!!! warning "Purge can permanently delete project files"
+    Check [known issues](../how-to/run/known-issues.md) before using `--purge`. A path containing unusual whitespace can cause klyft to delete the wrong directory. Plain `klyft uninstall` keeps your files.
 
-    If purge removes the service account while keeping a project, check the group ownership of the retained files. Some systems remove the matching group along with the account.
+    Purge requires the installed unit file. It cannot run after removal. If the installer-created group disappears, check the group ownership of retained files.
 
-The preview lists planned steps. Actual removal reports each completed step and stops on the first error. If the final systemd reload fails after the unit is gone, run `sudo systemctl daemon-reload` to finish.
+Removal stops on the first error. If `systemctl daemon-reload` fails after unit removal, run `sudo systemctl daemon-reload`.
 
 ## `klyft help` and `klyft version`
 
-`klyft help`, `klyft -h` and `klyft --help` show general help. For a specific command, `klyft help serve`, `klyft serve -h` and `klyft serve --help` show the same options.
+`klyft`, `klyft help`, `-h`, and `--help` print general usage. `klyft help <command>` and `klyft <command> -h`/`--help` print one command's options.
 
-`klyft version`, `klyft -v` and `klyft --version` print the version on a single line.
+`klyft version`, `-v`, and `--version` print `klyft <version>`.
 
 ## Output and exit codes
 
-Help and successful results go to standard output. Warnings go to standard error. A failed check sends the entire report to standard error, including the summary. Set `NO_COLOR=1` to disable terminal decoration.
+Help, version, and normal output write to `stdout`. Errors, warnings, logs, and full failing `verify` reports (including summary) go to `stderr`.
 
-| Code | Meaning |
-| ---- | ------- |
-| `0` | Success, including help and checks with warnings only. |
-| `1` | Invalid configuration or an operational failure. |
-| `2` | Invalid command, option or argument. |
+ANSI color turns off outside interactive terminals, with non-empty `NO_COLOR`, or with `TERM=dumb`.
 
-## See also
-
-- [klyft.toml](./klyft-toml.md) describes the project settings.
-- [The evaluation model](../concepts/model.md) explains which names the checker can resolve.
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, help, version, dry runs, or warning-only checks. |
+| `1` | Config error or operational failure. |
+| `2` | Invalid command, option, or argument. |

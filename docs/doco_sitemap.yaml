@@ -1,13 +1,15 @@
-# A fallback nobody currently resolves to: docolin walks up from a doco's own
-# folder, and all four categories have their own sitemap while no doco sits at
-# this level. Kept so a page added here would still get a sidebar, and kept
-# identical to the others so the nav never reorders under a reader.
 sitemap:
-  - title: Tutorial
-    url: ./tutorial/overview.md
+  - title: Home
+    url: ./index.md
+  - title: Start here
+    url: ./how-to/start/install.md
+  - title: Connect an API
+    url: ./how-to/connect/connect-api.md
+  - title: Build the interface
+    url: ./how-to/filter-table.md
+  - title: Run klyft
+    url: ./how-to/run/systemd.md
   - title: Concepts
-    url: ./concepts/overview.md
+    url: ./concepts/model.md
   - title: Reference
-    url: ./reference/request.md
-  - title: How-to
-    url: ./how-to/poll-a-long-operation.md
+    url: ./reference/cli.md

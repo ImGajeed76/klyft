@@ -1,10 +1,12 @@
 ---
 title: Request files
-description: "Every block and field of a request file: the input interface, what goes over the wire, polling for slow operations, the values it hands back, and the meta block that names a run."
+description: Look up the fields in a request file and the values each expression can read.
 authors:
   - handle: imgajeed
-  - name: Claude
-    url: https://claude.ai
+  - name: ChatGPT
+    url: https://chatgpt.com
+  - name: Gemini 4 Neon
+    url: https://gemini.google.com
 
 docolin:
   schema_version: 1
@@ -16,58 +18,36 @@ docolin:
 
   language: en
   difficulty: beginner
-  time_estimate: 12m
 
   status: stable
 
-  aliases: [request, requests, send, poll, output, meta, input, http, async]
-
-  prev: ../concepts/runs.md
-  next: ./form.md
+  aliases: [request, requests, send, response, poll, output, meta, input, http, async, disabled]
+  prev: ./klyft-toml.md
+  next: ./view.md
 ---
 
 # Request files
 
-!!! info "In one line"
-    One HTTP call with a declared interface: `[input]` in, `[send]` over the wire, `[output]` back out.
+A request in `requests/<id>.toml` accepts declared inputs, makes an HTTP call and returns named outputs. See [Skiff’s deploy request](../../examples/skiff/requests/deploy.toml) for a complete file and [wiring](../concepts/wiring.md) for how IDs resolve.
 
-A request in `deploy/requests/list.toml` has ID `deploy/list`. Requests are the only place klyft learns anything about an API, and they are reusable: the same file can serve a form, a view, a klyft's submit, and another request's poll block.
+## Scope at each phase
 
-```toml title="requests/deploy.toml"
-[input]
-project = { required = true }
-environment = { required = true }
-version = { required = true }
-
-[send]
-method = "POST"
-path = "/deployments"
-
-[send.body]
-project = "{{ project }}"
-environment = "{{ environment }}"
-version = "{{ version }}"
-
-[poll]
-use = "task-status"
-until = "{{ poll.state == 'finished' }}"
-success = "{{ poll.ok }}"
-
-[poll.input]
-task = "{{ response.data.task }}"
-
-[output]
-task = "{{ response.data.task }}"
-
-[meta]
-title = "Deploy {{ version }} to {{ environment }}"
-```
+| Phase | Available in scope | Not available |
+| --- | --- | --- |
+| `[input]` `default` | Local constants, `global`, earlier inputs in order | Later inputs, `credential`, `response`, `http_status`, `poll` |
+| `disabled` | Local constants, `global`, resolved inputs | `credential`, `response`, `http_status`, `poll` |
+| `[send]` (`path`, `header`, `query`, `body`) | Local constants, `global`, resolved inputs, `credential` (only when `path` stays on `api.base_url`) | `response`, `http_status`, `poll` |
+| `[response]` (`success`, `error`) | Local constants, `global`, resolved inputs, `response`, `http_status` | `credential`, `poll` (`error` also rejects secret elements) |
+| `[poll.input]` and `[poll.send]` | Local constants, `global`, resolved inputs, `response`, `http_status` (plus `credential` in `[poll.send]` on `api.base_url`) | `poll` |
+| `[poll]` (`until`, `success`, `error`) | Local constants, `global`, resolved inputs, `response`, `http_status`, `poll` | `credential` (`error` also rejects secret elements) |
+| `[output]` | Local constants, `global`, resolved inputs, `response`, `http_status` (plus `poll` if declared) | `credential` |
+| `[meta]` | Local constants, `global`, resolved inputs, `response`, `http_status` (plus `poll` if declared) | `credential`, secret elements |
 
 ## `[input]`
 
-Declare inputs in the order their defaults need them. A default can read local constants, `global` and earlier inputs. A reference to a later input fails verification even if the caller supplies it.
+Declares accepted inputs, resolved in declaration order. Referencing a later input in `default` fails verification.
 
-```toml
+```toml title="requests/list-releases.toml"
 [constants]
 format = "json"
 
@@ -77,35 +57,34 @@ limit = { default = 50 }
 region = { env = "DEPLOY_REGION", default = "eu" }
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `required` | A call site must supply a source unless the input has `env` or `default`. An unanswered required input can delay a collection request. It fails a submit. |
-| `env` | Read the environment when the caller omits the input. An unset variable falls through to the default. Without a fallback a required environment value fails the request. |
-| `default` | Supply a fallback literal or expression. |
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `required` | boolean | `false` | Callers must wire a source unless `env` or a non-empty `default` is set. Empty or `nil` at runtime skips collection requests (forms/views) and fails submits. |
+| `env` | string | none | Environment variable read when omitted by the caller. Falls through to `default` if unset, or fails if required with no fallback. |
+| `default` | literal or expression | none | Fallback when neither caller nor `env` supplies a value. |
 
-!!! note "Request scope"
-    A standalone request only receives declared inputs. Reserve `global`, `credential`, `poll`, `response` and `http_status` for klyft. Credentials are available when constructing the HTTP request and cannot be used as input defaults.
+An explicit input expression takes precedence over a value passed in the URL. If neither is present, klyft tries `env`, then `default`.
 
-!!! note "A button's wiring that renders to nothing is not wired at all"
-    One exception, and it is worth knowing because the same line means two things depending on where it is written. A **button** drops any wiring that renders empty, so the input falls through to its `default`. A **klyft's `[[submit]]`** sends the empty string, because a field the reader left blank is their answer.
+Names cannot be `global`, `credential`, `poll`, `response`, or `http_status`. Reusing a `[[credential]]` `env` variable warns because inputs bypass credential forwarding and redaction.
 
-    The reason is the table: a row that lacks the field a column wires is the ordinary way a button's wiring comes out empty, and sending `""` there would submit a value nobody chose. So `chosen = "{{ note }}"` with `note` empty sends `default` from a button and `""` from a submit.
+!!! note "Empty values from buttons versus submits"
+    View buttons omit wired inputs that render empty, letting the request fall back to `default`. A `[[submit]]` block passes the empty string as the user's answer.
 
 ## `[send]`
 
-The only part of a request that touches the network.
+`[send].timeout` limits one HTTP call. If the API returns a job ID, `[poll].timeout` limits how long klyft waits for the job.
 
 | Field | Type | Default | Meaning |
-| ------------ | -------- | ------- | ------- |
-| `method` | string | `GET` | The HTTP method. |
-| `path` | expression | required | Absolute when it carries a scheme, otherwise relative to `base_url`. Expression results are escaped; see below. |
-| `timeout` | duration | the global `api.timeout`, else 30s | Bounds this single HTTP call. |
-| `tls_verify` | boolean | the global setting | Overrides certificate checking for this request. |
-| `credential` | list of names | see below | Which credentials attach. |
+| --- | --- | --- | --- |
+| `method` | string | `GET` | HTTP method. |
+| `path` | expression | required | Relative path joined onto `api.base_url`, or an absolute URL with a scheme. |
+| `timeout` | duration | `api.timeout`, else `30s` | Positive Go duration bounding this HTTP call. |
+| `tls_verify` | boolean | `api.tls_verify`, else `true` | Override upstream TLS certificate checks for this call. |
+| `credential` | list of strings | base-URL rule | Override which credentials from [klyft.toml](./klyft-toml.md) attach. |
 
-And three tables of values:
+Subtables set headers, query parameters, and the JSON body.
 
-```toml
+```toml title="requests/create-release.toml"
 [send.header]
 X-Request-Source = "klyft"
 
@@ -113,212 +92,143 @@ X-Request-Source = "klyft"
 limit = "{{ limit }}"
 
 [send.body]
-full = true              # (1)!
-name = "{{ subdomain }}"  # (2)!
+full = true               # (1)!
+name = "{{ service }}"    # (2)!
 ```
 
-1. A plain TOML value keeps its type. This reaches the API as a JSON boolean.
-2. A lone expression keeps whatever type it evaluated to. See [Expressions](../concepts/expressions.md#a-lone-expression-keeps-its-type).
+1. Plain TOML values keep their type in JSON.
+2. Lone expressions preserve their evaluated type. See [Expressions](../concepts/expressions.md).
 
-A body is always encoded as JSON. There is no form-encoded option; an API that wants form encoding takes it in `[send.query]` instead.
+In `[send.header]` and `[send.query]`, `nil` values are omitted. `[send.body]` encodes as a JSON object and sets `Content-Type: application/json` unless overridden in `[send.header]` (like `application/merge-patch+json`).
 
-The media type defaults to `application/json` and is yours to change: name `Content-Type` in `[send.header]` and that is what goes on the wire. Which JSON media type a body is belongs to the API, so `application/merge-patch+json`, `application/json-patch+json` and any `application/vnd.*+json` all reach it as written. The encoding is the same either way.
+### Path escaping and redirects
 
-!!! note "What an expression in a path may become"
-    Each expression result is escaped for where it lands: as a path segment before the `?`, and as a query value after it. So a value with a slash or a space in it addresses the resource you named rather than a different one.
+With mixed text and expressions, `send.path` percent-escapes expressions as path segments before `?` or query values after `?`. Path segments of `""`, `.`, or `..` fail. A lone expression (`"{{ next_url }}"`) passes unescaped as the full URL.
 
-    Three results are refused in a path segment, and the request fails: an empty string, `.`, and `..`. After the `?` those are ordinary query values and are sent as written. Escaping cannot help, since `%2E` decodes back to a dot and a server resolving `..` reaches an endpoint the config never named. An empty segment disappears on any proxy that merges slashes.
+klyft follows up to 9 redirects (10 requests total), refusing cross-host redirects and `https` to `http` downgrades while allowing same-host `http` to `https` upgrades.
 
-    A path that is nothing but one expression is passed through unescaped, because then it is the whole URL rather than a piece of one.
+### `send.credential`
+
+Omitted, all global credentials attach only on `api.base_url`'s scheme and host. `credential = []` sends none. Naming credentials sends them to any host.
+
+!!! danger "Explicit credentials and dynamic hosts"
+    Naming credentials skips the `api.base_url` host check. Verification rejects `send.credential` names with an expression in the URL scheme or authority (host, port, userinfo). Without `send.credential`, dynamic hosts warn and withhold credentials from foreign origins.
+
+    A credential's `value` wrapper sees all credentials, so naming one sends whatever its wrapper reads. Empty rendered values are omitted.
+
+See [Credentials](../concepts/credentials.md).
 
 ## `[response]`
 
-### `success`
+Evaluates the initial HTTP response before polling.
 
-Defaults to a status of at least 200 and below 400, which is almost always right and almost never written. It exists for APIs that answer `200` with an error in the body:
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `success` | expression | `http_status >= 200 && http_status < 400` | Whether the call succeeded (useful for `200` responses with body error fields). |
+| `error` | expression | shortened response body | Run panel message when `success` is false. |
 
-```toml
+```toml title="requests/create-release.toml"
 [response]
 success = "{{ response.ok == true }}"
+error = "{{ join(response.errors, ', ') }}"
 ```
 
-It sees the request's inputs and the response, and no credential: klyft builds that scope without one, so naming it is a load error rather than an empty value at run time.
+klyft reads up to 32 MiB. Single JSON values parse into `response` (keeping exact 64-bit integers beyond IEEE 754 safe range). Non-JSON bodies stay strings. HTTP status stays in `http_status`.
 
-### `error`
-
-What the run panel shows when `success` is false. It sees the same scope, so it reads the failed body:
-
-```toml
-[response]
-error = "{{ join(response.errors, '; ') }}"
-```
-
-The browser saves error messages in run history. Verification rejects `response.error` and `poll.error` expressions that read a secret field, including through a computed value or wired input.
-
-!!! warning "Without it, the run panel shows the whole body"
-    Which part of a failure is worth reading is knowable only from your API, so klyft does not go looking: it shows what came back, shortened to fit. For a body that is one clear sentence that is usually right, and for a page of HTML from a gateway it is a wall of markup. Say here which part means something and that is what a reader sees.
-
-## `send.credential`
-
-Omit it and the default rule applies: credentials attach only to requests resolving against the base URL, so an absolute URL to another host receives none. `credential = []` sends none explicitly, and a list of names sends exactly those. See [Credentials](../concepts/credentials.md#a-credential-cannot-walk-to-another-host).
-
-!!! danger "Naming credentials opts out of the base URL rule"
-    A named credential is sent wherever the path resolves to. That is the point, and it is fine when you wrote the host down. It is refused at load when the path picks its host with an expression, because then a value decided at run time chooses where the token goes.
-
-    Without a credential list the same path is only a warning: klyft still withholds the token, so what is at stake is which host it fetches from rather than what it hands over.
-
-    Naming one can send two. A credential's `value` is rendered with every credential in scope, so a named credential carries whatever its wrapper reads. klyft sends what the file says and does not report it: which credentials a request carries is decided here, and klyft does not render something other than what you wrote.
-
-    A credential klyft holds no value for still attaches whatever its `value` renders to. An unset `env` variable does not stop the header being sent, it only empties the part of it that came from that variable, so a wrapper reading something else still sends that something else. Only a value that renders to nothing at all is dropped.
+If `response.error` is omitted, fails, or renders empty, the run panel shows the status and raw body truncated to 300 characters. Because run errors enter browser history, verification rejects `response.error` reading secret form elements directly or indirectly.
 
 ## `[poll]`
 
-Choose a standalone request with `use` and optional `pass` or `[poll.input]` wiring, or send an inline request. Each attempt makes one call. Verification rejects a target with its own `[poll]` block. An inline poll reads the original inputs and response directly. Combining the two forms fails verification.
+After the initial call succeeds, klyft polls with either `use` or `[poll.send]`. Combining both fails verification.
 
-```toml
-[poll]
-interval = "2s"
-until = "{{ poll.response.finished }}"
+=== "Standalone request"
+    ```toml title="requests/deploy.toml"
+    [poll]
+    use = "./task-status"
+    interval = "2s"
+    timeout = "180s"
+    until = "{{ poll.state == 'finished' }}"
+    success = "{{ poll.ok }}"
 
-[poll.send]
-path = "/tasks/{{ response.data.task }}"
+    [poll.input]
+    task = "{{ response.data.task }}"
+    ```
 
-[output]
-task = "{{ response.data.task }}"
-result = "{{ poll.response.result }}"
-```
+=== "Inline request"
+    Inline polls can read the outer inputs, `response` and `http_status` directly.
 
-`response` and `http_status` keep their original meanings. The final `poll` remains available to `[output]` and `[meta]`. Referencing it without declaring a poll fails verification.
+    ```toml title="requests/deploy.toml"
+    [poll]
+    interval = "2s"
+    until = "{{ poll.response.data.state == 'finished' }}"
+    success = "{{ poll.response.data.ok }}"
+
+    [poll.send]
+    path = "/tasks/{{ response.data.task }}"
+    ```
 
 | Field | Type | Default | Meaning |
-| ---------- | ---------- | ------- | ------- |
-| `use` | request id | alternative to `send` | The request to poll with. Make it a read; see below. |
-| `input` | table | | Wires that request's inputs, with the outer response in scope. |
-| `interval` | duration | 2s | The wait between polls. Anything under a millisecond is raised to one. |
-| `timeout` | duration | 5m | How long klyft keeps waiting. |
-| `until` | expression | required | When polling stops. |
-| `success` | expression | | Whether the finished operation worked. |
-| `error` | expression | | The message shown when `success` is false. |
+| --- | --- | --- | --- |
+| `use` | request ID | none | Standalone request per attempt. Cannot target itself or another polling request. |
+| `pass` | list of names | none | Wires each named scope variable to the same-named input on `use`. |
+| `input` | table of expressions | none | Maps `use` inputs to expressions (initial `response` and `http_status` in scope). |
+| `send` | `[send]` table | none | Inline HTTP call instead of `use`. |
+| `interval` | duration | `2s` | Wait between attempts (minimum `1ms`). |
+| `timeout` | duration | `5m` | Total wait before outcome `timed out`. Does not cancel upstream work. |
+| `until` | expression | required | Stops polling once truthy. |
+| `success` | expression | `true` | Decides success or failure once `until` is truthy. |
+| `error` | expression | generic failure text | Message when `poll.success` is false. Rejects secret form elements. |
 
-!!! danger "Point it at a read"
-    Polling asks whether an operation has finished, over and over, so a request that changes something does it on every attempt, at `interval` until `timeout`.
+In `until`, `success`, `error`, `[output]`, and `[meta]`, `poll` holds the latest attempt's outputs (for `use`) plus `poll.response` and `poll.http_status`, while `response` and `http_status` keep the initial call's. Referencing `poll` without `[poll]` fails verification.
 
-    klyft does not check this and cannot: the method is no guide to what a request does, since a `GET` deletes things in plenty of APIs. What `use` names is yours to get right.
+!!! danger "Poll with a read-only request"
+    Poll targets run repeatedly until `until` is truthy or `timeout` expires. Point `use` or `[poll.send]` at a read-only endpoint.
 
-    A `use` naming the request it sits in *is* refused, because that never terminates whatever it does.
+After consecutive failed attempts, klyft doubles the delay up to `30s`, never going below `interval`. A successful response resets the delay.
 
-Inside `until`, `success` and `error`, the name `poll` holds the most recent poll attempt: every output the polled request declared, plus `poll.response` for its parsed body and `poll.http_status` for the HTTP status of that attempt.
-
-??? note "Why one mechanism covers every async API"
-    Asynchronous APIs look different but differ only in *where* you poll and *how* you know it finished:
-
-    - a job id checked at a dedicated endpoint,
-    - a status URL handed back in a header,
-    - re-reading the resource until its own status field says ready.
-
-    All three are the same shape: point `use` at a request and wire its inputs from the first response. That is why there is no `async = true`, no callback registry, and no second kind of request.
-
-!!! note "A redirect chain is cut off at the tenth request"
-    klyft makes at most ten requests in one chain, so the ninth redirect is the last one followed. The same cap Go applies by default. An upstream redirecting to itself would otherwise turn one request into thousands, all carrying the credential, bounded only by the send timeout. See [Credentials](../concepts/credentials.md) for the two redirects klyft refuses outright.
-
-!!! warning "`timeout` here is not `send.timeout`"
-    `send.timeout` bounds one HTTP call. `poll.timeout` bounds the whole wait. Reaching the poll timeout produces the `timed out` outcome, which does not cancel anything upstream.
-
-    An attempt that never answers, because it exceeded the polled request's own `send.timeout` or the upstream was briefly unreachable, does not end the wait. Consecutive failures are spaced further apart, up to 30s, and never closer together than `interval`. If the wait runs out and nothing ever answered, the outcome says so.
+See [Poll a long operation](../how-to/poll-a-long-operation.md).
 
 ## `[output]`
 
-Names the values this request contributes to the caller's state. Everything not named here stays local, including the raw response.
+Exports named expressions to the caller after the request succeeds (and polling finishes). Unlisted values stay local.
 
-```toml
+```toml title="requests/task-status.toml"
 [output]
-projects = "{{ map(response.data, .id) }}"
-count = "{{ len(response.data) }}"
+state = "{{ response.data.state }}"
+ok = "{{ response.data.ok }}"
 ```
 
-The name `response` holds the parsed body. It is available here, in `[meta]`, in `success` and `error`, and throughout the poll block, both its `[input]` wiring and its conditions.
-
-!!! note "The HTTP status is `http_status`, beside the body and never inside it"
-    `response` holds what your API sent and nothing else, so `{{ response.status }}` is your own field if you have one and undefined if you do not. klyft writes no name into it.
-
-    The status of the call is `{{ http_status }}`, alongside `response` wherever that is available. It reads the same whatever came back, including a top-level array, a bare scalar, or a page of HTML, none of which have anywhere to hold a name.
-
-    Spelled out rather than `status` because that is the obvious name for one of your own outputs, and for what a status endpoint returns. It is yours; this one is klyft's.
-
-!!! note "An output that will not evaluate fails the request"
-    It ends with the `error` outcome and contributes none of its outputs, not the ones that happened to be reached before the bad one.
-
-!!! note "An output that resolves to nothing is not an error"
-    It contributes nothing under that name, so the name is left as it was. Usually that means unset, and the problem surfaces where the value is used, which is where it means something.
-
-    Worth knowing when two blocks declare the same name: the second resolving to nothing does not clear it, it leaves the first one's value standing. Blocks are merged, and a block that produced nothing has nothing to merge.
+- Names cannot be `global`, `credential`, `poll`, `response`, or `http_status`.
+- Any failed expression ends the request with outcome `error` and exports nothing.
+- `nil` is not an error. It exports nothing and leaves any earlier value for that name unchanged.
+- Values matching secret credentials scrub to `[redacted]`.
 
 ## `[meta]`
 
-Optional. Describes a run in human terms for the [run panel](../concepts/runs.md).
+Optional labels for the [run panel](../concepts/runs.md).
 
-```toml
+```toml title="requests/deploy.toml"
 [meta]
-title = "Deploy {{ version }}"      # (1)!
-Environment = "{{ environment }}"
-Task = "{{ response.data.task }}"   # (2)!
+title = "Deploy {{ service }} {{ version }} to {{ environment }}"   # (1)!
+Project = "{{ project }}"                                          # (2)!
 ```
 
-1. `title` is the one reserved key. It labels the run's row.
-2. Any other key becomes a detail, shown when the run is opened, in the order you wrote them.
+1. Reserved `title` labels the run row, falling back to the request ID if omitted or failed.
+2. Other keys become detail rows in declaration order.
 
-Meta is rendered twice, once from the request's inputs before anything is sent and once with the response in scope, so a title built from inputs alone is on screen while the run is still going. A pair that will not evaluate, or that renders empty, is dropped rather than failing the run.
+Renders before send (from inputs), after the initial response, and after polling. Failed or empty entries drop silently.
 
-!!! danger "Meta may not read a credential"
-    It leaves the server, travels to the browser, and is kept in its storage. A credential named here would outlive the run, so klyft refuses at load.
+!!! danger "`[meta]` cannot read credentials or secret fields"
+    Metadata goes to browser run history. Verification rejects reading `credential` or secret form elements here.
 
-## `disabled`
+## `[constants]` and `disabled`
 
-A top-level expression. When it evaluates true the request is skipped entirely and produces no outputs.
+Local `[constants]` holds literal TOML values (no `{{ }}`), read directly by name and protected from input shadowing.
 
-```toml
+When top-level `disabled` is truthy, klyft skips the call (outcome `skipped`) and exports nothing.
+
+```toml title="requests/list-releases.toml"
 disabled = "{{ project == '' }}"
 ```
 
-It reads the request's own inputs, after they have resolved, so a condition may be written against a `default`, an `env` or a local constant as well as against what the caller wired. It may not read a credential: nothing about which token is attached is in scope here, the same as in `[input]`, `success` and `[output]`.
-
-If a required input is missing, a condition that uses only local constants or `global` can still disable the request. A condition that needs an unresolved input leaves the input error in place. A skipped request contributes no outputs and the chain continues. During form and dashboard rendering, if the request reliably switches itself off, a failed lookup for an unused input leaves earlier values available. If the switch itself depends on that failed lookup, klyft waits for recovery before allowing dependent actions.
-
-## Full field list
-
-??? info "Every field on a request, in one place"
-    | Path | Type |
-    | ---- | ---- |
-    | `disabled` | expression |
-    | `input.<name>.required` | boolean |
-    | `input.<name>.default` | any |
-    | `input.<name>.env` | string |
-    | `constants.<name>` | any |
-    | `send.method` | string |
-    | `send.path` | expression |
-    | `send.timeout` | duration |
-    | `send.tls_verify` | boolean |
-    | `send.credential` | list of strings |
-    | `response.success` | expression |
-    | `response.error` | expression |
-    | `send.header.<name>` | value |
-    | `send.query.<name>` | value |
-    | `send.body.<name>` | value |
-    | `poll.use` | request id |
-    | `poll.send` | HTTP request table |
-    | `poll.pass` | list of input names |
-    | `poll.input.<name>` | expression |
-    | `poll.interval` | duration |
-    | `poll.timeout` | duration |
-    | `poll.until` | expression |
-    | `poll.success` | expression |
-    | `poll.error` | expression |
-    | `output.<name>` | expression |
-    | `meta.title` | expression |
-    | `meta.<name>` | expression |
-
-## See also
-
-- [Polling a long operation](../how-to/poll-a-long-operation.md), a worked example of `[poll]`.
-- [Wiring and scope](../concepts/wiring.md), for how call sites supply `[input]`.
-- [Expressions](../concepts/expressions.md), for what goes between the braces.
+If a required input is missing, a `disabled` expression reading only local constants and `global` still skips cleanly. Reading the missing input keeps missing-input handling.

@@ -3,7 +3,7 @@
 Define dashboards and forms for your HTTP API in TOML and serve them from a
 single self-hosted binary. Authorization stays in your API.
 
-[Documentation on Docolin](https://docolin.com/tools/klyft) · [Skiff example](examples/skiff)
+[Documentation on Docolin](https://docolin.com/imgajeed/klyft) · [Skiff example](examples/skiff)
 
 ## Try it
 

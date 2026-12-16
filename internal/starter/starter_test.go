@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,7 +141,11 @@ func TestDemoLivesOnlyInMemory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("TMPDIR", dir)
-	cfg, closeDemo, err := Demo(slog.New(slog.DiscardHandler))
+	cfg, err := DemoConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, closeDemo, err := StartDemoAPI(slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,15 +153,14 @@ func TestDemoLivesOnlyInMemory(t *testing.T) {
 	if cfg.Root != "" || cfg.Global.Title != "Skiff" {
 		t.Fatalf("unexpected root %s, title %s", cfg.Root, cfg.Global.Title)
 	}
-	if _, newErr := server.New(server.Options{Config: cfg}); newErr != nil {
+	if _, newErr := server.New(server.Options{Config: cfg, FixedUpstream: endpoint}); newErr != nil {
 		t.Fatal(newErr)
 	}
 	if files, readErr := os.ReadDir(dir); readErr != nil || len(files) != 0 {
 		t.Fatalf("unexpected files: %v %v", files, readErr)
 	}
-	endpoint, err := url.Parse(cfg.Global.API.BaseURL)
-	if err != nil || endpoint.Hostname() != "127.0.0.1" || endpoint.Port() == "" {
-		t.Fatalf("invalid demo API %v %v", endpoint, err)
+	if endpoint.Hostname() != "127.0.0.1" || endpoint.Port() == "" {
+		t.Fatalf("invalid demo API %v", endpoint)
 	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint.String()+"/projects", nil)
 	if err != nil {
@@ -187,11 +189,10 @@ func TestDemoLivesOnlyInMemory(t *testing.T) {
 }
 
 func TestDemoSelectionOutputs(t *testing.T) {
-	cfg, closeDemo, err := Demo(slog.New(slog.DiscardHandler))
+	cfg, err := DemoConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(closeDemo)
 	cache := eval.NewCache()
 	for _, tc := range []struct{ form, field, id string }{
 		{"project", "project", "atlas"},
@@ -207,4 +208,71 @@ func TestDemoSelectionOutputs(t *testing.T) {
 			t.Errorf("selected %s produced %v, %v", tc.field, value, err)
 		}
 	}
+}
+
+func TestEditedDemoKeepsSimulatorOnReload(t *testing.T) {
+	dir := t.TempDir()
+	if err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, stop, err := StartDemoAPI(slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("demo contacted the project API")
+	}))
+	defer other.Close()
+	writeView := func(title, path string) {
+		t.Helper()
+		content := `title = "` + title + `"
+[[request]]
+[request.send]
+path = "` + path + `"
+[request.output]
+projects = "{{ response.data }}"
+[[widget]]
+type = "table"
+source = "{{ projects }}"
+[[widget.column]]
+label = "Project"
+value = "{{ row.id }}"
+`
+		if writeErr := os.WriteFile(filepath.Join(dir, "views", "overview.toml"), []byte(content), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	if err = os.WriteFile(filepath.Join(dir, config.GlobalFile), []byte("[api]\nbase_url = \""+other.URL+"\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeView("Initial", "/projects")
+	cfg, ds, err := config.LoadAndValidate(dir)
+	if err != nil || ds.HasErrors() {
+		t.Fatal(ds, err)
+	}
+	srv, err := server.New(server.Options{Config: cfg, Root: dir, FixedUpstream: endpoint, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(title string, wantProjects bool) {
+		t.Helper()
+		out := httptest.NewRecorder()
+		srv.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/views/overview", nil))
+		body := out.Body.String()
+		if out.Code != http.StatusOK || !strings.Contains(body, title) || strings.Contains(body, "atlas") != wantProjects {
+			t.Errorf("unexpected %s view, status %d, projects present %t", title, out.Code, strings.Contains(body, "atlas"))
+		}
+	}
+	check("Initial", true)
+	writeView("Edited", "/projects")
+	if err = srv.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check("Edited", true)
+	writeView("Absolute", other.URL+"/projects")
+	if err = srv.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check("Absolute", false)
 }

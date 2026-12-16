@@ -45,6 +45,8 @@ func TestBusyPort(t *testing.T) {
 	}{
 		{[]string{"serve", root, "-p", port, "--log-level", "DEBUG"}, projectCommand(cmdServeName, root)},
 		{[]string{"demo", "--log-level=debug", "-p", port}, "klyft demo"},
+		{[]string{"demo", apiOnlyFlag, "--log-level=debug", "-p", port}, "klyft demo --api-only"},
+		{[]string{"demo", "-c", root, "--log-level=debug", "-p", port}, projectCommand(cmdDemoName, root)},
 	} {
 		out, msg := invoke(t, 1, tc.args...)
 		if out != "" || !strings.Contains(msg, tc.cmd+" --port "+example+" --log-level debug") {

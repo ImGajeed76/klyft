@@ -23,8 +23,9 @@ import (
 
 // Builder turns request definitions into HTTP requests.
 type Builder struct {
-	global *config.Global
-	cache  *eval.Cache
+	fixedUpstream *url.URL
+	global        *config.Global
+	cache         *eval.Cache
 
 	// credentials holds resolved credential values by name. Values reach here
 	// from the visitor's cookie or the environment, never from config.
@@ -37,6 +38,12 @@ type Builder struct {
 	// and scrubbing by it finds nothing. This is the only place the wire form
 	// exists, so it is the only place that can report it.
 	noteSecret func(string)
+}
+
+// SetFixedUpstream overrides the configured base for every request, including
+// polls, and refuses absolute destinations outside the simulated API.
+func (e *Executor) SetFixedUpstream(endpoint *url.URL) {
+	e.builder.fixedUpstream = endpoint
 }
 
 // NewBuilder makes a builder for one config and one visitor's credentials.
@@ -212,6 +219,9 @@ func (b *Builder) resolveURL(rawPath string) (target *url.URL, relative bool, er
 		if base != nil && config.SameOrigin(base, parsed) {
 			return parsed, true, nil
 		}
+		if b.fixedUpstream != nil {
+			return nil, false, errors.New("demo requests must use the simulated API")
+		}
 		return parsed, false, nil
 	}
 
@@ -266,6 +276,9 @@ func credentialScope(credentials map[string]string) map[string]any {
 // baseURL parses the configured base once per call. It returns nil when none is
 // set, which is legal for a config whose requests are all absolute.
 func (b *Builder) baseURL() *url.URL {
+	if b.fixedUpstream != nil {
+		return b.fixedUpstream
+	}
 	if b.global == nil || b.global.API.BaseURL == "" {
 		return nil
 	}

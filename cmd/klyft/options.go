@@ -16,18 +16,19 @@ import (
 )
 
 const (
-	helpFlag   = "--help"
-	dryRunFlag = "--dry-run"
-	startFlag  = "--start"
-	purgeFlag  = "--purge"
+	apiOnlyFlag = "--api-only"
+	helpFlag    = "--help"
+	dryRunFlag  = "--dry-run"
+	startFlag   = "--start"
+	purgeFlag   = "--purge"
 )
 
 type options struct {
-	logLevel                         slog.Level
-	levelSet                         bool
-	name, dir, export                string
-	port                             int
-	verbose, help, start, dry, purge bool
+	logLevel                                  slog.Level
+	levelSet                                  bool
+	name, dir, export                         string
+	port                                      int
+	verbose, help, start, dry, purge, apiOnly bool
 }
 
 type usageError struct{ message, hint string }
@@ -128,10 +129,20 @@ func parse(args []string) (options, *usageError) {
 		}
 		return o, issue
 	}
-	if o.export != "" && (o.port != 0 || o.levelSet) {
-		return o, usageProblem(o.name, "Use --export without --port or --log-level. Exporting files does not start the demo.")
+	if o.name == cmdDemoName {
+		return o, o.checkDemo()
 	}
 	return o, nil
+}
+
+func (o options) checkDemo() *usageError {
+	if o.export != "" && (o.dir != "" || o.apiOnly || o.port != 0 || o.levelSet) {
+		return usageProblem(o.name, "Use --export on its own to write the Skiff files.")
+	}
+	if o.apiOnly && o.dir != "" {
+		return usageProblem(o.name, "Use --api-only without a project directory.")
+	}
+	return nil
 }
 
 func parseHelp(args []string) (options, *usageError) {
@@ -193,7 +204,7 @@ func (o *options) directory(spec command, rest []string, implicit bool) *usageEr
 		}
 		o.dir = rest[0]
 	}
-	if o.dir == "" {
+	if o.dir == "" && o.name != cmdDemoName {
 		o.dir = "."
 		if o.name == cmdInstallName {
 			o.dir = service.ConfigDir

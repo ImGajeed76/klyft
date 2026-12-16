@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/ImGajeed76/klyft/examples"
@@ -17,25 +18,30 @@ import (
 
 const skiffPath = "skiff"
 
-// Demo loads the embedded Skiff files and starts their private upstream.
-// The caller must stop the upstream when the demo server exits.
-func Demo(logger *slog.Logger) (*config.Config, func(), error) {
+// DemoConfig loads the bundled, read-only Skiff project.
+func DemoConfig() (*config.Config, error) {
 	files, err := fs.Sub(examples.Skiff, skiffPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cfg, ds := config.LoadFS(files)
 	ds = append(ds, config.Validate(cfg)...)
 	if ds.HasErrors() {
-		return nil, nil, fmt.Errorf("invalid embedded demo: %w", ds)
+		return nil, fmt.Errorf("invalid embedded demo: %w", ds)
 	}
+	return cfg, nil
+}
+
+// StartDemoAPI starts a private simulator for the lifetime of the web server.
+// Reloading a project keeps the same endpoint and simulated deployments.
+func StartDemoAPI(logger *slog.Logger) (*url.URL, func(), error) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, fmt.Errorf("starting the demo API: %w", err)
 	}
-	cfg.Global.API.BaseURL = "http://" + listener.Addr().String() + "/v1"
-	return cfg, startDemoAPI(listener, logger), nil
+	endpoint := &url.URL{Scheme: "http", Host: listener.Addr().String(), Path: "/v1"}
+	return endpoint, startDemoAPI(listener, logger), nil
 }
 
 func startDemoAPI(listener net.Listener, logger *slog.Logger) func() {

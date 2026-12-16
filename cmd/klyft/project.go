@@ -139,6 +139,8 @@ func (c console) projectHint(o options) {
 	switch o.name {
 	case cmdApplyName:
 		c.err.Row("", 7, "Run "+cli.Syntax("klyft apply")+" in the running project's directory or pass the directory containing its klyft.toml.")
+	case cmdDemoName:
+		c.err.Row("", 7, "Choose an exported Skiff directory or run klyft demo for the bundled example.")
 	case cmdServeName, cmdVerifyName:
 		c.err.Row("", 7, "Check the path and select a directory containing klyft.toml.")
 	}

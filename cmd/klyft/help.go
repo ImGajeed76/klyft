@@ -14,7 +14,7 @@ type command struct {
 }
 
 var commands = []command{
-	{cmdDemoName, "Try Skiff with a simulated API", "klyft demo --export ./skiff", false},
+	{cmdDemoName, "Try Skiff with a simulated API", "klyft demo --export ./skiff", true},
 	{cmdInitName, "Create starter files for your API", "klyft init dashboard", true},
 	{cmdServeName, "Run the web UI", "klyft serve ./dashboard -p 8080", true},
 	{cmdVerifyName, "Check a project offline", "klyft verify ./dashboard --verbose", true},
@@ -63,7 +63,8 @@ func (cmd command) flags(fs *flag.FlagSet, o *options) {
 	case cmdServeName, cmdDemoName:
 		desc := "Override server.port (fallback 55938)"
 		if cmd.name == cmdDemoName {
-			desc = "Web port (default 55938)"
+			desc = "Web port (55938) or API port with --api-only (8500)"
+			fs.BoolVar(&o.apiOnly, "api-only", false, "Run just the simulated API on localhost")
 			fs.Func("export", "Write the Skiff configuration and exit", directoryFlag(&o.export))
 		}
 		fs.Func("log-level", "error (default), warn, info, debug", o.setLogLevel)
@@ -110,7 +111,7 @@ func (c console) help(name string) {
 	c.out.Row("Usage", 6, usage+" [options]")
 	c.out.Blank()
 	c.out.Line(cli.Description(cmd.summary + "."))
-	if cmd.positional {
+	if cmd.positional && name != cmdDemoName {
 		c.out.Line(cli.Description("Omit the directory to use the current one."))
 	}
 	if name == cmdUninstallName {
@@ -118,7 +119,8 @@ func (c console) help(name string) {
 		c.out.Line(cli.Description("Custom projects stay in place. Use --purge during removal. It cannot run afterwards."))
 	}
 	if name == cmdDemoName {
-		c.out.Line(cli.Description("Use any made-up username and token. Stopping the demo clears its data."))
+		c.out.Line(cli.Description("Pass an edited copy or omit the directory for the bundled example."))
+		c.out.Line(cli.Description("Use made-up credentials. Stopping the demo clears its data."))
 	}
 	c.out.Section("Options")
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
@@ -128,6 +130,7 @@ func (c console) help(name string) {
 		{"port", "-p, --port PORT"},
 		{"log-level", "--log-level LEVEL"},
 		{"export", "--export DIR"},
+		{"api-only", apiOnlyFlag},
 		{"verbose", verboseFlag},
 		{"dry-run", dryRunFlag},
 		{"start", startFlag},
@@ -137,6 +140,13 @@ func (c console) help(name string) {
 		if f := fs.Lookup(entry.key); f != nil {
 			c.out.Entry(entry.label, 17, f.Usage)
 		}
+	}
+	if name == cmdDemoName {
+		c.out.Section("Examples")
+		c.out.Example(cmd.example)
+		c.out.Example("klyft demo ./skiff")
+		c.out.Example("klyft demo --api-only")
+		return
 	}
 	c.out.Section("Example")
 	c.out.Example(cmd.example)

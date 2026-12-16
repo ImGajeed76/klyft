@@ -33,6 +33,9 @@ type Options struct {
 
 	// Root is the config directory, so a reload can re-read it.
 	Root string
+
+	// FixedUpstream pins every generation of a simulated project to one API.
+	FixedUpstream *url.URL
 }
 
 // Server is klyft's HTTP interface.
@@ -596,7 +599,7 @@ func (s *Server) renderMessage(
 func (s *Server) routeKlyft(w http.ResponseWriter, r *http.Request) {
 	// Validation, collection and the detached submit must see one config.
 	// Share the run store and renderer, but give this request its own live pointer.
-	request := &Server{log: s.log, tmpl: s.tmpl, runs: s.runs}
+	request := &Server{log: s.log, tmpl: s.tmpl, runs: s.runs, opts: s.opts}
 	request.live.current.Store(s.live.current.Load())
 	request.dispatchKlyft(w, r)
 }

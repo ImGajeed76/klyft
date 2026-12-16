@@ -54,8 +54,22 @@ func execute(args []string, stdout, stderr io.Writer) int {
 		if opt.export != "" {
 			return c.exportDemo(opt.export)
 		}
-		return c.demo(opt)
+		if opt.apiOnly {
+			return c.demoAPI(opt)
+		}
+		if opt.dir == "" {
+			cfg, err := starter.DemoConfig()
+			if err != nil {
+				c.err.Errorf("Cannot start the demo: %v", err)
+				return 1
+			}
+			return c.serve(cfg, opt)
+		}
 	}
+	return c.project(opt)
+}
+
+func (c console) project(opt options) int {
 	root, err := filepath.Abs(opt.dir)
 	if err != nil {
 		c.err.Errorf("Cannot resolve project directory: %v", err)
@@ -77,8 +91,8 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	switch opt.name {
 	case cmdApplyName:
 		return c.apply(cfg)
-	case cmdServeName:
-		return c.serve(cfg, opt, opt.logger())
+	case cmdServeName, cmdDemoName:
+		return c.serve(cfg, opt)
 	default:
 		return 0
 	}
@@ -112,9 +126,7 @@ func (c console) exportDemo(dir string) int {
 	c.out.Field("Exported", "Skiff configuration")
 	c.out.Field(projectLabel, root)
 	c.out.Command("Verify", projectCommand(cmdVerifyName, dir))
-	c.out.Blank()
-	c.out.Line("These files use the separate Skiff API on port 8500.")
-	c.out.Line("Run " + cli.Syntax("klyft demo") + " for the self-contained example.")
+	c.out.Command("Run", projectCommand(cmdDemoName, dir))
 	return 0
 }
 
@@ -123,7 +135,7 @@ const projectLabel = "Project directory"
 // Hints must be usable in a second shell, even for paths containing quotes.
 func projectCommand(name, dir string) string {
 	cmd := "klyft " + name
-	if dir == "." {
+	if dir == "." && name != cmdDemoName {
 		return cmd
 	}
 	return cmd + " " + projectArg(dir)
@@ -141,15 +153,4 @@ func shellArg(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
-}
-
-func (c console) demo(opt options) int {
-	logger := opt.logger()
-	cfg, cleanup, err := starter.Demo(logger)
-	if err != nil {
-		c.err.Errorf("Cannot start the demo: %v", err)
-		return 1
-	}
-	defer cleanup()
-	return c.serve(cfg, opt, logger)
 }

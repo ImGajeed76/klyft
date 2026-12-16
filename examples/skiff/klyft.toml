@@ -1,13 +1,7 @@
-# klyft pointed at Skiff, an invented deployment service.
-#
-# Run the bundled example with `klyft demo`. To edit a copy of the config,
-# run `klyft demo --export ./skiff`. Both use the TOML shown in the docs.
-#
-# To run an edited copy, use two terminals. Run the first command from the
-# klyft repository and the second from the directory containing this file.
-#
-#   go run ./cmd/klyft-fakeapi
-#   klyft serve
+# Run the bundled Skiff example with klyft demo. To edit your own copy, run
+# klyft demo --export ./skiff and then klyft demo ./skiff.
+# During the demo, klyft sends requests to a private simulator.
+# For klyft serve, start klyft demo --api-only at the base_url below.
 
 title = "Skiff"
 

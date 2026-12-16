@@ -207,6 +207,7 @@ func (s *Server) executorFrom(g *generation, creds map[string]string) *run.Execu
 	exec := run.NewExecutor(&g.cfg.Global, g.cache, creds, func(id string) *config.Request {
 		return g.cfg.Request[id]
 	})
+	exec.SetFixedUpstream(s.opts.FixedUpstream)
 	exec.Warn = s.log.Warn
 	return exec
 }

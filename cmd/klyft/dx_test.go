@@ -66,6 +66,12 @@ func TestUsageStopsBeforeDoingWork(t *testing.T) {
 		{"verfiy", "klyft verify"},
 		{"version extra", "version"},
 		{"demo --export skiff -p 8000", "--export"},
+		{"demo --api-only --export skiff", "--export"},
+		{"demo --api-only ./skiff", apiOnlyFlag},
+		{"demo --config ./skiff --api-only", apiOnlyFlag},
+		{"demo --export skiff .", "--export"},
+		{"demo --export skiff -c ./skiff", "--export"},
+		{"demo --config skiff other", "directory"},
 		{"init --config=", "directory"},
 		{"help nope", "nope"},
 	} {
@@ -221,5 +227,38 @@ func TestUninstallOptions(t *testing.T) {
 		if _, issue := parse(strings.Fields(args)); issue == nil {
 			t.Errorf("accepted %q", args)
 		}
+	}
+}
+
+func TestDemoModes(t *testing.T) {
+	for _, tc := range []struct {
+		args, dir string
+		apiOnly   bool
+		port      int
+	}{
+		{"demo", "", false, 0},
+		{"demo .", ".", false, 0},
+		{"demo --config ./skiff", "./skiff", false, 0},
+		{"demo -c ./skiff -p 8123", "./skiff", false, 8123},
+		{"demo --port 8123 ./skiff", "./skiff", false, 8123},
+		{"demo --api-only -p 8123", "", true, 8123},
+	} {
+		opt, err := parse(strings.Fields(tc.args))
+		if err != nil || opt.dir != tc.dir || opt.apiOnly != tc.apiOnly || opt.port != tc.port {
+			t.Errorf("%s parsed as %+v (%v)", tc.args, opt, err)
+		}
+	}
+	out, _ := invoke(t, 0, "demo", "--help")
+	if strings.Contains(out, "use the current one") || !strings.Contains(out, "demo [directory]") || !strings.Contains(out, apiOnlyFlag) {
+		t.Error(out)
+	}
+	t.Chdir(t.TempDir())
+	out, _ = invoke(t, 0, "demo", "--export", ".")
+	if !strings.Contains(out, "klyft demo .") {
+		t.Error(out)
+	}
+	_, msg := invoke(t, 1, "demo", "missing")
+	if !strings.Contains(msg, "does not exist") {
+		t.Error(msg)
 	}
 }
